@@ -1,0 +1,92 @@
+--- a/dlls/winemac.drv/cocoa_app.m	2026-12-03 16:42:40
++++ b/dlls/winemac.drv/cocoa_app.m	2026-12-03 16:42:40
+@@ -86,6 +86,29 @@
+ }
+ 
+ 
++/* Port: tells the Dock what to call this process. There is no public call for a program that isn't an app
++ * bundle, so this uses the one browsers use for their helper processes, and does nothing if it is missing. */
++static void port_set_dock_name(void)
++{
++    typedef CFTypeRef (*get_asn_t)(void);
++    typedef OSStatus (*set_item_t)(int, CFTypeRef, CFStringRef, CFStringRef, CFDictionaryRef *);
++    CFBundleRef services;
++    get_asn_t get_asn;
++    set_item_t set_item;
++    CFStringRef *key, name;
++    CFTypeRef asn;
++
++    if (!dock_name[0]) return;
++    if (!(services = CFBundleGetBundleWithIdentifier(CFSTR("com.apple.LaunchServices")))) return;
++    get_asn = (get_asn_t)CFBundleGetFunctionPointerForName(services, CFSTR("_LSGetCurrentApplicationASN"));
++    set_item = (set_item_t)CFBundleGetFunctionPointerForName(services, CFSTR("_LSSetApplicationInformationItem"));
++    key = (CFStringRef *)CFBundleGetDataPointerForName(services, CFSTR("_kLSDisplayNameKey"));
++    if (!get_asn || !set_item || !key || !*key || !(asn = get_asn())) return;
++    if (!(name = CFStringCreateWithCString(NULL, dock_name, kCFStringEncodingASCII))) return;
++    set_item(-2 /* the current login session */, asn, *key, name, NULL);
++    CFRelease(name);
++}
++
+ @implementation WineApplication
+ 
+ @synthesize wineController;
+@@ -325,7 +348,17 @@
+                 }
+             }
+ 
++            // Port: before the process appears in the Dock, so the Dock's label starts out right, and again
++            // afterwards, because registering with the Dock can put the loader's name back.
++            port_set_dock_name();
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++            port_set_dock_name();
++            for (NSNumber* delay in @[@1, @5, @20])
++            {
++                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.intValue * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++                    port_set_dock_name();
++                });
++            }
+ 
+             if (activateIfTransformed)
+                 [self tryToActivateIgnoringOtherApps:YES];
+--- a/dlls/winemac.drv/macdrv_main.c	2026-12-03 16:42:40
++++ b/dlls/winemac.drv/macdrv_main.c	2026-12-03 16:42:40
+@@ -60,6 +60,7 @@
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ bool retina_enabled = false;
+ bool enable_app_nap = false;
++char dock_name[64] = "";
+ 
+ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
+@@ -297,6 +298,21 @@
+     if ((p = wcsrchr(appname, '/'))) appname = p + 1;
+     if ((p = wcsrchr(appname, '\\'))) appname = p + 1;
+     len = lstrlenW(appname);
++
++    /* Port: every program runs from the one loader, so the Dock would call each of them "wine". Name it
++     * after the program instead: "steam.exe" becomes "Steam". */
++    {
++        DWORD i, n = len;
++        if (n > 4 && appname[n - 4] == '.') n -= 4;
++        if (n >= sizeof(dock_name)) n = 0;
++        for (i = 0; i < n; i++)
++        {
++            if (appname[i] > 127) { n = 0; break; }
++            dock_name[i] = appname[i];
++        }
++        dock_name[n] = 0;
++        if (dock_name[0] >= 'a' && dock_name[0] <= 'z') dock_name[0] += 'A' - 'a';
++    }
+ 
+     if (len && len < MAX_PATH)
+     {
+--- a/dlls/winemac.drv/macdrv_cocoa.h	2026-12-03 16:42:40
++++ b/dlls/winemac.drv/macdrv_cocoa.h	2026-12-03 16:42:40
+@@ -146,6 +146,7 @@
+ extern bool retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
++extern char dock_name[64];   /* Port: the program's name for the Dock, "Steam" for steam.exe */
+ 
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {

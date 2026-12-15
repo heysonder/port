@@ -1,0 +1,620 @@
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -564,39 +564,70 @@
+     return ret;
+ }
+ 
+-/* Returns a path to $TMPDIR/winetemp-<wineloader_inode>-<wineloader_size_in_bytes>-<wineloader_mtime_sec>-<-wineloader_mtime_nsec>
+- * The intention is that all links to the same wineloader will go in the same directory, and a different directory
+- * will be used if wineloader is updated or modified.
+- */
+-static char *create_tempdir(const char *wineloader_path)
++/* Port: the Dock labels a program that isn't an app bundle with the name of the file it runs from, which for
++ * every Windows program is the loader, "wine". CrossOver's answer (hack 22144, below) is to run the program from
++ * a link to the loader that carries the program's name. macOS takes each such link for a new unsigned program,
++ * and its firewall asks about each one that listens for connections, so Port names only what belongs in the
++ * Dock: Steam and the games. PORT_NAMED_LOADER_LINKS names every program, as CrossOver does.
++ *
++ * Returns the name to run this program under, or NULL to run it from the loader itself. */
++static char *port_dock_name( const char *image_path )
+ {
+-    char *str, *ntdll, *p, *tempdir = malloc(MAX_PATH);
+-    struct stat st;
+-    size_t n;
++    static const char games[] = "/steamapps/common/";
++    char *path, *p, *name, *ret = NULL;
+ 
+-    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, tempdir, MAX_PATH))
+-        goto fail;
+-
+-    if (stat(wineloader_path, &st))
+-        goto fail;
++    if (getenv( "PORT_NAMED_LOADER_LINKS" )) return extract_exe_name( image_path );
+ 
+-    if (!asprintf(&str, "/winetemp-%llu-%llu-%lu-%lu/", st.st_ino, st.st_size, st.st_mtimespec.tv_sec, st.st_mtimespec.tv_nsec))
++    if (!(path = strdup( image_path ))) return NULL;
++    for (p = path; *p; p++) if (*p == '\\') *p = '/';
++    name = (p = strrchr( path, '/' )) ? p + 1 : path;
++
++    /* Steam's window belongs to its helper program, so the helper is what the Dock shows. */
++    if (!strcasecmp( name, "steamwebhelper.exe" )) ret = strdup( "Steam" );
++    /* A game is known by the folder Steam installed it in, which reads better than the name of its program:
++     * "Red Dead Redemption 2" rather than "RDR2". */
++    else if ((p = strcasestr( path, games )))
++    {
++        name = p + sizeof(games) - 1;
++        if ((p = strchr( name, '/' )) && p != name)
++        {
++            *p = 0;
++            ret = strdup( name );
++        }
++    }
++    free( path );
++    return ret;
++}
++
++/* Returns the folder the named links to the loader are kept in, with a trailing slash.
++ * Port: one folder that stays where it is, in the user's cache folder, instead of CrossOver's temporary folder
++ * per build of the loader. The firewall remembers its answer by the link's path, so a path that survives engine
++ * updates and the system's clearing of temporary files means it asks once. */
++static char *create_tempdir(const char *wineloader_path)
++{
++    char *str, *ntdll, *p, *tempdir = malloc(MAX_PATH);
++    struct stat st, st_link;
++
++    if (!confstr(_CS_DARWIN_USER_CACHE_DIR, tempdir, MAX_PATH))
+         goto fail;
+ 
+-    n = strlcat(tempdir, str, MAX_PATH);
+-    free(str);
+-    if (n >= MAX_PATH)
++    if (strlcat(tempdir, "port-dock-names/", MAX_PATH) >= MAX_PATH)
+         goto fail;
+ 
+     /* mkdir may fail if the directory already exists but that's ok */
+     mkdir(tempdir, 0700);
+ 
++    /* The loader looks for ntdll.so beside itself, so the folder needs a link to that too. */
+     ntdll = malloc( strlen(wineloader_path) + sizeof("/ntdll.so") );
+     strcpy( ntdll, wineloader_path );
+     if ((p = strrchr( ntdll, '/' ))) *p = 0;
+     strcat( ntdll, "/ntdll.so" );
+     asprintf( &str, "%s/ntdll.so", tempdir );
+-    symlink( ntdll, str );
++    if (stat( ntdll, &st ) || stat( str, &st_link ) || st.st_dev != st_link.st_dev || st.st_ino != st_link.st_ino)
++    {
++        unlink( str );  /* left by another engine, or by this one before an update */
++        symlink( ntdll, str );
++    }
+     free( str );
+     free( ntdll);
+     return tempdir;
+@@ -618,9 +649,15 @@
+     if (strlcat(linkpath, exe_name, MAX_PATH) >= MAX_PATH)
+         goto fail;
+ 
+-    /* If the link already exists, use it (if it's in this dir, it points to the right place). */
++    /* If the link already exists, use it.
++     * Port: only if it still is the loader. The folder outlives engine updates, so it can be an old one. */
+     if (!stat(linkpath, &st))
+-        return linkpath;
++    {
++        struct stat st_loader;
++        if (!stat(wineloader_path, &st_loader) && st.st_dev == st_loader.st_dev && st.st_ino == st_loader.st_ino)
++            return linkpath;
++        unlink(linkpath);
++    }
+ 
+     /* Try a hard link first, to avoid the little "alias" arrow that the Dock puts on the icon.
+      * But if that fails, fall back to a symlink.
+@@ -635,7 +672,7 @@
+ 
+ static void replace_wineloader_path_with_link(char **wineloader_path, const char *image_path)
+ {
+-    char *app_name = extract_exe_name(image_path);
++    char *app_name = port_dock_name(image_path);
+     if (app_name)
+     {
+         char *preloader_path = create_preloader_link(*wineloader_path, app_name);
+@@ -663,8 +700,7 @@
+ 
+         /* CW HACK 22144: Create and exec a more descriptively-named link to the preloader,
+          * which will show up as the icon name in the Dock. */
+-        /* Port: opt-in, for the same reason as below. */
+-        if (getenv("PORT_NAMED_LOADER_LINKS")) replace_wineloader_path_with_link( &(argv[0]), image_path );
++        replace_wineloader_path_with_link( &(argv[0]), image_path );
+ 
+         posix_spawnattr_init( &attr );
+         posix_spawnattr_setflags( &attr, POSIX_SPAWN_SETEXEC | _POSIX_SPAWN_DISABLE_ASLR );
+@@ -682,9 +718,8 @@
+      * When the preloader is not being used, WINEDLLPATH needs to be set correctly for
+      * the loader to find ntdll.so, so don't even attempt this unless WINEDLLPATH is set.
+      */
+-    /* Port: only when asked. Each link is a new unsigned executable to macOS, which then asks again whether
+-     * it may accept network connections; running everything from the one loader asks once. */
+-    if (getenv("WINEDLLPATH") && getenv("PORT_NAMED_LOADER_LINKS"))
++    /* Port: only for the programs port_dock_name picks. */
++    if (getenv("WINEDLLPATH"))
+         replace_wineloader_path_with_link( &(argv[1]), image_path );
+ #endif
+ 
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -109,6 +109,9 @@
+     CFRelease(name);
+ }
+ 
++/* Port: set while a program that is in the Dock only while it has a window is being put there. */
++static BOOL port_dock_wanted;
++
+ @implementation WineApplication
+ 
+ @synthesize wineController;
+@@ -348,8 +351,25 @@
+                 }
+             }
+ 
+-            // Port: before the process appears in the Dock, so the Dock's label starts out right, and again
+-            // afterwards, because registering with the Dock can put the loader's name back.
++            // Port: a program that stays out of the Dock still gets to show windows and take the keyboard. One
++            // that is there only while it has a window is put there by port_watchWindows, not by whichever
++            // window happens to open: Steam opens small notices that are no reason for an icon.
++            if (dock_hidden || (dock_while_shown && !port_dock_wanted))
++            {
++                if (dock_while_shown)
++                    [self port_watchWindows];
++
++                if ([NSApp activationPolicy] == NSApplicationActivationPolicyProhibited)
++                    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++                if (activateIfTransformed)
++                    [self tryToActivateIgnoringOtherApps:YES];
++                return;
++            }
++
++            // Port: tell macOS the name before the process appears in the Dock, and again afterwards, because
++            // registering with the Dock can put the loader's name back. This is the name the app switcher and
++            // Activity Monitor show. The Dock's own label is the name of the file the program runs from, which
++            // ntdll sets for Steam and games (port_dock_name there).
+             port_set_dock_name();
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+             port_set_dock_name();
+@@ -363,8 +383,10 @@
+             if (activateIfTransformed)
+                 [self tryToActivateIgnoringOtherApps:YES];
+ 
+-            if (!enable_app_nap)
++            static BOOL keptAwake;  // Port: this can now run more than once in a program's life
++            if (!enable_app_nap && !keptAwake)
+             {
++                keptAwake = YES;
+                 [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                 reason:@"Running Windows program"] retain]; // intentional leak
+             }
+@@ -453,6 +475,61 @@
+         }
+     }
+ 
++    /* Port: for a program that is in the Dock only while it has a window. Twice a second, looks whether it has
++       one the user would call its window, on screen or minimized, and puts the program in the Dock or takes it
++       out to match. Taking it out waits for three looks in a row, since Steam closes one window a moment
++       before it opens the next. A hidden program (Port hides Steam while a game starts) has none. */
++    - (void) port_watchWindows
++    {
++        static BOOL watching;
++        if (watching) return;
++        watching = YES;
++
++        // macOS won't let another app unhide one that is out of the Dock, so Port asks for Steam's windows back
++        // with this notification instead.
++        [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"PortShowSteam" object:nil queue:[NSOperationQueue mainQueue]
++                                                                 usingBlock:^(NSNotification* note){
++            if ([NSApp isHidden])
++                [NSApp unhide:nil];
++            [self tryToActivateIgnoringOtherApps:YES];
++        }];
++
++        NSTimer* timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer* t){
++            static int looksWithout;
++            BOOL inDock = [NSApp activationPolicy] == NSApplicationActivationPolicyRegular;
++            BOOL shown = NO;
++
++            if (![NSApp isHidden])
++            {
++                for (NSWindow* w in [NSApp windows])
++                {
++                    WineWindow* window = (WineWindow*)w;
++                    if (![w isKindOfClass:[WineWindow class]]) continue;
++                    if (![w isVisible] && ![w isMiniaturized]) continue;
++                    // Notices and menus float, can't be made active, or are small.
++                    if (window.floating || window.preventsAppActivation) continue;
++                    if (NSWidth(w.frame) < 300 || NSHeight(w.frame) < 200) continue;
++                    shown = YES;
++                    break;
++                }
++            }
++
++            if (shown)
++            {
++                looksWithout = 0;
++                if (!inDock)
++                {
++                    port_dock_wanted = YES;
++                    [self transformProcessToForeground:NO];
++                    port_dock_wanted = NO;
++                }
++            }
++            else if (inDock && ++looksWithout >= 3)
++                [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++        }];
++        [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
++    }
++
+     - (BOOL) waitUntilQueryDone:(bool*)done timeout:(NSDate*)timeout processEvents:(BOOL)processEvents
+     {
+         PerformRequest(NULL);
+--- a/dlls/winemac.drv/cocoa_icon_utils.m
++++ b/dlls/winemac.drv/cocoa_icon_utils.m
+@@ -26,6 +26,61 @@
+ #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
+ 
+ 
++/* Port: CrossOver cuts the icon to a picture of a rounded square that ships inside its own app, so without
++   CrossOver nothing was reshaped and the Dock showed the Windows icon as it came. The rest of this file up to
++   maskedAppIconFromCGImages replaces that: the shape is drawn here, and an icon that isn't a full square is
++   set on a plate in its own colours rather than a white one. */
++
++/* What an icon's picture looks like, measured on a small copy of it. */
++struct port_icon_look
++{
++    double  edge;       /* how much of the outermost frame is drawn on, 0 to 1 */
++    NSRect  box;        /* the drawn part, as fractions of the picture, measured from the bottom left */
++    BOOL    rim;        /* the drawn part has an evenly coloured outline, like a badge */
++    CGFloat top[3];     /* that outline's colour where it meets the top, 0 to 1 */
++    CGFloat bottom[3];  /* and the bottom */
++    double  light;      /* how light the drawn part is, 0 to 1 */
++    double  cover;      /* how much of the whole picture is drawn on, 0 to 1 */
++};
++
++enum { PORT_LOOK = 128 };  /* the small copy is this many pixels square */
++
++/* The colour of the first solid pixels met walking in from one side (0 top, 1 bottom, 2 left, 3 right) along
++   the middle third of the lines. FALSE if too few lines meet one or the colours differ too much. */
++static BOOL port_rim_colour(const uint8_t *px, int side, CGFloat mean[3])
++{
++    enum { N = PORT_LOOK, first = N / 3, last = N - N / 3 };
++    double sum[3] = {0, 0, 0}, squares[3] = {0, 0, 0};
++    int i, d, c, hits = 0;
++
++    for (i = first; i < last; i++)
++    {
++        for (d = 0; d < N - 2; d++)
++        {
++            int e = d + 2;  /* two pixels further in, past the blended edge */
++            int x = side == 2 ? e : side == 3 ? N - 1 - e : i;
++            int y = side == 0 ? e : side == 1 ? N - 1 - e : i;
++            int x0 = side == 2 ? d : side == 3 ? N - 1 - d : i;
++            int y0 = side == 0 ? d : side == 1 ? N - 1 - d : i;
++            const uint8_t *at = px + (y * N + x) * 4;
++
++            if (px[(y0 * N + x0) * 4 + 3] < 250) continue;
++            if (at[3] < 250) break;
++            for (c = 0; c < 3; c++) { sum[c] += at[c]; squares[c] += at[c] * at[c]; }
++            hits++;
++            break;
++        }
++    }
++    if (hits < (last - first) * 4 / 5) return FALSE;
++    for (c = 0; c < 3; c++)
++    {
++        double m = sum[c] / hits;
++        if (squares[c] / hits - m * m > 20 * 20) return FALSE;
++        mean[c] = m / 255;
++    }
++    return TRUE;
++}
++
+ @implementation WineIconUtils
+ 
+ + (double) percentOfNonTransparentPixelsAlongEdgeOfImage:(NSImage *)image
+@@ -76,103 +131,142 @@
+     return pct;
+ }
+ 
+-+ (NSImage *)roundrectMaskImage
+++ (BOOL) port_measure:(NSImage *)image look:(struct port_icon_look *)look
+ {
+-    static NSImage *image = nil;
+-    static dispatch_once_t onceToken;
++    enum { N = PORT_LOOK, frame = 6 };
++    uint8_t *px = calloc(N * N, 4);
++    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++    CGContextRef ctx = px && space ? CGBitmapContextCreate(px, N, N, 8, N * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast) : NULL;
++    int x, y, c, x0 = N, y0 = N, x1 = -1, y1 = -1, edge = 0, solid = 0, drawn = 0;
++    double light = 0;
++    CGFloat left[3], right[3];
+ 
+-    dispatch_once(&onceToken, ^{
+-        const char *cx_root = getenv("CX_ROOT");
+-        if (!cx_root || !cx_root[0])
+-            return;
++    if (space) CGColorSpaceRelease(space);
++    if (!ctx) { free(px); return NO; }
+ 
+-        NSURL *url = [NSURL fileURLWithFileSystemRepresentation:cx_root isDirectory:YES relativeToURL:nil];
+-        url = [[url URLByDeletingLastPathComponent] URLByDeletingLastPathComponent];
+-        url = [url URLByAppendingPathComponent:@"Resources" isDirectory:YES];
+-        url = [url URLByAppendingPathComponent:@"app-icon-roundrect-mask.png"];
++    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
++    [image drawInRect:NSMakeRect(0, 0, N, N) fromRect:NSZeroRect operation:NSCompositingOperationCopy
++             fraction:1.0 respectFlipped:YES hints:@{ NSImageHintInterpolation: @(NSImageInterpolationHigh) }];
++    NSGraphicsContext.currentContext = nil;
++    CGContextRelease(ctx);
+ 
+-        image = [[NSImage alloc] initWithContentsOfURL:url];
+-    });
++    for (y = 0; y < N; y++)  /* row 0 is the top of the picture */
++    {
++        for (x = 0; x < N; x++)
++        {
++            const uint8_t *at = px + (y * N + x) * 4;
++            if (at[3] <= 16) continue;
++            drawn++;
++            if (x < x0) x0 = x;
++            if (x > x1) x1 = x;
++            if (y < y0) y0 = y;
++            if (y > y1) y1 = y;
++            if (x < frame || y < frame || x >= N - frame || y >= N - frame) edge++;
++            if (at[3] >= 128) { light += (0.2126 * at[0] + 0.7152 * at[1] + 0.0722 * at[2]) / at[3]; solid++; }
++        }
++    }
++    if (x1 < 0) { free(px); return NO; }  /* nothing drawn at all */
+ 
+-    return image;
++    look->edge = edge / (double)(4 * frame * (N - frame));
++    look->box = NSMakeRect(x0 / (double)N, (N - 1 - y1) / (double)N, (x1 - x0 + 1) / (double)N, (y1 - y0 + 1) / (double)N);
++    look->light = solid ? light / solid : 0.5;
++    look->cover = drawn / (double)(N * N);
++
++    /* A badge: one colour all round, or one that runs evenly from its top to its bottom, as Steam's does. */
++    look->rim = port_rim_colour(px, 0, look->top) && port_rim_colour(px, 1, look->bottom) &&
++                port_rim_colour(px, 2, left) && port_rim_colour(px, 3, right);
++    for (c = 0; look->rim && c < 3; c++)
++    {
++        CGFloat middle = (look->top[c] + look->bottom[c]) / 2;
++        if (fabs(left[c] - middle) > 0.25 || fabs(right[c] - middle) > 0.25) look->rim = NO;
++    }
++
++    free(px);
++    return YES;
+ }
+ 
+ + (NSImage *) maskIconToRoundRect:(NSImage *)icon destinationDimension:(NSUInteger)destDim
+ {
+-    /* Assumes the mask image is 1024x1024, with the roundrect itself at
+-       (100, 100) and 824x824. */
+-    static const NSRect unscaledContentRect = {{100, 100}, {824, 824}};
++    /* A Mac app icon, on a 1024 grid: a rounded square 824 across in the middle, with a soft shadow under it. */
++    static const CGFloat gridSize = 1024, shapeSize = 824, shapeRadius = 185.4;
++    static const CGFloat shadowDrop = 10, shadowBlur = 20, shadowAlpha = 0.3;
++    /* How far inside the shape an icon that isn't a full square is drawn: a badge sits close to the edge, since
++       the plate carries on its colour; anything else gets room around it. */
++    static const CGFloat badgeInset = 36, looseInset = 110;
++    /* An icon drawn on this much of its outermost frame is a full square, and is only cut to the shape. So is
++       one that covers this much of its picture without being a badge: a square with rough or soft edges, which
++       is enlarged until those edges fall outside the shape. */
++    static const double fullSquareEdge = 0.9, fullSquareCover = 0.8;
+ 
+-    /* If the edges of the icon have greater than the minimum percent
+-       filled and less than the maximum, the icon will be resized to
+-       fall in the center of the mask by insetting the destination
+-       rect by unscaledResizeInset. Otherwise we apply the mask to
+-       the whole icon without resizing it first. */
+-    static const double edgeContentPctNoResizeMin = 0.05;
+-    static const double edgeContentPctNoResizeMax = 0.9;
+-    static const int unscaledResizeInset = 80;  /* @ 1024x1024; scaled later */
++    struct port_icon_look look;
++    CGFloat scale = destDim / gridSize;
++    NSRect shape = NSMakeRect((gridSize - shapeSize) / 2 * scale, (gridSize - shapeSize) / 2 * scale,
++                              shapeSize * scale, shapeSize * scale);
++    NSBezierPath *outline = [NSBezierPath bezierPathWithRoundedRect:shape xRadius:shapeRadius * scale yRadius:shapeRadius * scale];
++    NSColor *top, *bottom;
++    NSRect iconRect = shape;
++    NSImage *result;
+ 
+-    /* Settings for the shadow drawn under the roundrect. These are at
+-       1024x1024; they are scaled appropriately later. */
+-    static const CGFloat unscaledShadowHeight = 5;
+-    static const CGFloat unscaledShadowBlurRadius = 25;
+-
+-    NSImage *maskImg = [self roundrectMaskImage];
+-    if (!maskImg)
++    if (![self port_measure:icon look:&look])
+         return nil;
+ 
+-    NSRect fullDestRect = NSMakeRect(0, 0, destDim, destDim);
++    if (look.rim)
++    {
++        top = [NSColor colorWithSRGBRed:look.top[0] green:look.top[1] blue:look.top[2] alpha:1];
++        bottom = [NSColor colorWithSRGBRed:look.bottom[0] green:look.bottom[1] blue:look.bottom[2] alpha:1];
++    }
++    else if (look.light > 0.6)  /* light artwork reads best on a dark plate, and the other way round */
++    {
++        top = [NSColor colorWithSRGBRed:0.27 green:0.27 blue:0.29 alpha:1];
++        bottom = [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.17 alpha:1];
++    }
++    else
++    {
++        top = [NSColor colorWithSRGBRed:0.98 green:0.98 blue:0.99 alpha:1];
++        bottom = [NSColor colorWithSRGBRed:0.86 green:0.86 blue:0.89 alpha:1];
++    }
+ 
+-    NSRect iconDestinationRect = unscaledContentRect;
+-    double edgeContentPct = [self percentOfNonTransparentPixelsAlongEdgeOfImage:icon];
+-    if (edgeContentPct > edgeContentPctNoResizeMin && edgeContentPct < edgeContentPctNoResizeMax)
+-        iconDestinationRect = NSInsetRect(iconDestinationRect, unscaledResizeInset, unscaledResizeInset);
++    if (look.edge < fullSquareEdge && !look.rim && look.cover >= fullSquareCover)
++    {
++        CGFloat side = MAX(shape.size.width / look.box.size.width, shape.size.height / look.box.size.height) * 1.04;
++        iconRect = NSMakeRect(NSMidX(shape) - side * NSMidX(look.box), NSMidY(shape) - side * NSMidY(look.box), side, side);
++    }
++    else if (look.edge < fullSquareEdge)
++    {
++        /* Size and place the whole picture so that its drawn part sits centred in the room it is given. */
++        NSRect room = NSInsetRect(shape, (look.rim ? badgeInset : looseInset) * scale, (look.rim ? badgeInset : looseInset) * scale);
++        CGFloat side = MIN(room.size.width / look.box.size.width, room.size.height / look.box.size.height);
++        iconRect = NSMakeRect(NSMidX(room) - side * NSMidX(look.box), NSMidY(room) - side * NSMidY(look.box), side, side);
++    }
+ 
+-    /* Scale our destination rect to the target size. */
+-    CGFloat scaleFactor = destDim / 1024.0;
+-    iconDestinationRect.origin.x *= scaleFactor;
+-    iconDestinationRect.origin.y *= scaleFactor;
+-    iconDestinationRect.size.width *= scaleFactor;
+-    iconDestinationRect.size.height *= scaleFactor;
++    result = [[NSImage alloc] initWithSize:NSMakeSize(destDim, destDim)];
++    [result lockFocusFlipped:NO];
+ 
+-    /* Mask the icon to the roundrect. */
+-    NSImage *masked = [[NSImage alloc] initWithSize:fullDestRect.size];
+-    [masked lockFocusFlipped:NO];
+-    [maskImg drawInRect:fullDestRect];
++    [NSGraphicsContext saveGraphicsState];
++    {
++        NSShadow *shadow = [[NSShadow new] autorelease];
++        shadow.shadowOffset = NSMakeSize(0, -shadowDrop * scale);
++        shadow.shadowBlurRadius = shadowBlur * scale;
++        shadow.shadowColor = [NSColor colorWithWhite:0 alpha:shadowAlpha];
++        [shadow set];
++        [bottom set];
++        [outline fill];
++    }
++    [NSGraphicsContext restoreGraphicsState];
+ 
+-    [icon drawInRect:iconDestinationRect
++    [NSGraphicsContext saveGraphicsState];
++    [outline addClip];
++    [[[[NSGradient alloc] initWithStartingColor:top endingColor:bottom] autorelease] drawInRect:shape angle:-90];
++    [icon drawInRect:iconRect
+             fromRect:NSZeroRect
+-           operation:NSCompositingOperationSourceIn
++           operation:NSCompositingOperationSourceOver
+             fraction:1.0
+       respectFlipped:YES
+                hints:@{ NSImageHintInterpolation: @(NSImageInterpolationHigh) }];
+-    [masked unlockFocus];
+-
+-    /* Now draw the roundrect with a shadow, and lay the masked icon on top. */
+-    NSImage *composited = [[NSImage alloc] initWithSize:fullDestRect.size];
+-    [composited lockFocusFlipped:NO];
+-
+-    NSShadow *maskShadow = [NSShadow new];
+-    maskShadow.shadowOffset = NSMakeSize(0, -unscaledShadowHeight * scaleFactor);
+-    maskShadow.shadowBlurRadius = unscaledShadowBlurRadius * scaleFactor;
+-
+-    [NSGraphicsContext saveGraphicsState];
+-    [maskShadow set];
+-    [maskImg drawInRect:fullDestRect];
+     [NSGraphicsContext restoreGraphicsState];
+ 
+-    [masked drawInRect:fullDestRect
+-              fromRect:NSZeroRect
+-             operation:NSCompositingOperationSourceOver
+-              fraction:1.0
+-        respectFlipped:YES
+-                 hints:nil];
+-
+-    [composited unlockFocus];
+-
+-    [masked release];
+-
+-    return composited;
++    [result unlockFocus];
++    return result;
+ }
+ 
+ + (NSImage *) maskedAppIconFromCGImages:(NSArray *)images
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -146,7 +146,9 @@
+ extern bool retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
+-extern char dock_name[64];   /* Port: the program's name for the Dock, "Steam" for steam.exe */
++extern char dock_name[64];   /* Port: the program's name for the Dock, "Notepad" for notepad.exe */
++extern bool dock_hidden;     /* Port: the program shows its windows without appearing in the Dock */
++extern bool dock_while_shown; /* Port: the program is in the Dock only while it has a window to show */
+ 
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -28,6 +28,8 @@
+ 
+ #include <Security/AuthSession.h>
+ #include <IOKit/pwr_mgt/IOPMLib.h>
++#include <mach-o/dyld.h>
++#include <limits.h>
+ 
+ #include "ntstatus.h"
+ #define WIN32_NO_STATUS
+@@ -61,6 +63,8 @@
+ bool retina_enabled = false;
+ bool enable_app_nap = false;
+ char dock_name[64] = "";
++bool dock_hidden = false;
++bool dock_while_shown = false;
+ 
+ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
+@@ -299,19 +303,42 @@
+     if ((p = wcsrchr(appname, '\\'))) appname = p + 1;
+     len = lstrlenW(appname);
+ 
+-    /* Port: every program runs from the one loader, so the Dock would call each of them "wine". Name it
+-     * after the program instead: "steam.exe" becomes "Steam". */
++    /* Port: every program runs from the one loader, so macOS would call each of them "wine". Steam and games
++     * run from a copy of the loader that ntdll names for the Dock (port_dock_name there), and that name is
++     * used here too, so the Dock, the app switcher and Activity Monitor agree. Anything else is named after
++     * its program: "notepad.exe" becomes "Notepad". */
+     {
++        char path[PATH_MAX];
++        uint32_t size = sizeof(path);
++        const char *file = NULL;
+         DWORD i, n = len;
+-        if (n > 4 && appname[n - 4] == '.') n -= 4;
+-        if (n >= sizeof(dock_name)) n = 0;
+-        for (i = 0; i < n; i++)
++
++        if (!_NSGetExecutablePath(path, &size)) file = strrchr(path, '/');
++        if (file && strcmp(++file, "wine") && strlen(file) < sizeof(dock_name))
++            strcpy(dock_name, file);
++        else
+         {
+-            if (appname[i] > 127) { n = 0; break; }
+-            dock_name[i] = appname[i];
++            if (n > 4 && appname[n - 4] == '.') n -= 4;
++            if (n >= sizeof(dock_name)) n = 0;
++            for (i = 0; i < n; i++)
++            {
++                if (appname[i] > 127) { n = 0; break; }
++                dock_name[i] = appname[i];
++            }
++            dock_name[n] = 0;
++            if (dock_name[0] >= 'a' && dock_name[0] <= 'z') dock_name[0] += 'A' - 'a';
+         }
+-        dock_name[n] = 0;
+-        if (dock_name[0] >= 'a' && dock_name[0] <= 'z') dock_name[0] += 'A' - 'a';
++
++        /* Steam is two programs: steam.exe, which works out of sight, and its helper, which owns every window
++         * Steam shows. Both would sit in the Dock under the same icon, so steam.exe stays out of it. */
++        {
++            static const WCHAR steamW[] = {'s','t','e','a','m','.','e','x','e',0};
++            static const WCHAR helperW[] = {'s','t','e','a','m','w','e','b','h','e','l','p','e','r','.','e','x','e',0};
++            dock_hidden = !wcsicmp(appname, steamW);
++            /* The helper is in the Dock only while a Steam window is there to be seen. Port mostly runs Steam
++             * out of sight to start games, and an icon for something with nothing to show is clutter. */
++            dock_while_shown = !wcsicmp(appname, helperW);
++        }
+     }
+ 
+     if (len && len < MAX_PATH)

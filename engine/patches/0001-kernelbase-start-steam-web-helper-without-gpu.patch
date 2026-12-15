@@ -1,0 +1,35 @@
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -545,6 +545,32 @@
+         app_name = name;
+     }
+ 
++    /* Port: Steam's web helper (Chromium) can't run its sandbox or composite on the GPU under Wine on macOS;
++     * its window stays black. Start its browser process with the sandbox off and software compositing,
++     * keeping SwiftShader for WebGL only. Crashpad and already-configured child processes are left alone. */
++    /* Rockstar's launcher has the same kind of helper with the same problem: its window is there but blank. */
++    if (tidy_cmdline && (wcsstr( tidy_cmdline, L"steamwebhelper.exe" ) || wcsstr( tidy_cmdline, L"SocialClubHelper.exe" ))
++        && !wcsstr( tidy_cmdline, L"--type=" ) && !wcsstr( tidy_cmdline, L"--no-sandbox" ))
++    {
++        static const WCHAR extra[] = L" --no-sandbox --in-process-gpu --disable-gpu --disable-d3d11"
++                                     L" --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader-webgl";
++        WCHAR override[1024];
++        /* PORT_STEAM_CEF_ARGS replaces the default flags, for testing other combinations. */
++        DWORD override_len = GetEnvironmentVariableW( L"PORT_STEAM_CEF_ARGS", override, ARRAY_SIZE(override) );
++        const WCHAR *args = (override_len && override_len < ARRAY_SIZE(override)) ? override : extra;
++        SIZE_T len = lstrlenW( tidy_cmdline ) + lstrlenW( args ) + 2;
++        WCHAR *with_args = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) );
++
++        if (with_args)
++        {
++            lstrcpyW( with_args, tidy_cmdline );
++            lstrcatW( with_args, L" " );
++            lstrcatW( with_args, args );
++            if (tidy_cmdline != cmd_line) RtlFreeHeap( GetProcessHeap(), 0, tidy_cmdline );
++            tidy_cmdline = with_args;
++        }
++    }
++
+     /* CW Hack 24938 */
+     if (cmd_line && wcsstr(cmd_line, L"EpicGamesLauncher.exe"))
+     {

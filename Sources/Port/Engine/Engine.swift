@@ -1,0 +1,143 @@
+import AppKit
+import Foundation
+
+/// The Wine engine: how to run it and what is running in it.
+enum Engine {
+    static let label = "Wine 11.0 · D3DMetal"
+
+    static var isInstalled: Bool {
+        FileManager.default.isExecutableFile(atPath: Paths.wine.path)
+            && FileManager.default.fileExists(atPath: Paths.d3dmetal.appendingPathComponent("external/libd3dshared.dylib").path)
+    }
+
+    /// The engine is built for Intel Macs and runs through Rosetta.
+    static var hasRosetta: Bool {
+        (try? Shell.process(URL(fileURLWithPath: "/usr/bin/arch"), ["-x86_64", "/usr/bin/true"]).runAndWait()) == 0
+    }
+
+    /// - Parameters:
+    ///   - maintenance: for commands that set up the cellar. It stops Wine offering to download
+    ///     Mono and Gecko, which would wait on a dialog nobody can see.
+    ///   - frameRateCounter: turns on Apple's Metal overlay, cut down to a small FPS readout in the top-left corner.
+    ///     It also writes each second's frame times to the log, for looking into a slow game afterwards.
+    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        let d3dmetal = Paths.d3dmetal
+        env["WINEPREFIX"] = Paths.cellar.path
+        env["WINEDEBUG"] = "-all"
+        env["WINEMSYNC"] = "1"
+        env["MVK_CONFIG_LOG_LEVEL"] = "0"
+        // vulkan-1=b: always Wine's own Vulkan loader. Game installers (Rockstar's, for one) replace it in the
+        // cellar with the Windows one, which then loads overlay layers that crash the game on a Mac.
+        env["WINEDLLOVERRIDES"] = maintenance ? "winemenubuilder.exe=d;mscoree,mshtml=" : "winemenubuilder.exe=d;vulkan-1=b"
+        // Wine looks here first, so D3DMetal's Direct3D replaces Wine's own.
+        env["WINEDLLPATH"] = d3dmetal.appendingPathComponent("wine").path
+        // Rockstar's launcher draws with Direct2D, which D3DMetal has no device for, so it fails to start.
+        // Programs named here run on Wine's own Direct3D instead; the games they start still get D3DMetal.
+        env["PORT_WINE_DIRECT3D_FOR"] = "launcher.exe;socialclubhelper.exe"
+        env["CX_APPLEGPTK_LIBD3DSHARED_PATH"] = d3dmetal.appendingPathComponent("external/libd3dshared.dylib").path
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = [
+            Paths.wineRoot.appendingPathComponent("lib").path,
+            d3dmetal.appendingPathComponent("external").path,
+            "/usr/lib",
+        ].joined(separator: ":")
+        if frameRateCounter {
+            env["MTL_HUD_ENABLED"] = "1"
+            env["MTL_HUD_ELEMENTS"] = "fps"
+            env["MTL_HUD_ALIGNMENT"] = "topleft"
+            env["MTL_HUD_SCALE"] = "0.1"     // the overlay never goes narrower than 300 pixels
+            env["MTL_HUD_OPACITY"] = "0.8"
+            env["MTL_HUD_LOG_ENABLED"] = "1"
+        }
+        env["PORT_MOTION_BLUR_FILE"] = Paths.motionBlur.path
+        return env
+    }
+
+    /// Runs a Wine command that maintains the cellar and waits for it.
+    static func wine(_ arguments: [String]) async throws {
+        try await Shell.run(Paths.wine, arguments, environment: environment(maintenance: true), log: "setup.log")
+    }
+
+    /// Waits until every program in the cellar has exited.
+    static func waitUntilIdle() async {
+        try? await Shell.run(Paths.wineserver, ["-w"], environment: environment(), log: "setup.log")
+    }
+
+    /// Ends every program in the cellar.
+    static func stopEverything() {
+        try? Shell.process(Paths.wineserver, ["-k"], environment: environment()).run()
+    }
+
+    // MARK: What is running
+
+    struct Snapshot {
+        /// The engine's server process, which identifies one Steam session.
+        var server: Int32?
+        /// Windows programs, as (pid, "C:\path\program.exe arguments").
+        var programs: [(pid: Int32, command: String)] = []
+
+        var isRunning: Bool { server != nil }
+
+        /// Steam's client and its browser helpers.
+        var steam: [Int32] {
+            programs.filter {
+                let command = $0.command.lowercased()
+                return command.hasPrefix("steam.exe") || command.contains("\\steam.exe") || command.contains("\\steamwebhelper.exe")
+            }.map(\.pid)
+        }
+
+        /// Processes started from a game's install folder.
+        func processes(of game: Game) -> [Int32] {
+            guard let folder = game.windowsFolder?.lowercased() else { return [] }
+            return programs.filter { $0.command.lowercased().hasPrefix(folder) }.map(\.pid)
+        }
+    }
+
+    /// One `ps` call's view of the engine.
+    static func snapshot() -> Snapshot {
+        var result = Snapshot()
+        let engine = Paths.wineRoot.path
+        for line in Shell.output("/bin/ps", ["-axo", "pid=,command="]).split(separator: "\n") {
+            let trimmed = line.drop { $0 == " " }
+            guard let space = trimmed.firstIndex(of: " "), let pid = Int32(trimmed[..<space]) else { continue }
+            let command = String(trimmed[trimmed.index(after: space)...])
+            if command.contains(engine), command.contains("wineserver"), !command.hasSuffix(" -w"), !command.hasSuffix(" -k") {
+                result.server = pid
+            }
+            // Steam's own process keeps the bare "steam.exe …" it was started with; everything else shows a full path.
+            if command.hasPrefix("C:\\") || command.lowercased().hasPrefix("steam.exe") {
+                result.programs.append((pid, command))
+            }
+        }
+        if result.server == nil { result.programs = [] }
+        return result
+    }
+
+    /// Wine's programs appear to macOS as ordinary apps running the engine's loader, or for Steam and games, a
+    /// copy of it named for the Dock.
+    @MainActor static func apps() -> [NSRunningApplication] {
+        let folders = [Paths.engine.resolvingSymlinksInPath().path, Paths.dockNames?.path].compactMap { $0.map { $0 + "/" } }
+        return NSWorkspace.shared.runningApplications.filter { app in
+            guard let path = app.executableURL?.resolvingSymlinksInPath().path else { return false }
+            return folders.contains { path.hasPrefix($0) }
+        }
+    }
+
+    /// Hides every engine window until the returned task is cancelled, so setup shows only Port's own progress.
+    @MainActor static func keepHidden() -> Task<Void, Never> {
+        Task { @MainActor in
+            while !Task.isCancelled {
+                apps().filter { !$0.isHidden }.forEach { $0.hide() }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+        }
+    }
+}
+
+private extension Process {
+    func runAndWait() throws -> Int32 {
+        try run()
+        waitUntilExit()
+        return terminationStatus
+    }
+}

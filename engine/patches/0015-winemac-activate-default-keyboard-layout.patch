@@ -1,0 +1,42 @@
+--- a/dlls/winemac.drv/keyboard.c	2026-12-04 18:33:09
++++ b/dlls/winemac.drv/keyboard.c	2026-12-04 18:33:09
+@@ -1314,7 +1314,21 @@
+     TRACE("returning %u\n", ret);
+     return ret;
+ }
++
++
++/* Port: before a thread activates a layout, GetKeyboardLayout() gives Windows' default handle for the user's
++ * language, with the language in both halves (0x04090409), and LoadKeyboardLayout() returns the same. The
++ * first layout of a language in the list here has it in the low half only (0x00000409). A program that saves
++ * the first and activates it again later was refused, and GTA V Enhanced retries that forever while it starts.
++ * The two name the same layout. */
++static BOOL port_same_layout(HKL a, HKL b)
++{
++    ULONG_PTR x = HandleToUlong(a), y = HandleToUlong(b);
+ 
++    if (HIWORD(x) == LOWORD(x)) x = LOWORD(x);
++    if (HIWORD(y) == LOWORD(y)) y = LOWORD(y);
++    return x == y;
++}
+ 
+ /***********************************************************************
+  *              ActivateKeyboardLayout (MACDRV.@)
+@@ -1327,7 +1341,7 @@
+ 
+     TRACE("hkl %p flags %04x\n", hkl, flags);
+ 
+-    if (hkl == thread_data->active_keyboard_layout)
++    if (port_same_layout(hkl, thread_data->active_keyboard_layout))
+         return TRUE;
+ 
+     pthread_mutex_lock(&layout_list_mutex);
+@@ -1335,7 +1349,7 @@
+ 
+     LIST_FOR_EACH_ENTRY(layout, &layout_list, struct layout, entry)
+     {
+-        if (layout->hkl == hkl)
++        if (port_same_layout(layout->hkl, hkl))
+         {
+             if (macdrv_select_input_source(layout->input_source))
+             {

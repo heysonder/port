@@ -1,0 +1,39 @@
+--- a/server/msync.c
++++ b/server/msync.c
+@@ -177,7 +177,10 @@
+ {
+     if (pool->count == 0)
+     {
+-        fprintf( stderr, "msync: warn: node memory pool exhausted\n" );
++        /* Port: say so once. This runs on every wait once the pool is empty, and printing each time wrote
++         * hundreds of megabytes a minute from the thread that services every sync message. */
++        static int warned;
++        if (!warned++) fprintf( stderr, "msync: warn: node memory pool exhausted; allocating nodes individually\n" );
+         return malloc( sizeof(struct tid_node) );
+     }
+     return pool->free_nodes[--pool->count];
+@@ -508,7 +511,9 @@
+             val = __atomic_load_n( &obj->low, __ATOMIC_SEQ_CST );
+             if ((is_mutex && (val == 0 || val == ~0 || val == tid)) || (!is_mutex && val != 0))
+             {
+-                if (i > 1) unregister_wait( &receive_message, tid, i );
++                /* Port: was "i > 1", which left the entry for the first object behind when the second
++                 * one was already signaled. */
++                if (i > 0) unregister_wait( &receive_message, tid, i );
+                 wake_tid( tid );
+                 break;
+             }
+--- a/dlls/ntdll/unix/msync.c
++++ b/dlls/ntdll/unix/msync.c
+@@ -386,6 +386,11 @@
+                 if (refs < 0)
+                     __atomic_store_n( &obj->multiple_waiters, 0, __ATOMIC_SEQ_CST);
+             }
++            /* Port: the registration is already on its way to the server, which adds this thread to the
++             * wait list of every object that isn't signaled yet. Leaving without taking it back leaked
++             * those entries until the server's pool ran dry. Messages are handled in order, so this
++             * removal always lands after the registration. */
++            server_remove_wait( msgh_id, objs, objs_shm, alert_obj, alert_obj_shm, count );
+             return STATUS_PENDING;
+         }
+     }
