@@ -1,0 +1,64 @@
+--- a/dlls/ntdll/unix/loader.c	2026-12-03 16:32:52
++++ b/dlls/ntdll/unix/loader.c	2026-12-03 16:32:52
+@@ -1502,7 +1502,44 @@
+     }
+     return status;
+ }
++
++
++/* Port: set when this process's program is listed in PORT_WINE_DIRECT3D_FOR. */
++static BOOL port_wine_dlls_only;
++
++/***********************************************************************
++ *           port_check_wine_dlls_only
++ *
++ * Port: PORT_WINE_DIRECT3D_FOR is a ';'-separated list of lower-case program names ("launcher.exe").
++ * Such a program skips the WINEDLLPATH directories, so it runs on Wine's Direct3D instead of D3DMetal's.
++ * Some launchers draw with Direct2D, which D3DMetal does not provide a device for.
++ */
++static void port_check_wine_dlls_only( const UNICODE_STRING *nt_name )
++{
++    const char *list = getenv( "PORT_WINE_DIRECT3D_FOR" );
++    unsigned int i, len = nt_name->Length / sizeof(WCHAR), start = 0;
++    char name[64];
+ 
++    if (!list || !*list) return;
++    for (i = 0; i < len; i++) if (nt_name->Buffer[i] == '/' || nt_name->Buffer[i] == '\\') start = i + 1;
++    len -= start;
++    if (!len || len >= sizeof(name)) return;
++    for (i = 0; i < len; i++)
++    {
++        WCHAR c = nt_name->Buffer[start + i];
++        if (c > 127) return;
++        name[i] = (c >= 'A' && c <= 'Z') ? c + 'a' - 'A' : c;
++    }
++    name[len] = 0;
++    while (*list)
++    {
++        const char *end = strchr( list, ';' );
++        size_t n = end ? (size_t)(end - list) : strlen( list );
++        if (n == len && !memcmp( list, name, len )) { port_wine_dlls_only = TRUE; return; }
++        list += n;
++        if (*list) list++;
++    }
++}
+ 
+ /***********************************************************************
+  *           find_builtin_dll
+@@ -1599,6 +1636,8 @@
+ 
+     for (i = 0; dll_paths[i]; i++)
+     {
++        /* Port: a program named in PORT_WINE_DIRECT3D_FOR gets Wine's own DLLs only (see load_main_exe). */
++        if (port_wine_dlls_only && dll_paths[i] != dll_dir) continue;
+         ptr = file + pos;
+         ptr = prepend( ptr, pe_dir, strlen(pe_dir) );
+         ptr = prepend( ptr, dll_paths[i], strlen(dll_paths[i]) );
+@@ -1792,6 +1831,7 @@
+     SIZE_T size;
+     USHORT search_machine;
+ 
++    port_check_wine_dlls_only( nt_name );
+     status = open_main_image( nt_name, module, &main_image_info, loadorder, load_machine );
+     if (status != STATUS_DLL_NOT_FOUND) return status;
+ 

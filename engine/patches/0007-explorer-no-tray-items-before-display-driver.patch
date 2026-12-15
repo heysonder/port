@@ -1,0 +1,14 @@
+--- a/programs/explorer/systray.c	2026-12-03 16:32:52
++++ b/programs/explorer/systray.c	2026-12-03 16:32:52
+@@ -909,7 +909,10 @@
+                                       icon_data, icon_data + cbMaskBits);
+     }
+     /* try forwarding to the display driver first */
+-    if (cds->dwData == NIM_ADD || !(icon = get_icon( nid.hWnd, nid.uID )))
++    /* Port: not when tray icons are turned off. The Mac driver would put the icon in the menu bar without
++     * ever looking at NoTrayItemsDisplay; kept here, the icon exists for the program but is never shown. */
++    if (cds->dwData != NIM_ADD) icon = get_icon( nid.hWnd, nid.uID );
++    if (!no_tray_items && (cds->dwData == NIM_ADD || !icon))
+     {
+         if ((ret = NtUserMessageCall( hwndSource, WINE_SYSTRAY_NOTIFY_ICON, cds->dwData, 0,
+                                       &nid, NtUserSystemTrayCall, FALSE )) != -1)

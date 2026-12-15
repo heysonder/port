@@ -1,0 +1,33 @@
+Port
+Windows Steam games on a Mac.
+
+WHAT YOU NEED
+  - A Mac with Apple silicon (M1 or newer)
+  - macOS 14 or newer
+  - About 3 GB free, plus room for your games
+
+INSTALLING
+  1. Drag Port into Applications.
+  2. Open Port. macOS will refuse the first time, because this app isn't from the App Store
+     or signed with an Apple developer account. To allow it:
+       Open System Settings > Privacy & Security, scroll down, and click "Open Anyway" next to Port.
+     (On macOS 14 you can also right-click Port and choose Open.)
+  3. Click Set Up. It takes a few minutes: it installs its engine, creates a Windows environment,
+     and installs Steam. If your Mac doesn't have Rosetta yet, it installs that first.
+  4. Click the Steam button, sign in, and install a game. It appears in Port when it's ready.
+
+USING IT
+  - Click a game's poster to play. Hover a running game for Quit Game.
+  - The + button installs a game from its Steam app ID or store link.
+  - The sliders button has the settings, including an FPS counter.
+  - The first time a game uses the microphone, macOS asks whether Port may use it.
+
+GOOD TO KNOW
+  - Games with kernel-level anti-cheat (Valorant, Fortnite, and similar) will not run.
+  - Valve does not support playing this way. Use an account you are comfortable experimenting with.
+  - Everything Port stores is in ~/Library/Application Support/Port. Delete that folder and the app to remove it.
+
+WHAT'S INSIDE
+  Port's engine is Wine, built from the source CodeWeavers publishes for CrossOver 26.3 (LGPL 2.1 or later)
+  with a few small patches, together with Apple's D3DMetal from the Game Porting Toolkit, which is covered by
+  Apple's own license. The Wine source and the patches are available from whoever gave you this app.

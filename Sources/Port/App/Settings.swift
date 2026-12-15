@@ -1,0 +1,73 @@
+import Foundation
+
+/// How the engine blurs what moves in a game.
+enum MotionBlur: String, Codable, CaseIterable {
+    case off
+    /// Each frame is blended with the few before it. Only as smooth as the game is fast.
+    case blend
+    /// The engine works out how the picture moved and smears along it. Smooth at any frame rate.
+    case flow
+
+    var title: String {
+        switch self {
+        case .off: "Off"
+        case .blend: "Blend"
+        case .flow: "Smooth"
+        }
+    }
+
+    /// What the engine is told: how, and how many milliseconds of motion to blur.
+    var engineSetting: String {
+        switch self {
+        case .off: "off"
+        case .blend: "blend 32"
+        case .flow: "flow 16"
+        }
+    }
+
+    /// Writes the choice where the engine looks for it. A running game picks it up within a second.
+    func tellEngine() {
+        try? engineSetting.write(to: Paths.motionBlur, atomically: true, encoding: .utf8)
+    }
+}
+
+/// The user's choices, saved as Settings.json.
+struct Settings: Codable, Equatable {
+    /// Play starts games without showing Steam; Steam appears only when opened or to install something.
+    var keepSteamInBackground = true
+    /// A small FPS readout in the top-left corner of games.
+    var frameRateCounter = false
+    /// Motion blur the engine adds to games.
+    var motionBlur = MotionBlur.off
+    /// Show the game being played as your Discord status.
+    var showOnDiscord = true
+    /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
+    var retina = true
+    /// Which app icon Port wears.
+    var appIcon = AppIcon.portHole
+
+    init() {}
+
+    /// Missing keys keep their defaults, so a file saved by an older build still loads.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        keepSteamInBackground = (try? values.decode(Bool.self, forKey: .keepSteamInBackground)) ?? true
+        frameRateCounter = (try? values.decode(Bool.self, forKey: .frameRateCounter)) ?? false
+        motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
+        showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
+        retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
+        appIcon = (try? values.decode(AppIcon.self, forKey: .appIcon)) ?? .portHole
+    }
+
+    static func load() -> Settings {
+        guard let data = try? Data(contentsOf: Paths.settings),
+              let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return Settings() }
+        return settings
+    }
+
+    func save() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(self).write(to: Paths.settings, options: .atomic)
+    }
+}

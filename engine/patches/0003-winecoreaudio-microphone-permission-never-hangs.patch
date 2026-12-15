@@ -1,0 +1,36 @@
+--- a/dlls/winecoreaudio.drv/authorization.m
++++ b/dlls/winecoreaudio.drv/authorization.m
+@@ -85,13 +85,20 @@
+         [[NSNotificationCenter defaultCenter] postNotificationName:WineWillShowPermissionDialogNotification
+                                                             object:nil];
+         semaphore = dispatch_semaphore_create(0);
++        dispatch_retain(semaphore);  /* the completion handler's reference; see below */
+         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                                  completionHandler:^(BOOL granted){
+-            dispatch_semaphore_signal(semaphore);
+             ret = granted ? 1 : 0;
++            dispatch_semaphore_signal(semaphore);
++            dispatch_release(semaphore);
+         }];
+ 
+-        dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
++        /* Port: macOS never answers when no app in the chain declares microphone use, and waiting forever
++         * here hangs the program that opened the capture device. Give the user twenty seconds to answer a
++         * prompt, then carry on without the microphone. The handler holds its own reference to the
++         * semaphore, so an answer that arrives after the timeout is harmless. */
++        if (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_SEC)))
++            ret = 0;
+         dispatch_release(semaphore);
+         [[NSNotificationCenter defaultCenter] postNotificationName:WineDidShowPermissionDialogNotification
+                                                             object:nil];
+--- a/loader/wine_info.plist.in
++++ b/loader/wine_info.plist.in
+@@ -26,5 +26,8 @@
+     <string>WineApplication</string>
+     <key>LSUIElement</key>
+     <string>1</string>
++    <!-- Port: without this macOS refuses to ask about the microphone at all. -->
++    <key>NSMicrophoneUsageDescription</key>
++    <string>A Windows game is asking to use the microphone.</string>
+ </dict>
+ </plist>

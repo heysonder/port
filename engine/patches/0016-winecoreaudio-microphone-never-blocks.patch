@@ -1,0 +1,358 @@
+--- a/dlls/winecoreaudio.drv/authorization.m	2026-12-04 20:04:42
++++ b/dlls/winecoreaudio.drv/authorization.m	2026-12-04 20:04:42
+@@ -108,8 +108,28 @@
+     return ret;
+ }
+ 
++/***********************************************************************
++ *              CoreAudio_ask_capture_authorization
++ *
++ * Port: has macOS put the microphone question to the user, and returns
++ * without waiting for the answer.
++ */
++void CoreAudio_ask_capture_authorization(void)
++{
++    NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
++
++    if ([AVCaptureDevice respondsToSelector:@selector(requestAccessForMediaType:completionHandler:)])
++        [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted){}];
++
++    [pool release];
++}
++
+ #else
+ 
++void CoreAudio_ask_capture_authorization(void)
++{
++}
++
+ int CoreAudio_get_capture_authorization_status(void)
+ {
+     return AUTHORIZED;
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -48,6 +48,8 @@
+ #include <AudioToolbox/AudioConverter.h>
+ #include <AudioUnit/AudioUnit.h>
+ #include <os/lock.h>
++#include <pthread.h>
++#include <dispatch/dispatch.h>
+ 
+ #undef LoadResource
+ #undef CompareString
+@@ -97,6 +99,9 @@
+     UINT32 bufsize_frames, resamp_bufsize_frames;
+     UINT32 lcl_offs_frames, held_frames, wri_offs_frames, tmp_buffer_frames;
+     UINT32 cap_bufsize_frames, cap_offs_frames, cap_held_frames;
++    BOOL silent;                          /* Port: a microphone macOS would not open; see open_capture_unit */
++    BOOL cap_live;                        /* Port: CoreAudio has delivered captured audio */
++    LONGLONG cap_start_time, cap_silence_time; /* Port: see capture_fill_silence */
+     UINT32 wrap_bufsize_frames;
+     UINT64 written_frames;
+     INT32 getbuf_last;
+@@ -488,6 +493,7 @@
+                     stream->wrap_buffer, list.mBuffers[0].mDataByteSize);
+         }
+ 
++        stream->cap_live = TRUE;
+         stream->cap_held_frames += list.mBuffers[0].mDataByteSize / stream->fmt->nBlockAlign;
+         if(stream->cap_held_frames > stream->cap_bufsize_frames){
+             stream->cap_offs_frames += stream->cap_held_frames % stream->cap_bufsize_frames;
+@@ -556,6 +562,112 @@
+     return unit;
+ }
+ 
++/* Port: pointing an input unit at the microphone is a question to coreaudiod, and coreaudiod does not answer
++ * while macOS is still deciding whether we may listen: a permission prompt nobody has answered (it can sit
++ * behind a full-screen game), a locked screen. The call then never returns, and neither does the program
++ * that made it: Steam stops while it starts, a game stops on its loading screen. So the question is asked
++ * on a thread of its own and given three seconds. Without an answer the caller gets no unit and carries on
++ * with a microphone that hears silence (capture_fill_silence); while a question is still out, later callers
++ * get the same at once instead of waiting three seconds each. The thread keeps its answer to itself when it
++ * comes, and the next stream opens the real microphone. It is not a Wine thread, so it must not trace. */
++struct capture_open
++{
++    AudioDeviceID dev;
++    AudioComponentInstance unit;
++    dispatch_semaphore_t done;
++    BOOL finished, abandoned;
++};
++
++static os_unfair_lock capture_open_lock = OS_UNFAIR_LOCK_INIT;
++static int capture_opens_unanswered;
++
++static void *capture_open_thread(void *arg)
++{
++    struct capture_open *open = arg;
++    AudioComponentDescription desc;
++    AudioComponentInstance unit = NULL;
++    AudioComponent comp;
++    UInt32 on = 1, off = 0;
++    BOOL abandoned;
++
++    memset(&desc, 0, sizeof(desc));
++    desc.componentType = kAudioUnitType_Output;
++    desc.componentSubType = kAudioUnitSubType_HALOutput;
++    desc.componentManufacturer = kAudioUnitManufacturer_Apple;
++
++    if((comp = AudioComponentFindNext(NULL, &desc)) && AudioComponentInstanceNew(comp, &unit) == noErr &&
++       (AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &on, sizeof(on)) != noErr ||
++        AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &off, sizeof(off)) != noErr ||
++        AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
++                             &open->dev, sizeof(open->dev)) != noErr)){
++        AudioComponentInstanceDispose(unit);
++        unit = NULL;
++    }
++
++    os_unfair_lock_lock(&capture_open_lock);
++    open->unit = unit;
++    open->finished = TRUE;
++    if((abandoned = open->abandoned)) capture_opens_unanswered--;
++    os_unfair_lock_unlock(&capture_open_lock);
++
++    if(abandoned){
++        if(unit) AudioComponentInstanceDispose(unit);
++        dispatch_release(open->done);
++        free(open);
++    }else
++        dispatch_semaphore_signal(open->done);
++    return NULL;
++}
++
++/* The input unit for a device, or NULL: with *silent set when macOS would not say, clear when it refused. */
++static AudioComponentInstance open_capture_unit(AudioDeviceID dev, BOOL *silent)
++{
++    AudioComponentInstance unit;
++    struct capture_open *open;
++    pthread_attr_t attr;
++    pthread_t thread;
++    BOOL unanswered;
++
++    os_unfair_lock_lock(&capture_open_lock);
++    unanswered = capture_opens_unanswered != 0;
++    os_unfair_lock_unlock(&capture_open_lock);
++    if((*silent = unanswered)) return NULL;
++
++    if(!(open = calloc(1, sizeof(*open)))) return get_audiounit(eCapture, dev);
++    open->dev = dev;
++    open->done = dispatch_semaphore_create(0);
++
++    pthread_attr_init(&attr);
++    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
++    if(pthread_create(&thread, &attr, capture_open_thread, open)){
++        pthread_attr_destroy(&attr);
++        dispatch_release(open->done);
++        free(open);
++        return get_audiounit(eCapture, dev);
++    }
++    pthread_attr_destroy(&attr);
++
++    if(dispatch_semaphore_wait(open->done, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC))){
++        os_unfair_lock_lock(&capture_open_lock);
++        if(!open->finished){
++            open->abandoned = TRUE;
++            capture_opens_unanswered++;
++            *silent = TRUE;
++        }
++        os_unfair_lock_unlock(&capture_open_lock);
++        if(*silent){
++            WARN("macOS is not answering for the microphone; this stream hears silence\n");
++            return NULL;
++        }
++    }
++
++    unit = open->unit;
++    dispatch_release(open->done);
++    free(open);
++    if(!unit) WARN("Couldn't open the capture device\n");
++    return unit;
++}
++
+ static void dump_adesc(const char *aux, AudioStreamBasicDescription *desc)
+ {
+     TRACE("%s: mSampleRate: %f\n", aux, desc->mSampleRate);
+@@ -726,6 +838,7 @@
+     struct create_stream_params *params = args;
+     struct coreaudio_stream *stream;
+     AURenderCallbackStruct input;
++    BOOL no_microphone = FALSE;
+     OSStatus sc;
+     SIZE_T size;
+ 
+@@ -753,7 +866,22 @@
+     if(params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
+         stream->bufsize_frames -= stream->bufsize_frames % stream->period_frames;
+ 
+-    if(!(stream->unit = get_audiounit(stream->flow, stream->dev_id))){
++    if(stream->flow == eCapture)
++        stream->unit = open_capture_unit(stream->dev_id, &stream->silent);
++    else
++        stream->unit = get_audiounit(stream->flow, stream->dev_id);
++
++    if(stream->silent){
++        /* Port: no unit, no CoreAudio; only the format is checked. If macOS has yet to ask the user
++         * about the microphone, have it ask, without waiting here for the answer. */
++        params->result = ca_get_audiodesc(&stream->dev_desc, stream->fmt);
++        if(FAILED(params->result)) goto end;
++        if(CoreAudio_get_capture_authorization_status() == NOT_DETERMINED)
++            CoreAudio_ask_capture_authorization();
++        goto buffers;
++    }
++
++    if(!stream->unit){
+         params->result = AUDCLNT_E_DEVICE_INVALIDATED;
+         goto end;
+     }
+@@ -785,16 +913,22 @@
+         int authstatus = CoreAudio_get_capture_authorization_status();
+         TRACE("Audio capture authorization status: %d\n", authstatus);
+ 
++        /* Port: the request answers 1 for granted and 0 for refused, which are not authorization statuses;
++         * the old test of its answer against 0 also missed a microphone refused on an earlier day. */
+         if (authstatus == NOT_DETERMINED)
+-            authstatus = CoreAudio_request_capture_authorization();
++            no_microphone = !CoreAudio_request_capture_authorization();
++        else
++            no_microphone = authstatus != AUTHORIZED;
+ 
+-        if (authstatus == 0)
++        if (no_microphone)
+             ERR_(winediag)("Microphone/audio capture permission was denied. "
+                            "This can be enabled under Security & Privacy in System Preferences.\n");
+     }
+ 
++    /* Port: without the microphone the stream still opens and carries silence (capture_fill_silence), so a
++     * unit macOS will not start for that reason is not an error. */
+     sc = AudioUnitInitialize(stream->unit);
+-    if(sc != noErr){
++    if(sc != noErr && !no_microphone){
+         WARN("Couldn't initialize: %x\n", (int)sc);
+         params->result = osstatus_to_hresult(sc);
+         goto end;
+@@ -802,13 +936,14 @@
+ 
+     /* we play audio continuously because AudioOutputUnitStart sometimes takes
+      * a while to return */
+-    sc = AudioOutputUnitStart(stream->unit);
+-    if(sc != noErr){
++    if(sc == noErr) sc = AudioOutputUnitStart(stream->unit);
++    if(sc != noErr && !no_microphone){
+         WARN("Unit failed to start: %x\n", (int)sc);
+         params->result = osstatus_to_hresult(sc);
+         goto end;
+     }
+ 
++buffers:
+     size = stream->bufsize_frames * stream->fmt->nBlockAlign;
+     if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, zero_bits,
+                                &size, MEM_COMMIT, PAGE_READWRITE)){
+@@ -817,7 +952,7 @@
+     }
+     silence_buffer(stream, stream->local_buffer, stream->bufsize_frames);
+ 
+-    if(stream->flow == eCapture){
++    if(stream->flow == eCapture && !stream->silent){
+         stream->cap_bufsize_frames = muldiv(params->duration, stream->dev_desc.mSampleRate, 10000000);
+         stream->cap_buffer = malloc(stream->cap_bufsize_frames * stream->fmt->nBlockAlign);
+     }
+@@ -1129,8 +1264,19 @@
+     AudioComponentInstance unit;
+     const AudioDeviceID dev_id = dev_id_from_device(params->device);
+ 
+-    unit = get_audiounit(params->flow, dev_id);
++    BOOL silent = FALSE;
+ 
++    if(params->flow == eCapture)
++        unit = open_capture_unit(dev_id, &silent);
++    else
++        unit = get_audiounit(params->flow, dev_id);
++
++    if(silent){
++        /* Port: a microphone that only hears silence takes whatever format we can describe. */
++        params->result = ca_get_audiodesc(&dev_desc, params->fmt_in);
++        return STATUS_SUCCESS;
++    }
++
+     converter = NULL;
+     params->result = ca_setup_audiounit(params->flow, unit, params->fmt_in, &dev_desc, &converter);
+     AudioComponentInstanceDispose(unit);
+@@ -1203,6 +1349,40 @@
+         *packets = NULL;
+ 
+     return noErr;
++}
++
++/* Port: macOS hands a capture stream nothing at all when the microphone is not ours to use: permission
++ * refused, the question never answered, the screen locked, no working input device. A program that then
++ * waits for its first captured samples waits forever; GTA V does that while it starts and never leaves its
++ * loading screen. A Windows machine with a muted microphone still delivers a steady stream of silence, so
++ * do the same: a started stream that has no unit behind it, or has gone 300 ms without a single callback
++ * from CoreAudio, is filled with silence at the rate the program asked for. Real audio, if it ever
++ * arrives, takes over. */
++static void capture_fill_silence(struct coreaudio_stream *stream)
++{
++    UINT32 rate = stream->fmt->nSamplesPerSec, chunk;
++    LARGE_INTEGER now;
++    LONGLONG frames;
++
++    if(!stream->playing || stream->cap_live || !rate || !stream->local_buffer) return;
++
++    NtQueryPerformanceCounter(&now, NULL);
++    if(!stream->silent && now.QuadPart - stream->cap_start_time < 3000000) return;
++
++    frames = (now.QuadPart - stream->cap_silence_time) * rate / 10000000;
++    if(frames <= 0) return;
++    stream->cap_silence_time += frames * 10000000 / rate;
++    if(frames > stream->bufsize_frames) frames = stream->bufsize_frames;
++
++    chunk = min(frames, stream->bufsize_frames - stream->wri_offs_frames);
++    silence_buffer(stream, stream->local_buffer + stream->wri_offs_frames * stream->fmt->nBlockAlign, chunk);
++    silence_buffer(stream, stream->local_buffer, frames - chunk);
++    stream->wri_offs_frames = (stream->wri_offs_frames + frames) % stream->bufsize_frames;
++    if(stream->held_frames + frames > stream->bufsize_frames){
++        stream->lcl_offs_frames = stream->wri_offs_frames;
++        stream->held_frames = stream->bufsize_frames;
++    }else
++        stream->held_frames += frames;
+ }
+ 
+ static void capture_resample(struct coreaudio_stream *stream)
+@@ -1211,6 +1391,9 @@
+                                          stream->fmt->nSamplesPerSec);
+     OSStatus sc;
+ 
++    capture_fill_silence(stream);
++    if(!stream->converter) return;
++
+     /* the resampling process often needs more source frames than we'd
+      * guess from a straight conversion using the sample rate ratio. so
+      * only convert if we have extra source data. */
+@@ -1386,6 +1569,10 @@
+     else if(stream->playing)
+         params->result = AUDCLNT_E_NOT_STOPPED;
+     else{
++        LARGE_INTEGER now;
++
++        NtQueryPerformanceCounter(&now, NULL);
++        stream->cap_start_time = stream->cap_silence_time = now.QuadPart;
+         stream->playing = TRUE;
+         params->result = S_OK;
+     }
+@@ -1782,7 +1969,7 @@
+     HRESULT hr = S_OK;
+ 
+     os_unfair_lock_lock(&stream->lock);
+-    if(!stream->unit)
++    if(!stream->unit && !stream->silent)
+         hr = AUDCLNT_E_DEVICE_INVALIDATED;
+     else if(!(stream->flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK))
+         hr = AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED;
+--- a/dlls/winecoreaudio.drv/coreaudio_cocoa.h
++++ b/dlls/winecoreaudio.drv/coreaudio_cocoa.h
+@@ -31,5 +31,6 @@
+ 
+ extern int CoreAudio_get_capture_authorization_status(void);
+ extern int CoreAudio_request_capture_authorization(void);
++extern void CoreAudio_ask_capture_authorization(void);
+ 
+ #endif /* __WINE_COREAUDIO_COCOA_H */

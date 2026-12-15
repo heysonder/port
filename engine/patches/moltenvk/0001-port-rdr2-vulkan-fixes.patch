@@ -1,0 +1,193 @@
+diff --git a/Demos/Cube/Cube.xcodeproj/project.pbxproj b/Demos/Cube/Cube.xcodeproj/project.pbxproj
+index 04948f6..7964915 100644
+--- a/Demos/Cube/Cube.xcodeproj/project.pbxproj
++++ b/Demos/Cube/Cube.xcodeproj/project.pbxproj
+@@ -530,7 +530,7 @@
+ 					"@executable_path/../Frameworks",
+ 					"@executable_path/../Frameworks/MoltenVK.framework",
+ 				);
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				PRODUCT_NAME = Cube;
+ 				PROVISIONING_PROFILE_SPECIFIER = "";
+ 				SDKROOT = macosx;
+@@ -557,7 +557,7 @@
+ 					"@executable_path/../Frameworks",
+ 					"@executable_path/../Frameworks/MoltenVK.framework",
+ 				);
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				PRODUCT_NAME = Cube;
+ 				PROVISIONING_PROFILE_SPECIFIER = "";
+ 				SDKROOT = macosx;
+diff --git a/ExternalDependencies.xcodeproj/project.pbxproj b/ExternalDependencies.xcodeproj/project.pbxproj
+index 8d50b21..ae6e381 100644
+--- a/ExternalDependencies.xcodeproj/project.pbxproj
++++ b/ExternalDependencies.xcodeproj/project.pbxproj
+@@ -5943,7 +5943,7 @@
+ 				GCC_WARN_UNUSED_VARIABLE = NO;
+ 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+ 				MACH_O_TYPE = staticlib;
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				SKIP_INSTALL = YES;
+ 				TVOS_DEPLOYMENT_TARGET = 14.5;
+ 			};
+@@ -5993,7 +5993,7 @@
+ 				GCC_WARN_UNUSED_VARIABLE = NO;
+ 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+ 				MACH_O_TYPE = staticlib;
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				SKIP_INSTALL = YES;
+ 				TVOS_DEPLOYMENT_TARGET = 14.5;
+ 				VALIDATE_PRODUCT = YES;
+diff --git a/MoltenVK/MoltenVK.xcodeproj/project.pbxproj b/MoltenVK/MoltenVK.xcodeproj/project.pbxproj
+index 2cfceaa..8cd8f90 100644
+--- a/MoltenVK/MoltenVK.xcodeproj/project.pbxproj
++++ b/MoltenVK/MoltenVK.xcodeproj/project.pbxproj
+@@ -2624,7 +2624,7 @@
+ 					"\"${BUILT_PRODUCTS_DIR}\"",
+ 				);
+ 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				MARKETING_VERSION = "${CURRENT_PROJECT_VERSION}";
+ 				MTL_ENABLE_DEBUG_INFO = YES;
+ 				PRELINK_LIBS = "${CONFIGURATION_BUILD_DIR}/libMoltenVKShaderConverter.a";
+@@ -2702,7 +2702,7 @@
+ 					"\"${BUILT_PRODUCTS_DIR}\"",
+ 				);
+ 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				MARKETING_VERSION = "${CURRENT_PROJECT_VERSION}";
+ 				MTL_ENABLE_DEBUG_INFO = NO;
+ 				PRELINK_LIBS = "${CONFIGURATION_BUILD_DIR}/libMoltenVKShaderConverter.a";
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
+index 5463d5a..6b3caec 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKImage.mm
+@@ -283,6 +283,11 @@ MVKImageSubresource* MVKImagePlane::getSubresource(uint32_t mipLevel, uint32_t a
+ void MVKImagePlane::updateMTLTextureContent(MVKImageSubresource& subresource,
+                                             VkDeviceSize offset, VkDeviceSize size) {
+ 
++    // Port: only a linear image keeps its content in mapped memory. For any other image the
++    // memory holds nothing of the image, and the row size worked out for it is not one Metal
++    // accepts, so copying it over the texture only damages what the app uploaded.
++    if ( !_image->_isLinear ) { return; }
++
+     VkImageSubresource& imgSubRez = subresource.subresource;
+     VkSubresourceLayout& imgLayout = subresource.layout;
+     size = getMemoryBinding()->getDeviceMemory()->adjustMemorySize(size, offset);
+@@ -323,6 +328,11 @@ void MVKImagePlane::updateMTLTextureContent(MVKImageSubresource& subresource,
+ void MVKImagePlane::getMTLTextureContent(MVKImageSubresource& subresource,
+                                          VkDeviceSize offset, VkDeviceSize size) {
+ 
++    // Port: only a linear image keeps its content in mapped memory. For any other image the
++    // memory holds nothing of the image, and the row size worked out for it is not one Metal
++    // accepts, so copying it over the texture only damages what the app uploaded.
++    if ( !_image->_isLinear ) { return; }
++
+     VkImageSubresource& imgSubRez = subresource.subresource;
+     VkSubresourceLayout& imgLayout = subresource.layout;
+ 
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+index 7357ff1..e0cdaee 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+@@ -996,9 +996,40 @@ void MVKGraphicsPipeline::populateRenderingAttachmentInfo(const VkGraphicsPipeli
+ id<MTLRenderPipelineState> MVKGraphicsPipeline::getOrCompilePipeline(MTLRenderPipelineDescriptor* plDesc,
+ 																	 id<MTLRenderPipelineState>& plState) {
+ 	if ( !plState ) {
++		VkResult priorResult = getConfigurationResult();
+ 		MVKRenderPipelineCompiler* plc = new MVKRenderPipelineCompiler(this);
+ 		plState = plc->newMTLRenderPipelineState(plDesc);	// retained
+ 		plc->destroy();
++
++		// Port: Metal refuses a pipeline that blends with the second color of a fragment shader
++		// that writes none. Vulkan allows it, with that color undefined. Try again reading it as zero.
++		if ( !plState ) {
++			bool usesSecondColor = false;
++			auto withoutSecondColor = [&](MTLBlendFactor f) {
++				switch (f) {
++					case MTLBlendFactorSource1Color:
++					case MTLBlendFactorSource1Alpha:         usesSecondColor = true; return MTLBlendFactorZero;
++					case MTLBlendFactorOneMinusSource1Color:
++					case MTLBlendFactorOneMinusSource1Alpha: usesSecondColor = true; return MTLBlendFactorOne;
++					default:                                 return f;
++				}
++			};
++			for (uint32_t i = 0; i < kMVKMaxColorAttachmentCount; i++) {
++				MTLRenderPipelineColorAttachmentDescriptor* ca = plDesc.colorAttachments[i];
++				if ( !ca.blendingEnabled ) { continue; }
++				ca.sourceRGBBlendFactor = withoutSecondColor(ca.sourceRGBBlendFactor);
++				ca.destinationRGBBlendFactor = withoutSecondColor(ca.destinationRGBBlendFactor);
++				ca.sourceAlphaBlendFactor = withoutSecondColor(ca.sourceAlphaBlendFactor);
++				ca.destinationAlphaBlendFactor = withoutSecondColor(ca.destinationAlphaBlendFactor);
++			}
++			if (usesSecondColor) {
++				clearConfigurationResult();
++				plc = new MVKRenderPipelineCompiler(this);
++				plState = plc->newMTLRenderPipelineState(plDesc);	// retained
++				plc->destroy();
++				if (plState && priorResult != VK_SUCCESS) { setConfigurationResult(priorResult); }
++			}
++		}
+ 		if ( !plState ) { _hasValidMTLPipelineStates = false; }
+ 	}
+ 	return plState;
+diff --git a/MoltenVKShaderConverter/MoltenVKShaderConverter.xcodeproj/project.pbxproj b/MoltenVKShaderConverter/MoltenVKShaderConverter.xcodeproj/project.pbxproj
+index 3b6abaa..2c59c4d 100644
+--- a/MoltenVKShaderConverter/MoltenVKShaderConverter.xcodeproj/project.pbxproj
++++ b/MoltenVKShaderConverter/MoltenVKShaderConverter.xcodeproj/project.pbxproj
+@@ -686,7 +686,7 @@
+ 				);
+ 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+ 				MACH_O_TYPE = staticlib;
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				PRODUCT_NAME = MoltenVKShaderConverter;
+ 				SKIP_INSTALL = YES;
+ 				TVOS_DEPLOYMENT_TARGET = 14.5;
+@@ -750,7 +750,7 @@
+ 				);
+ 				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
+ 				MACH_O_TYPE = staticlib;
+-				MACOSX_DEPLOYMENT_TARGET = 11.0;
++				MACOSX_DEPLOYMENT_TARGET = 13.0;
+ 				PRODUCT_NAME = MoltenVKShaderConverter;
+ 				SKIP_INSTALL = YES;
+ 				TVOS_DEPLOYMENT_TARGET = 14.5;
+diff --git a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
+index dabc640..292f0c4 100644
+--- a/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
++++ b/MoltenVKShaderConverter/MoltenVKShaderConverter/SPIRVToMSLConverter.cpp
+@@ -339,6 +339,27 @@ MVK_PUBLIC_SYMBOL bool SPIRVToMSLConverter::convert(SPIRVToMSLConversionConfigur
+ 		}
+ 		conversionResult.msl = pMSLCompiler->compile();
+ 
++		// Port: Metal has no cull distance, and the converter writes to an output member it never
++		// declares, so the shader does not compile and the pipeline is lost. Drop those writes:
++		// the geometry they would have culled is drawn instead.
++		if (conversionResult.msl.find(".gl_CullDistance[") != string::npos) {
++			string kept;
++			size_t pos = 0;
++			while (pos < conversionResult.msl.size()) {
++				size_t eol = conversionResult.msl.find('\n', pos);
++				if (eol == string::npos) { eol = conversionResult.msl.size(); } else { eol++; }
++				string line = conversionResult.msl.substr(pos, eol - pos);
++				size_t mbr = line.find(".gl_CullDistance[");
++				size_t idxEnd = (mbr == string::npos) ? string::npos : line.find(']', mbr);
++				size_t eq = (idxEnd == string::npos) ? string::npos : line.find_first_not_of(' ', idxEnd + 1);
++				bool isWrite = eq != string::npos && line[eq] == '=' && line.compare(eq, 2, "==") != 0 &&
++							   line.find_first_not_of(" \t") < mbr && line.find('=') == eq;
++				if ( !isWrite ) { kept += line; }
++				pos = eol;
++			}
++			conversionResult.msl = kept;
++		}
++
+         if (shouldLogMSL) { logSource(conversionResult.resultLog, conversionResult.msl, "MSL", "Converted"); }
+ 
+ #ifndef SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS

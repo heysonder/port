@@ -1,0 +1,28 @@
+--- a/dlls/win32u/vulkan.c	2026-12-03 17:47:48
++++ b/dlls/win32u/vulkan.c	2026-12-03 18:03:33
+@@ -1395,6 +1395,25 @@
+         ((VkImageCreateInfo *)create_info)->pNext = &host_external_info; /* cast away const, it has been copied in the thunks */
+     }
+ 
++#ifdef __APPLE__
++    /* Port: MoltenVK only makes linear-tiled images that are 2D, single-level, single-layer and single-sample,
++     * and fails anything else. Windows drivers accept more, and some games (Red Dead Redemption 2) ask for
++     * linear 3D and mipmapped images without checking the result, then crash on the missing image. Give
++     * them the optimal-tiled image instead, which Metal can make. */
++    if (create_info->tiling == VK_IMAGE_TILING_LINEAR &&
++        (create_info->imageType != VK_IMAGE_TYPE_2D || create_info->mipLevels != 1 ||
++         create_info->arrayLayers != 1 || create_info->samples != VK_SAMPLE_COUNT_1_BIT))
++    {
++        static LONG reported;
++        if (InterlockedIncrement( &reported ) <= 16)
++            MESSAGE( "port: linear image made optimal: type %u format %u %ux%ux%u mips %u layers %u samples %u usage %#x flags %#x\n",
++                     create_info->imageType, create_info->format, create_info->extent.width, create_info->extent.height,
++                     create_info->extent.depth, create_info->mipLevels, create_info->arrayLayers, create_info->samples,
++                     create_info->usage, create_info->flags );
++        ((VkImageCreateInfo *)create_info)->tiling = VK_IMAGE_TILING_OPTIMAL;
++    }
++#endif
++
+     return device->p_vkCreateImage( device->host.device, create_info, NULL, image );
+ }
+ 

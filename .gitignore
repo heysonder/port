@@ -1,0 +1,9 @@
+.build/
+build/
+engine/work/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+build.noindex/
+build
+.backup-*/

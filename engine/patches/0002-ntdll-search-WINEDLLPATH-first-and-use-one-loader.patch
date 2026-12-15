@@ -1,0 +1,42 @@
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -394,14 +394,16 @@
+     dll_paths = malloc( (count + 2) * sizeof(*dll_paths) );
+     count = 0;
+ 
+-    if (!build_dir) dll_paths[count++] = dll_dir;
+-
++    /* Port: WINEDLLPATH is searched before Wine's own directory, so a Direct3D implementation placed there
++     * (D3DMetal, DXMT) replaces the built-in one. CrossOver's closed launcher arranges this another way. */
+     if (path)
+     {
+         path = strdup(path);
+         for (p = strtok( path, ":" ); p; p = strtok( NULL, ":" )) dll_paths[count++] = strdup( p );
+         free( path );
+     }
++
++    if (!build_dir) dll_paths[count++] = dll_dir;
+ 
+     for (i = 0; i < count; i++) dll_path_maxlen = max( dll_path_maxlen, strlen(dll_paths[i]) );
+     dll_paths[count] = NULL;
+@@ -661,7 +663,8 @@
+ 
+         /* CW HACK 22144: Create and exec a more descriptively-named link to the preloader,
+          * which will show up as the icon name in the Dock. */
+-        replace_wineloader_path_with_link( &(argv[0]), image_path );
++        /* Port: opt-in, for the same reason as below. */
++        if (getenv("PORT_NAMED_LOADER_LINKS")) replace_wineloader_path_with_link( &(argv[0]), image_path );
+ 
+         posix_spawnattr_init( &attr );
+         posix_spawnattr_setflags( &attr, POSIX_SPAWN_SETEXEC | _POSIX_SPAWN_DISABLE_ASLR );
+@@ -679,7 +682,9 @@
+      * When the preloader is not being used, WINEDLLPATH needs to be set correctly for
+      * the loader to find ntdll.so, so don't even attempt this unless WINEDLLPATH is set.
+      */
+-    if (getenv("WINEDLLPATH"))
++    /* Port: only when asked. Each link is a new unsigned executable to macOS, which then asks again whether
++     * it may accept network connections; running everything from the one loader asks once. */
++    if (getenv("WINEDLLPATH") && getenv("PORT_NAMED_LOADER_LINKS"))
+         replace_wineloader_path_with_link( &(argv[1]), image_path );
+ #endif
+ 

@@ -1,0 +1,100 @@
+--- a/dlls/ntdll/loader.c	2026-12-05 01:37:58
++++ b/dlls/ntdll/loader.c	2026-12-05 01:37:58
+@@ -4117,6 +4117,83 @@
+     return WINE_UNIX_CALL( unix_wine_server_handle_to_fd, &params );
+ }
+ 
++/*************************************************************************
++ *		port_wrap_d3d12_queue
++ *
++ * Port: D3DMetal's Direct3D 12 objects are native macOS code, so the methods in their tables lie outside
++ * every Windows mapping and VirtualQuery calls their addresses free memory. Rockstar's Social Club overlay
++ * hooks ID3D12CommandQueue::ExecuteCommandLists and ::Signal, checks first that each is committed,
++ * executable memory, and gives up when it is not ("Failed to hook DirectX12 DLL" in socialclub.log). Its
++ * interface then never starts and the game waits for it for ever: GTA V Enhanced stays on "Initializing".
++ * So before the overlay's renderer loads, point those two table entries at stubs in Windows memory that
++ * jump straight to the native methods. The overlay finds memory it accepts and hooks the stubs.
++ * A method that already lies in Windows memory is left alone.
++ */
++static void port_wrap_d3d12_queue(void)
++{
++    static const GUID iid_device = {0x189819f1,0x1db6,0x4b57,{0xbe,0x54,0x18,0x21,0x33,0x9b,0x85,0xf7}};
++    static const GUID iid_queue  = {0x0ec870a6,0x5d7e,0x4c22,{0x8c,0xfc,0x5b,0xaa,0xe0,0x76,0x16,0xed}};
++    static const unsigned int methods[] = { 10 /* ExecuteCommandLists */, 14 /* Signal */ };
++    static LONG done;
++    HRESULT (WINAPI *create_device)( void *adapter, int level, const GUID *iid, void **device );
++    struct { int type, priority, flags; unsigned int node_mask; } desc = { 0 };
++    void ***device = NULL, ***queue = NULL, **vtbl;
++    UNICODE_STRING str = RTL_CONSTANT_STRING( L"d3d12.dll" );
++    ANSI_STRING name = RTL_CONSTANT_STRING( "D3D12CreateDevice" );
++    MEMORY_BASIC_INFORMATION info;
++    BYTE *stubs = NULL;
++    SIZE_T size = 0x1000;
++    HMODULE d3d12;
++    ULONG old;
++    unsigned int i;
++
++    if (LdrGetDllHandle( NULL, 0, &str, &d3d12 )) return;
++    if (LdrGetProcedureAddress( d3d12, &name, 0, (void **)&create_device )) return;
++    if (InterlockedExchange( &done, 1 )) return;
++
++    if (create_device( NULL, 0xb000, &iid_device, (void **)&device ) < 0 || !device) return;
++    if (((HRESULT (WINAPI *)(void *, const void *, const GUID *, void **))(*device)[8])( device, &desc, &iid_queue, (void **)&queue ) < 0)
++        queue = NULL;
++    if (queue)
++    {
++        vtbl = *queue;
++        for (i = 0; i < ARRAY_SIZE(methods); i++)
++        {
++            void *target = vtbl[methods[i]];
++            BYTE *stub;
++
++            if (!NtQueryVirtualMemory( NtCurrentProcess(), target, MemoryBasicInformation, &info, sizeof(info), NULL )
++                && info.State != MEM_FREE) continue;
++            if (!stubs && NtAllocateVirtualMemory( NtCurrentProcess(), (void **)&stubs, 0, &size,
++                                                   MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE )) break;
++            stub = stubs + i * 32;
++            stub[0] = 0xff; stub[1] = 0x25; stub[2] = stub[3] = stub[4] = stub[5] = 0;  /* jmp *0(%rip) */
++            memcpy( stub + 6, &target, sizeof(target) );
++            stub[14] = stub[15] = 0xcc;
++        }
++        if (stubs)
++        {
++            void *base = stubs;
++            NtProtectVirtualMemory( NtCurrentProcess(), &base, &size, PAGE_EXECUTE_READ, &old );
++            NtFlushInstructionCache( NtCurrentProcess(), stubs, 0x1000 );
++            __TRY
++            {
++                for (i = 0; i < ARRAY_SIZE(methods); i++)
++                    if (stubs[i * 32] == 0xff) vtbl[methods[i]] = stubs + i * 32;
++                TRACE( "Direct3D 12 queue methods now reached through %p\n", stubs );
++            }
++            __EXCEPT_ALL
++            {
++                ERR( "could not write the Direct3D 12 queue's method table\n" );
++            }
++            __ENDTRY
++        }
++        ((ULONG (WINAPI *)(void *))(*queue)[2])( queue );
++    }
++    ((ULONG (WINAPI *)(void *))(*device)[2])( device );
++}
++
++
+ /******************************************************************
+  *		LdrLoadDll (NTDLL.@)
+  */
+@@ -4126,7 +4203,13 @@
+     WINE_MODREF *wm;
+     NTSTATUS nts;
+     WCHAR *dllname = append_dll_ext( libname->Buffer );
++    const WCHAR *base = wcsrchr( libname->Buffer, '\\' );
+ 
++    /* Port: see port_wrap_d3d12_queue. A device cannot be made with the loader locked. */
++    if (!wcsnicmp( base ? base + 1 : libname->Buffer, L"SocialClubD3D12Renderer", 23 ) &&
++        !RtlIsCriticalSectionLockedByThread( &loader_section ))
++        port_wrap_d3d12_queue();
++
+     RtlEnterCriticalSection( &loader_section );
+ 
+     nts = load_dll( path_name, dllname ? dllname : libname->Buffer, flags, &wm, FALSE );
