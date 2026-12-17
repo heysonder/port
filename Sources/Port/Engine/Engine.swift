@@ -64,13 +64,17 @@ enum Engine {
         }
         env["PORT_MOTION_BLUR_FILE"] = Paths.motionBlur.path
         env["PORT_METALFX_FILE"] = Paths.metalFX.path
-        env["PORT_FULLSCREEN_SPACE"] = fullScreen.engineSetting
+        if fullScreen != .desktop { env["PORT_FULLSCREEN_SPACE"] = fullScreen.engineSetting }
         env["PORT_GPU"] = GraphicsCard.description
         // First in the search, but the engine passes over it except for the games that use it.
         if FileManager.default.fileExists(atPath: Paths.d3dmetal4.path) {
             env["WINEDLLPATH"] = [Paths.d3dmetal4, d3dmetal].map { $0.appendingPathComponent("wine").path }.joined(separator: ":")
             env["PORT_D3DMETAL4"] = Paths.d3dmetal4.path
             env["PORT_D3DMETAL4_FILE"] = Paths.d3dmetal4Games.path
+        }
+        // Classic: Wine finds 1.1's window code before its own, and never loads the newer one.
+        if fullScreen == .desktop, !maintenance, FileManager.default.fileExists(atPath: Paths.classic.appendingPathComponent("x86_64-unix/winemac.so").path) {
+            env["WINEDLLPATH"] = [Paths.classic.path, env["WINEDLLPATH"]].compactMap { $0 }.joined(separator: ":")
         }
         return env
     }

@@ -97,6 +97,7 @@ struct StatusBar: View {
             switch model.states[game.id] {
             case .starting(let message): return "\(game.name) · \(message)"
             case .playing: return "Playing \(game.name)"
+            case .quitting: return "\(game.name) · Quitting…"
             case .stuck: return "\(game.name) got stuck while starting"
             case nil: continue
             }

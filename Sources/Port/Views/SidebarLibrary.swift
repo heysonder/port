@@ -62,6 +62,7 @@ private struct SidebarRow: View {
     private var status: String? {
         switch state {
         case .playing: "Playing"
+        case .quitting: "Quitting…"
         case .starting(let message): message
         case .stuck: "Got stuck"
         case nil: game.downloadStatus

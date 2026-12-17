@@ -8,6 +8,8 @@ final class AppModel {
     enum GameState: Equatable {
         case starting(String)
         case playing
+        /// On its way out: asked to quit, or its window has closed, and its processes are still there.
+        case quitting
         /// Running, but it never opened a window: it has hung while starting.
         case stuck
     }
@@ -89,6 +91,12 @@ final class AppModel {
     private var steamIsStopping = false
     private var firstSeen: [Int: Date] = [:]
     private var windowSeen: Set<Int> = []
+    /// When each game was asked to quit, with Command-Q in the game or from Port, and since when its window has been gone.
+    private var quitAsked: [Int: Date] = [:]
+    private var windowGone: [Int: Date] = [:]
+    /// Games that have been quitting for long enough to offer ending them outright.
+    private(set) var slowToQuit: Set<Int> = []
+    private var quitWatch: Task<Void, Never>?
     private var steamHider: Task<Void, Never>?
 
     /// - Parameter demo: sample games, for rendering the window without a real library.
@@ -99,13 +107,42 @@ final class AppModel {
             states[demo[0].id] = .starting("Launching…")
             states[demo[1].id] = .playing
         }
+        guard demo == nil else { return }
+        // The engine says so when Command-Q is pressed in a game.
+        DistributedNotificationCenter.default().addObserver(forName: .init("PortGameQuitting"), object: nil, queue: .main) { [weak self] note in
+            guard let pid = (note.object as? String).flatMap({ Int32($0) }) else { return }
+            Task { @MainActor in self?.gameIsQuitting(pid) }
+        }
+    }
+
+    private func gameIsQuitting(_ pid: Int32) {
+        Task {
+            let snapshot = await Task.detached(priority: .userInitiated) { Engine.snapshot() }.value
+            guard let game = games.first(where: { snapshot.processes(of: $0).contains(pid) }), states[game.id] == .playing else { return }
+            quitAsked[game.id] = Date()
+            states[game.id] = .quitting
+            watchQuitting()
+        }
+    }
+
+    /// Looks more often while a game is quitting, so the button goes back to Play as soon as it is gone.
+    private func watchQuitting() {
+        guard quitWatch == nil else { return }
+        quitWatch = Task {
+            for _ in 0..<75 {
+                try? await Task.sleep(for: .milliseconds(400))
+                await refresh()
+                if !states.values.contains(.quitting) { break }
+            }
+            quitWatch = nil
+        }
     }
 
     /// Steam is up only so that games start faster, with no window of its own.
     var steamIsInBackground: Bool { steamIsRunning && steamIsOnlyForGames }
     var needsSetup: Bool { !isDemo && (!setup.isComplete || setup.isOnScreen) }
     /// True while something is starting, so the window checks more often.
-    var isBusy: Bool { !launchStarted.isEmpty }
+    var isBusy: Bool { !launchStarted.isEmpty || states.values.contains(.quitting) }
 
     // MARK: Keeping up with what is on disk and what is running
 
@@ -196,6 +233,9 @@ final class AppModel {
             guard !processes.isEmpty else {
                 firstSeen[id] = nil
                 windowSeen.remove(id)
+                quitAsked[id] = nil
+                windowGone[id] = nil
+                slowToQuit.remove(id)
                 guard let started = launchStarted[id] else { states[id] = nil; continue }
                 if steamIsUp, handedToSteam[id] != nil { sawSteam.insert(id) }
                 if sawSteam.contains(id), !snapshot.isRunning {   // Steam was closed, and the launch went with it
@@ -227,10 +267,17 @@ final class AppModel {
             }
 
             if firstSeen[id] == nil { firstSeen[id] = now }
-            if !windowSeen.contains(id), Engine.hasWindow(processes) { windowSeen.insert(id) }
+            let hasWindow = Engine.hasWindow(processes)
+            if hasWindow { windowSeen.insert(id) }
             if windowSeen.contains(id) {   // it may be minimized or on another Space by now, and is still being played
                 launchStarted[id] = nil
-                states[id] = .playing
+                if hasWindow { windowGone[id] = nil } else if windowGone[id] == nil { windowGone[id] = now }
+                // A game that was asked and still has its window after a while has said no, or is asking first.
+                if let asked = quitAsked[id], hasWindow, now.timeIntervalSince(asked) > 8 { quitAsked[id] = nil }
+                let since = [quitAsked[id], windowGone[id].flatMap { now.timeIntervalSince($0) > 1.5 ? $0 : nil }].compactMap { $0 }.min()
+                states[id] = since == nil ? .playing : .quitting
+                if let since, now.timeIntervalSince(since) > 10 { slowToQuit.insert(id) } else { slowToQuit.remove(id) }
+                if since != nil { watchQuitting() }
             } else if now.timeIntervalSince(firstSeen[id] ?? now) > 60 {
                 // A slow game can still turn up after this; it then counts as playing like any other.
                 launchStarted[id] = nil
@@ -316,6 +363,8 @@ final class AppModel {
     }
 
     func play(_ game: Game) {
+        if states[game.id] == .quitting { return }
+        quitAsked[game.id] = nil
         if states[game.id] == .playing {   // already running: bring it forward instead of starting a second copy
             let processes = Set(Engine.snapshot().processes(of: game))
             Engine.apps().filter { processes.contains($0.processIdentifier) }.forEach { $0.activate() }
@@ -347,7 +396,7 @@ final class AppModel {
             }
             if !engineIsRunning { steamIsOnlyForGames = quiet }   // this launch is what starts Steam
             handedToSteam[game.id] = Date()
-            bringForward(game)
+            if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
             await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments)
             if quiet { keepSteamHidden(for: .seconds(40)) }
         }
@@ -383,7 +432,7 @@ final class AppModel {
     /// all the same, so for a while the game is ended as soon as it turns up.
     func cancel(_ game: Game) {
         launches.removeValue(forKey: game.id)?.cancel()
-        quit(game)
+        endNow(game)
         guard let handed = handedToSteam.removeValue(forKey: game.id) else { return }
         callingOff[game.id]?.cancel()
         callingOff[game.id] = Task {
@@ -401,8 +450,18 @@ final class AppModel {
         }
     }
 
-    /// Ends a running game outright, for when it has frozen or Cmd+Q doesn't reach it.
+    /// Ends a running game outright, for when it has frozen or Cmd+Q doesn't reach it. It shows as quitting until
+    /// its processes are gone.
     func quit(_ game: Game) {
+        let wasOpen = states[game.id] == .playing || states[game.id] == .quitting
+        endNow(game)
+        guard wasOpen else { return }
+        quitAsked[game.id] = Date()
+        states[game.id] = .quitting
+        watchQuitting()
+    }
+
+    private func endNow(_ game: Game) {
         Engine.snapshot().processes(of: game).forEach { kill($0, SIGKILL) }
         launchStarted[game.id] = nil
         states[game.id] = nil
@@ -410,7 +469,7 @@ final class AppModel {
 
     /// Ends a game that hung while starting and launches it again.
     func restart(_ game: Game) {
-        quit(game)
+        endNow(game)
         firstSeen[game.id] = nil
         Task {
             try? await Task.sleep(for: .seconds(2))   // Steam has to notice that the game is gone first

@@ -110,7 +110,7 @@ private struct GameSettings: View {
         switch model.settings.fullScreen {
         case .wholeScreen: hasNotch ? "Games get their own space and use the whole display, with the notch over the picture." : "Games get their own space, like any Mac app."
         case .belowNotch: "Games get their own space and start right below the notch."
-        case .desktop: "Games open over your desktop, without a space of their own."
+        case .desktop: "Games open over your desktop, exactly as in Port 1.1."
         }
     }
 
