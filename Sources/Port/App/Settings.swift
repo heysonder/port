@@ -31,6 +31,16 @@ enum MotionBlur: String, Codable, CaseIterable {
     }
 }
 
+/// How the library is laid out.
+enum LibraryStyle: String, Codable, CaseIterable {
+    /// Posters, each opening its own page.
+    case grid
+    /// A list down the side with the chosen game's page beside it.
+    case sidebar
+
+    var title: String { self == .grid ? "Grid" : "Sidebar" }
+}
+
 /// The user's choices, saved as Settings.json.
 struct Settings: Codable, Equatable {
     /// Play starts games without showing Steam; Steam appears only when opened or to install something.
@@ -43,6 +53,11 @@ struct Settings: Codable, Equatable {
     var showOnDiscord = true
     /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
     var retina = true
+    var libraryStyle = LibraryStyle.grid
+    /// Ease Port's own pages along between the trackpad's reports.
+    var smoothScrolling = true
+    /// Give each game a small app of its own, which puts it in the Games app and Spotlight.
+    var showInGamesApp = true
     /// Which app icon Port wears.
     var appIcon = AppIcon.portHole
 
@@ -56,6 +71,9 @@ struct Settings: Codable, Equatable {
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
+        libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .grid
+        smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
+        showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
         appIcon = (try? values.decode(AppIcon.self, forKey: .appIcon)) ?? .portHole
     }
 

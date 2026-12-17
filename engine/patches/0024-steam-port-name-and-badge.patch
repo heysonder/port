@@ -1,0 +1,65 @@
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -582,8 +582,9 @@
+     for (p = path; *p; p++) if (*p == '\\') *p = '/';
+     name = (p = strrchr( path, '/' )) ? p + 1 : path;
+ 
+-    /* Steam's window belongs to its helper program, so the helper is what the Dock shows. */
+-    if (!strcasecmp( name, "steamwebhelper.exe" )) ret = strdup( "Steam" );
++    /* Steam's window belongs to its helper program, so the helper is what the Dock shows. The name tells it apart
++     * from Steam for Mac, which can be open at the same time. */
++    if (!strcasecmp( name, "steamwebhelper.exe" )) ret = strdup( "Steam (Port)" );
+     /* A game is known by the folder Steam installed it in, which reads better than the name of its program:
+      * "Red Dead Redemption 2" rather than "RDR2". */
+     else if ((p = strcasestr( path, games )))
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1353,6 +1353,10 @@
+             else
+                 nsimage = nil;
+         }
++
++        // Port: its Steam has the same picture as Steam for Mac, so it carries Port's icon in the corner.
++        if (nsimage && !strcmp(dock_name, "Steam (Port)"))
++            nsimage = [WineIconUtils port_badgedIcon:nsimage];
+ 
+         self.applicationIcon = nsimage;
+     }
+--- a/dlls/winemac.drv/cocoa_icon_utils.m
++++ b/dlls/winemac.drv/cocoa_icon_utils.m
+@@ -290,6 +290,24 @@
+     NSImage *res = [self maskIconToRoundRect:biggestImage destinationDimension:appIconSize];
+     [biggestImage release];
+     return [res autorelease];
++}
++
++/* Port: the icon with Port's own in its bottom right corner, or as it was if Port can't be found. */
+++ (NSImage *) port_badgedIcon:(NSImage *)icon
++{
++    NSURL *port = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"sh.cmf.port"];
++    NSImage *badge = port ? [NSWorkspace.sharedWorkspace iconForFile:port.path] : nil;
++
++    if (!badge) return icon;
++    return [NSImage imageWithSize:NSMakeSize(1024, 1024) flipped:NO drawingHandler:^BOOL(NSRect r){
++        NSDictionary *hints = @{ NSImageHintInterpolation: @(NSImageInterpolationHigh) };
++        CGFloat side = NSWidth(r) * 0.5;
++
++        [icon drawInRect:r fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:hints];
++        [badge drawInRect:NSMakeRect(NSMaxX(r) - side, NSMinY(r), side, side) fromRect:NSZeroRect
++                operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:hints];
++        return YES;
++    }];
+ }
+ 
+ @end
+--- a/dlls/winemac.drv/cocoa_icon_utils.h
++++ b/dlls/winemac.drv/cocoa_icon_utils.h
+@@ -29,6 +29,8 @@
+ /* Returns nil on error. Result is autoreleased. */
+ + (NSImage *) maskedAppIconFromCGImages:(NSArray *)images;
+ 
+++ (NSImage *) port_badgedIcon:(NSImage *)icon;
++
+ @end
+ 
+ NS_ASSUME_NONNULL_END

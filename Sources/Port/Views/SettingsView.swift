@@ -7,8 +7,17 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 12) {
-            SettingToggle(title: "Keep Steam in the background",
-                          detail: "Play opens the game without showing Steam, and Steam quits after you finish playing. It appears only when you open it or install a game.",
+            HStack {
+                Text("Library").font(.system(size: 13))
+                Spacer()
+                Picker("Library", selection: $model.settings.libraryStyle) {
+                    ForEach(LibraryStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+            }
+            SettingToggle(title: "Smooth scrolling", detail: "Port's pages glide after your fingers on the trackpad", isOn: $model.settings.smoothScrolling)
+            SettingToggle(title: "Keep Port's Steam in the background",
+                          detail: "Port has its own Steam, separate from Steam for Mac. It starts out of sight when Port opens, so games open faster, and quits when Port does. It appears only when you open it or install a game.",
                           isOn: $model.settings.keepSteamInBackground)
             SettingToggle(title: "FPS counter",
                           detail: "A small frame-rate readout in the top-left corner of games, with frame times written to the log. Applies the next time you press Play.",
@@ -29,6 +38,9 @@ struct SettingsView: View {
             SettingToggle(title: "Show on Discord",
                           detail: "Your Discord status shows the game you're playing.",
                           isOn: $model.settings.showOnDiscord)
+            SettingToggle(title: "Show games in the Games app",
+                          detail: "Your installed games get their own icons in the Games app and Spotlight, and open through Port.",
+                          isOn: $model.settings.showInGamesApp)
             SettingToggle(title: "Sharp text (Retina)",
                           detail: "Off draws at half resolution: blurrier, and lighter on the GPU. Restarts Steam. On a display that isn't Retina, Port leaves this off by itself.",
                           isOn: Binding(get: { model.settings.retina }, set: { model.setRetina($0) }))
@@ -62,68 +74,5 @@ struct SettingsView: View {
         }
         .padding(14)
         .frame(width: 320)
-    }
-}
-
-/// The popover behind the plus button: search the Steam store by name, or paste an app ID or store link.
-struct AddGameView: View {
-    @Environment(AppModel.self) private var model
-    @Binding var isPresented: Bool
-    @State private var query = ""
-    @State private var results: [StoreResult] = []
-    @State private var isSearching = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Search Steam, or paste an app ID or store link", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { if let id = Steam.appID(from: query) ?? results.first?.id { install(id) } }
-            if let id = Steam.appID(from: query) {
-                row(title: "Install app \(String(id))", image: nil) { install(id) }
-            } else if !results.isEmpty {
-                VStack(spacing: 2) {
-                    ForEach(results.prefix(7)) { result in
-                        row(title: result.name, image: result.image) { install(result.id) }
-                    }
-                }
-            } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(isSearching ? "Searching…" : "No games found.")
-                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
-            }
-            Text("Steam opens to confirm the install.").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-        }
-        .padding(14)
-        .frame(width: 340)
-        .task(id: query) {
-            let term = query.trimmingCharacters(in: .whitespaces)
-            guard term.count >= 2, Steam.appID(from: term) == nil else { results = []; return }
-            isSearching = true
-            try? await Task.sleep(for: .milliseconds(300))   // wait for a pause in typing
-            guard !Task.isCancelled else { return }
-            let found = await Store.search(term)
-            guard !Task.isCancelled else { return }
-            results = found
-            isSearching = false
-        }
-    }
-
-    private func row(title: String, image: URL?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                AsyncImage(url: image) { $0.resizable().aspectRatio(contentMode: .fill) } placeholder: { Theme.raised }
-                    .frame(width: 64, height: 24)
-                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                Text(title).font(.system(size: 12.5)).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 6).padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func install(_ id: Int) {
-        model.install(id)
-        isPresented = false
     }
 }

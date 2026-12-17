@@ -16,7 +16,7 @@ struct LibraryView: View {
                     .foregroundStyle(Theme.dim)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
-                Button("Open Steam") { model.openSteam() }
+                Button(Steam.hasSignedIn ? "Find a Game" : "Open Steam") { if Steam.hasSignedIn { model.isDiscovering = true } else { model.openSteam() } }
                     .buttonStyle(SolidButton())
                     .padding(.top, 6)
             }
@@ -25,28 +25,13 @@ struct LibraryView: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
                     ForEach(model.games) { game in
                         GameCard(game: game, state: model.states[game.id],
-                                 play: { model.play(game) }, quit: { model.quit(game) })
-                            .contextMenu {
-                                if model.states[game.id] != nil {
-                                    Button("Quit Game") { model.quit(game) }
-                                } else {
-                                    Button("Play") { model.play(game) }.disabled(!game.isInstalled)
-                                }
-                                Divider()
-                                Button("Show in Finder") { model.reveal(game.folder) }
-                                Button("Delete…", role: .destructive) { deleting = game }
-                            }
+                                 play: { model.states[game.id] == .stuck ? model.restart(game) : model.play(game) }, quit: { model.quit(game) }, open: { model.viewing = game.id })
+                            .contextMenu { GameMenu(game: game) { deleting = game } }
                     }
                 }
                 .padding(.horizontal, 24).padding(.top, 12).padding(.bottom, 28)
             }
-            .confirmationDialog("Delete \(deleting?.name ?? "this game")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                presenting: deleting) { game in
-                Button("Delete", role: .destructive) { model.delete(game) }
-                Button("Cancel", role: .cancel) {}
-            } message: { game in
-                Text("This removes its \(game.sizeLabel) of files from this Mac. You can install it again from Steam.")
-            }
+            .confirmsUninstall(of: $deleting)
         }
     }
 }
@@ -56,11 +41,15 @@ struct GameCard: View {
     let state: AppModel.GameState?
     let play: () -> Void
     let quit: () -> Void
+    /// Command-click opens the game's page instead of playing it.
+    let open: () -> Void
     @State private var isHovering = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Button(action: play) {
+            Button {
+                if NSApp.currentEvent?.modifierFlags.contains(.command) == true { open() } else if game.isInstalled { play() }
+            } label: {
                 Color.clear
                     .aspectRatio(2.0 / 3.0, contentMode: .fit)
                     .overlay { Poster(game: game) }
@@ -72,7 +61,7 @@ struct GameCard: View {
                     }
             }
             .buttonStyle(.plain)
-            .disabled(!game.isInstalled)
+            .help("Command-click for the game's page")
             .overlay(alignment: .bottom) {
                 // A way out that doesn't depend on the game responding.
                 if isHovering, state != nil {
@@ -95,9 +84,7 @@ struct GameCard: View {
     }
 
     private var caption: String {
-        if game.isInstalled, game.isUpdating { return "Update in progress" }
-        if let fraction = game.downloadFraction { return "Downloading \(Int(fraction * 100))%" }
-        return game.isInstalled ? game.sizeLabel : "Queued"
+        game.downloadStatus ?? game.sizeLabel
     }
 
     @ViewBuilder private var overlay: some View {
@@ -108,6 +95,15 @@ struct GameCard: View {
                     ProgressView().controlSize(.small)
                     Text(message).font(.system(size: 12, weight: .medium))
                 }
+            }
+        } else if state == .stuck {
+            ZStack {
+                Color.black.opacity(0.62)
+                VStack(spacing: 8) {
+                    Image(systemName: "arrow.clockwise").font(.system(size: 18, weight: .semibold))
+                    Text("Got stuck. Click to try again.").font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center)
+                }
+                .padding(12)
             }
         } else if state == .playing {
             ZStack(alignment: .topLeading) {
@@ -144,16 +140,16 @@ struct GameCard: View {
     }
 }
 
-/// A game's poster, with its name as a stand-in until the art arrives.
+/// A game's poster, with its name as a stand-in when there is no art.
 struct Poster: View {
     let game: Game
-    @State private var image: NSImage?
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
+        Picture(key: "poster \(game.id)", load: {
+            guard let data = await Artwork.load(for: game.id) else { return nil }
+            return await Task.detached(priority: .userInitiated) { PictureStore.decode(data, side: 900) }.value
+        }, missing: {
+            ZStack(alignment: .bottomLeading) {
                 LinearGradient(colors: [Color.white.opacity(0.10), Color.white.opacity(0.03)], startPoint: .top, endPoint: .bottom)
                 Text(game.name)
                     .font(Theme.mono(13, .semibold))
@@ -161,10 +157,6 @@ struct Poster: View {
                     .lineLimit(4)
                     .padding(12)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: game.id) {
-            if let data = await Artwork.load(for: game.id) { image = NSImage(data: data) }
-        }
+        })
     }
 }

@@ -15,25 +15,29 @@ enum Theme {
 
 /// The one prominent action on a screen.
 struct SolidButton: ButtonStyle {
+    var accent = GameAccent.plain
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.black)
+            .foregroundStyle(accent.text)
             .padding(.horizontal, 18).padding(.vertical, 9)
-            .background(Color.white.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
+            .background(accent.fill.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
             .opacity(isEnabled ? 1 : 0.4)
     }
 }
 
 /// Secondary actions.
 struct QuietButton: ButtonStyle {
+    /// Matches SolidButton's size, for sitting beside one.
+    var large = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: large ? 13 : 12, weight: large ? .semibold : .medium))
             .foregroundStyle(.white.opacity(0.9))
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            .padding(.horizontal, large ? 18 : 12).padding(.vertical, large ? 9 : 6)
             .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.08), in: Capsule())
     }
 }

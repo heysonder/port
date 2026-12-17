@@ -1,0 +1,1131 @@
+--- X/dlls/crypt32/unixlib.c	2026-11-27 14:45:50
++++ X/dlls/crypt32/unixlib.c	2026-12-16 19:08:05
+@@ -108,7 +108,7 @@
+         setenv("GNUTLS_SYSTEM_PRIORITY_FILE", "/dev/null", 0);
+     }
+ 
+-    if (!(libgnutls_handle = dlopen( SONAME_LIBGNUTLS, RTLD_NOW )))
++    if (!(libgnutls_handle = dlopen_host_lib( SONAME_LIBGNUTLS, RTLD_NOW )))
+     {
+         ERR_(winediag)( "failed to load libgnutls, no support for pfx import/export\n" );
+         return STATUS_DLL_NOT_FOUND;
+--- X/dlls/d3d9/d3d9_main.c	2026-11-27 14:45:50
++++ X/dlls/d3d9/d3d9_main.c	2026-12-16 20:07:13
+@@ -26,7 +26,6 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(d3d9);
+ 
+-static int D3DPERF_event_level = 0;
+ 
+ void WINAPI DebugSetMute(void) {
+     /* nothing to do */
+@@ -226,7 +225,10 @@
+ {
+     TRACE("color 0x%08lx, name %s.\n", color, debugstr_w(name));
+ 
+-    return D3DPERF_event_level++;
++    /* Port: the nesting level is what PIX answers; with no such tool attached Windows says -1. Source 2 takes
++     * anything else to mean a graphics debugger is there, logs "PIX/NSIGHT WAS detected" and, among other things,
++     * stops creating shaders in the background. */
++    return -1;
+ }
+ 
+ /***********************************************************************
+@@ -235,7 +237,7 @@
+ int WINAPI D3DPERF_EndEvent(void) {
+     TRACE("(void) : stub\n");
+ 
+-    return --D3DPERF_event_level;
++    return -1;
+ }
+ 
+ /***********************************************************************
+--- X/dlls/dwrite/freetype.c	2026-11-27 14:45:50
++++ X/dlls/dwrite/freetype.c	2026-12-16 19:08:05
+@@ -115,7 +115,7 @@
+ {
+     FT_Version_t FT_Version;
+ 
+-    ft_handle = dlopen(SONAME_LIBFREETYPE, RTLD_NOW);
++    ft_handle = dlopen_host_lib(SONAME_LIBFREETYPE, RTLD_NOW);
+     if (!ft_handle)
+     {
+         WINE_MESSAGE("Wine cannot find the FreeType font library.\n");
+--- X/dlls/gdi32/gdi32.spec	2026-11-27 14:45:50
++++ X/dlls/gdi32/gdi32.spec	2026-12-16 19:08:06
+@@ -143,6 +143,7 @@
+ @ stdcall D3DKMTQueryVideoMemoryInfo(ptr) win32u.NtGdiDdDDIQueryVideoMemoryInfo
+ @ stdcall D3DKMTReleaseKeyedMutex(ptr) win32u.NtGdiDdDDIReleaseKeyedMutex
+ @ stdcall D3DKMTReleaseKeyedMutex2(ptr) win32u.NtGdiDdDDIReleaseKeyedMutex2
++@ stdcall D3DKMTSetProcessSchedulingPriorityClass(long long)
+ @ stdcall D3DKMTSetQueuedLimit(ptr) win32u.NtGdiDdDDISetQueuedLimit
+ @ stdcall D3DKMTSetVidPnSourceOwner(ptr) win32u.NtGdiDdDDISetVidPnSourceOwner
+ @ stdcall D3DKMTShareObjects(long ptr ptr long ptr) win32u.NtGdiDdDDIShareObjects
+--- X/dlls/gdi32/objects.c	2026-11-27 14:45:50
++++ X/dlls/gdi32/objects.c	2026-12-16 19:08:06
+@@ -897,6 +897,15 @@
+ }
+ 
+ /***********************************************************************
++ *           D3DKMTSetProcessSchedulingPriorityClass    (GDI32.@)
++ */
++NTSTATUS WINAPI D3DKMTSetProcessSchedulingPriorityClass( HANDLE process, INT priority_class )
++{
++    FIXME( "(%p, %d): stub\n", process, priority_class );
++    return STATUS_SUCCESS;
++}
++
++/***********************************************************************
+  *           SetObjectOwner    (GDI32.@)
+  */
+ void WINAPI SetObjectOwner( HGDIOBJ handle, HANDLE owner )
+--- X/dlls/kernelbase/process.c	2026-11-27 14:45:50
++++ X/dlls/kernelbase/process.c	2026-12-16 19:08:05
+@@ -27,6 +27,7 @@
+ #include "winnls.h"
+ #include "wincontypes.h"
+ #include "winternl.h"
++#include "winreg.h"
+ #include "processsnapshot.h"
+ 
+ #include "kernelbase.h"
+@@ -520,6 +521,40 @@
+     return ret;
+ }
+ 
++/* Highball: HKCU\Software\Wine\AppDefaults\<exe>\CommandLineAppend (REG_SZ) is appended to
++ * that executable's command line when it is created. Some programs never forward switches to
++ * the subprocesses they spawn (a launcher's CEF browser reads its own --log-severity and GPU
++ * switches only from its own command line), and Proton solves the same problem with a
++ * hard-coded table in this function; the registry keeps it per-app data the bottle can carry. */
++static WCHAR *highball_append_command_line( const WCHAR *app_name, const WCHAR *cmdline )
++{
++    const WCHAR *base = app_name, *p;
++    WCHAR key[MAX_PATH + 40], value[1024], *ret;
++    DWORD type, size = sizeof(value);
++    HKEY hkey;
++    size_t len;
++
++    if (!app_name || !cmdline) return NULL;
++    for (p = app_name; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
++    if (!*base || lstrlenW( base ) >= MAX_PATH) return NULL;
++    swprintf( key, ARRAY_SIZE(key), L"Software\\Wine\\AppDefaults\\%s", base );
++    if (RegOpenKeyExW( HKEY_CURRENT_USER, key, 0, KEY_QUERY_VALUE, &hkey )) return NULL;
++    if (RegQueryValueExW( hkey, L"CommandLineAppend", NULL, &type, (BYTE *)value, &size ) ||
++        type != REG_SZ || size < sizeof(WCHAR))
++    {
++        RegCloseKey( hkey );
++        return NULL;
++    }
++    RegCloseKey( hkey );
++    value[ARRAY_SIZE(value) - 1] = 0;
++    if (!value[0]) return NULL;
++    len = lstrlenW( cmdline ) + 1 + lstrlenW( value ) + 1;
++    if (!(ret = HeapAlloc( GetProcessHeap(), 0, len * sizeof(WCHAR) ))) return NULL;
++    swprintf( ret, len, L"%s %s", cmdline, value );
++    FIXME( "HIGHBALL: appended %s to the command line of %s\n", debugstr_w(value), debugstr_w(base) );
++    return ret;
++}
++
+ /**********************************************************************
+  *           CreateProcessInternalW   (kernelbase.@)
+  */
+@@ -558,6 +593,13 @@
+     {
+         if (!(tidy_cmdline = get_file_name( cmd_line, name, ARRAY_SIZE(name) ))) return FALSE;
+         app_name = name;
++    }
++
++    /* Highball: per-executable command-line append (see highball_append_command_line) */
++    if ((p = highball_append_command_line( app_name, tidy_cmdline )))
++    {
++        if (tidy_cmdline != cmd_line) HeapFree( GetProcessHeap(), 0, tidy_cmdline );
++        tidy_cmdline = p;
+     }
+ 
+     /* Warn if unsupported features are used */
+--- X/dlls/ntdll/signal_arm64ec.c	2026-11-27 14:45:50
++++ X/dlls/ntdll/signal_arm64ec.c	2026-12-16 19:08:06
+@@ -1447,6 +1447,11 @@
+ {
+     const UINT64 *map = (const UINT64 *)NtCurrentTeb()->Peb->EcCodeBitMap;
+     ULONG_PTR page = ptr / page_size;
++
++    /* Highball: the map covers the user address space only (unix/virtual.c's address_space_limit). Above it no
++     * address is EC code, as on Windows; reading the map there faulted, and when the unwinder met a garbage return
++     * address that fault was dispatched through the same unwind and faulted again until the stack ran out. */
++    if (ptr >= 0x7fffffff0000) return FALSE;
+     return (map[page / 64] >> (page & 63)) & 1;
+ }
+ 
+--- X/dlls/ntdll/sync.c	2026-11-27 14:45:50
++++ X/dlls/ntdll/sync.c	2026-12-16 19:08:05
+@@ -830,6 +830,7 @@
+ {
+     struct list queue;
+     LONG lock;
++    LONG waiters; /* Highball: threads in RtlWaitOnAddress on this bucket; wakes skip the lock when 0 */
+ };
+ 
+ static struct futex_queue futex_queues[256];
+@@ -843,8 +844,22 @@
+ 
+ static void spin_lock( LONG *lock )
+ {
++    unsigned int spins = 0;
++
++    /* Highball: test before test-and-set, and give the core away after a while: a holder that was preempted
++     * otherwise keeps every other thread spinning for its whole time slice. */
+     while (InterlockedCompareExchange( lock, -1, 0 ))
+-        YieldProcessor();
++    {
++        do
++        {
++            if (++spins >= 256)
++            {
++                NtYieldExecution();
++                spins = 0;
++            }
++            else YieldProcessor();
++        } while (ReadNoFence( lock ));
++    }
+ }
+ 
+ static void spin_unlock( LONG *lock )
+@@ -887,6 +902,11 @@
+     entry.addr = addr;
+     entry.tid = GetCurrentThreadId();
+ 
++    /* Highball: announce the waiter before reading the value; a waker writes the value before reading the count
++     * (both with full barriers), so either the waker sees the count or this thread sees the new value. */
++    InterlockedIncrement( &queue->waiters );
++    MemoryBarrier();
++
+     spin_lock( &queue->lock );
+ 
+     /* Do the comparison inside of the spinlock, to reduce spurious wakeups. */
+@@ -894,6 +914,7 @@
+     if (!compare_addr( addr, cmp, size ))
+     {
+         spin_unlock( &queue->lock );
++        InterlockedDecrement( &queue->waiters );
+         return STATUS_SUCCESS;
+     }
+ 
+@@ -913,6 +934,7 @@
+             list_remove( &entry.entry );
+         spin_unlock( &queue->lock );
+     }
++    InterlockedDecrement( &queue->waiters );
+ 
+     TRACE("returning %#lx\n", ret);
+ 
+@@ -935,6 +957,10 @@
+ 
+     if (!addr) return;
+ 
++    /* Highball: nobody waits on this bucket, nothing to wake (see RtlWaitOnAddress for the ordering) */
++    MemoryBarrier();
++    if (!ReadNoFence( &queue->waiters )) return;
++
+     spin_lock( &queue->lock );
+ 
+     if (!queue->queue.next)
+@@ -975,6 +1001,10 @@
+     TRACE("%p\n", addr);
+ 
+     if (!addr) return;
++
++    /* Highball: nobody waits on this bucket, nothing to wake (see RtlWaitOnAddress for the ordering) */
++    MemoryBarrier();
++    if (!ReadNoFence( &queue->waiters )) return;
+ 
+     spin_lock( &queue->lock );
+ 
+--- X/dlls/ntdll/unix/socket.c	2026-11-27 14:45:50
++++ X/dlls/ntdll/unix/socket.c	2026-12-16 19:08:06
+@@ -30,6 +30,9 @@
+ #include <sys/socket.h>
+ #include <sys/ioctl.h>
+ #include <unistd.h>
++#ifdef HAVE_SYS_SYSCTL_H
++# include <sys/sysctl.h>
++#endif
+ #ifdef HAVE_IFADDRS_H
+ # include <ifaddrs.h>
+ #endif
+@@ -1628,6 +1631,129 @@
+ }
+ 
+ 
++/* Windows applies IPPROTO_IP options on an AF_INET6 socket to its IPv4 traffic (a dual-stack socket's
++ * IPv4-mapped peers). macOS refuses them there with EINVAL, so a program that sets one on a dual-stack
++ * socket sees WSAEINVAL. Forza Horizon 6 binds its UDP game socket to [::]:3074 with IPV6_V6ONLY off,
++ * sets IP_DONTFRAGMENT and IP_TTL, and closes the socket when either fails: no session is ever joined.
++ * Where the host refuses the option on an AF_INET6 socket, its IPv6 counterpart is set instead. On macOS
++ * that one does reach IPv4-mapped traffic: a datagram sent to ::ffff:127.0.0.1 with IPV6_UNICAST_HOPS 200
++ * arrives with TTL 200. It reaches the socket's IPv6 traffic too, which an IPv4 option does not on
++ * Windows; on an IPV6_V6ONLY socket, which has no IPv4 traffic, that is all it does. A host that accepts
++ * the IPv4 option never takes this path. */
++static int ipv4_option_counterpart( int option )
++{
++    switch (option)
++    {
++#if defined(IP_DONTFRAG) && defined(IPV6_DONTFRAG)
++    case IP_DONTFRAG:       return IPV6_DONTFRAG;
++#endif
++    case IP_TTL:            return IPV6_UNICAST_HOPS;
++    case IP_MULTICAST_TTL:  return IPV6_MULTICAST_HOPS;
++    case IP_MULTICAST_LOOP: return IPV6_MULTICAST_LOOP;
++    }
++    return -1;
++}
++
++static BOOL is_inet6_socket( int fd )
++{
++    struct sockaddr_storage addr;
++    socklen_t len = sizeof(addr);
++
++    return !getsockname( fd, (struct sockaddr *)&addr, &len ) && addr.ss_family == AF_INET6;
++}
++
++static NTSTATUS do_set_ipv4_option( HANDLE handle, IO_STATUS_BLOCK *io, int option,
++                                    const void *optval, socklen_t optlen )
++{
++    int fd, needs_close = FALSE, option6, value, err = 0;
++    unsigned char byte;
++    NTSTATUS status;
++
++    if ((status = server_get_unix_fd( handle, 0, &fd, &needs_close, NULL, NULL )))
++        return status;
++
++    if (setsockopt( fd, IPPROTO_IP, option, optval, optlen )) err = errno;
++    if (err == EINVAL && (option6 = ipv4_option_counterpart( option )) != -1
++        && optlen >= 1 && is_inet6_socket( fd ))
++    {
++        /* the IPv6 options take an int; Windows' take a DWORD, and a few hosts' IPv4 ones a byte */
++        if (optlen >= sizeof(value)) memcpy( &value, optval, sizeof(value) );
++        else
++        {
++            memcpy( &byte, optval, 1 );
++            value = byte;
++        }
++        err = setsockopt( fd, IPPROTO_IPV6, option6, &value, sizeof(value) ) ? errno : 0;
++        TRACE( "IPv4 option %d on an IPv6 socket: IPv6 option %d = %d, %s\n",
++               option, option6, value, err ? strerror( err ) : "applied" );
++    }
++    if (needs_close) close( fd );
++    if (err) return sock_errno_to_status( err );
++    if (io) io->Status = STATUS_SUCCESS;
++    return STATUS_SUCCESS;
++}
++
++/* The hop limits read -1 until they are set, meaning the system default. The IPv4 options report the value in use,
++ * as Windows does: the default TTL (net.inet.ip.ttl, which IPv4-mapped traffic carries) and a multicast TTL of 1. */
++static int ipv4_option_default( int option6 )
++{
++    int ttl = 64;
++
++    if (option6 == IPV6_MULTICAST_HOPS) return 1;
++#ifdef __APPLE__
++    {
++        size_t size = sizeof(ttl);
++        if (sysctlbyname( "net.inet.ip.ttl", &ttl, &size, NULL, 0 )) ttl = 64;
++    }
++#endif
++    return ttl;
++}
++
++static NTSTATUS do_get_ipv4_option( HANDLE handle, IO_STATUS_BLOCK *io, int option,
++                                    void *out_buffer, ULONG out_size )
++{
++    int fd, needs_close = FALSE, option6, value, err = 0;
++    socklen_t len = out_size;
++    NTSTATUS status;
++
++    if ((status = server_get_unix_fd( handle, 0, &fd, &needs_close, NULL, NULL )))
++        return status;
++
++    if (getsockopt( fd, IPPROTO_IP, option, out_buffer, &len )) err = errno;
++    if (err == EINVAL && (option6 = ipv4_option_counterpart( option )) != -1
++        && out_size >= 1 && is_inet6_socket( fd ))
++    {
++        socklen_t len6 = sizeof(value);
++
++        if (getsockopt( fd, IPPROTO_IPV6, option6, &value, &len6 )) err = errno;
++        else
++        {
++            err = 0;
++            if (value < 0 && (option6 == IPV6_UNICAST_HOPS || option6 == IPV6_MULTICAST_HOPS))
++                value = ipv4_option_default( option6 );
++            if (out_size >= sizeof(value))
++            {
++                memcpy( out_buffer, &value, sizeof(value) );
++                len = sizeof(value);
++            }
++            else
++            {
++                *(unsigned char *)out_buffer = value;
++                len = 1;
++            }
++        }
++    }
++    if (needs_close) close( fd );
++    if (err) return sock_errno_to_status( err );
++    if (io)
++    {
++        io->Status = STATUS_SUCCESS;
++        io->Information = len;
++    }
++    return STATUS_SUCCESS;
++}
++
++
+ static int get_sock_type( HANDLE handle )
+ {
+     int sock_type;
+@@ -2166,6 +2292,9 @@
+ #endif
+ 
+         case IOCTL_AFD_WINE_GET_IP_DONTFRAGMENT:
++#ifdef IP_DONTFRAG
++            return do_get_ipv4_option( handle, io, IP_DONTFRAG, out_buffer, out_size );
++#else
+         {
+             socklen_t len = out_size;
+             int ret;
+@@ -2173,9 +2302,7 @@
+             if ((status = server_get_unix_fd( handle, 0, &fd, &needs_close, NULL, NULL )))
+                 return status;
+ 
+-#ifdef IP_DONTFRAG
+-            ret = getsockopt( fd, IPPROTO_IP, IP_DONTFRAG, out_buffer, &len );
+-#elif defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DONT)
++#if defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DONT)
+             {
+                 int value;
+ 
+@@ -2203,10 +2330,11 @@
+             }
+             break;
+         }
++#endif
+ 
+         case IOCTL_AFD_WINE_SET_IP_DONTFRAGMENT:
+ #ifdef IP_DONTFRAG
+-            return do_setsockopt( handle, io, IPPROTO_IP, IP_DONTFRAG, in_buffer, in_size );
++            return do_set_ipv4_option( handle, io, IP_DONTFRAG, in_buffer, in_size );
+ #elif defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DO) && defined(IP_PMTUDISC_DONT)
+         {
+             int value = *(DWORD *)in_buffer ? IP_PMTUDISC_DO : IP_PMTUDISC_DONT;
+@@ -2260,28 +2388,28 @@
+         {
+             int sock_type = get_sock_type( handle );
+             if (sock_type != SOCK_DGRAM && sock_type != SOCK_RAW) return STATUS_INVALID_PARAMETER;
+-            return do_getsockopt( handle, io, IPPROTO_IP, IP_MULTICAST_LOOP, out_buffer, out_size );
++            return do_get_ipv4_option( handle, io, IP_MULTICAST_LOOP, out_buffer, out_size );
+         }
+ 
+         case IOCTL_AFD_WINE_SET_IP_MULTICAST_LOOP:
+         {
+             int sock_type = get_sock_type( handle );
+             if (sock_type != SOCK_DGRAM && sock_type != SOCK_RAW) return STATUS_INVALID_PARAMETER;
+-            return do_setsockopt( handle, io, IPPROTO_IP, IP_MULTICAST_LOOP, in_buffer, in_size );
++            return do_set_ipv4_option( handle, io, IP_MULTICAST_LOOP, in_buffer, in_size );
+         }
+ 
+         case IOCTL_AFD_WINE_GET_IP_MULTICAST_TTL:
+         {
+             int sock_type = get_sock_type( handle );
+             if (sock_type != SOCK_DGRAM && sock_type != SOCK_RAW) return STATUS_INVALID_PARAMETER;
+-            return do_getsockopt( handle, io, IPPROTO_IP, IP_MULTICAST_TTL, out_buffer, out_size );
++            return do_get_ipv4_option( handle, io, IP_MULTICAST_TTL, out_buffer, out_size );
+         }
+ 
+         case IOCTL_AFD_WINE_SET_IP_MULTICAST_TTL:
+         {
+             int sock_type = get_sock_type( handle );
+             if (sock_type != SOCK_DGRAM && sock_type != SOCK_RAW) return STATUS_INVALID_PARAMETER;
+-            return do_setsockopt( handle, io, IPPROTO_IP, IP_MULTICAST_TTL, in_buffer, in_size );
++            return do_set_ipv4_option( handle, io, IP_MULTICAST_TTL, in_buffer, in_size );
+         }
+ 
+         case IOCTL_AFD_WINE_GET_IP_OPTIONS:
+@@ -2343,10 +2471,10 @@
+             return do_setsockopt( handle, io, IPPROTO_IP, IP_TOS, in_buffer, in_size );
+ 
+         case IOCTL_AFD_WINE_GET_IP_TTL:
+-            return do_getsockopt( handle, io, IPPROTO_IP, IP_TTL, out_buffer, out_size );
++            return do_get_ipv4_option( handle, io, IP_TTL, out_buffer, out_size );
+ 
+         case IOCTL_AFD_WINE_SET_IP_TTL:
+-            return do_setsockopt( handle, io, IPPROTO_IP, IP_TTL, in_buffer, in_size );
++            return do_set_ipv4_option( handle, io, IP_TTL, in_buffer, in_size );
+ 
+ #ifdef IP_UNBLOCK_SOURCE
+         case IOCTL_AFD_WINE_SET_IP_UNBLOCK_SOURCE:
+--- X/dlls/ntdll/unix/system.c	2026-11-27 14:45:50
++++ X/dlls/ntdll/unix/system.c	2026-12-16 19:08:06
+@@ -759,6 +759,25 @@
+     return 0;  /* FIXME */
+ }
+ 
++#ifdef __aarch64__
++/* The XSAVE layout x64 code sees under emulation (ARM64EC): x87, SSE and AVX, standard form, which is what
++ * the emulator's CPUID leaf 0xD and XGETBV report. Contexts carry the AVX upper halves (CONTEXT_EX). */
++static void init_xstate_features( XSTATE_CONFIGURATION *xstate )
++{
++    xstate->EnabledFeatures = (1 << XSTATE_LEGACY_FLOATING_POINT) | (1 << XSTATE_LEGACY_SSE) | (1 << XSTATE_AVX);
++    xstate->EnabledVolatileFeatures = xstate->EnabledFeatures;
++    xstate->AllFeatureSize = 0x340;
++    xstate->OptimizedSave = 0;
++    xstate->CompactionEnabled = 0;
++    xstate->Features[0].Size = xstate->AllFeatures[0] = offsetof(XSAVE_FORMAT, XmmRegisters);
++    xstate->Features[1].Size = xstate->AllFeatures[1] = sizeof(M128A) * 16;
++    xstate->Features[1].Offset = xstate->Features[0].Size;
++    xstate->Features[2].Offset = 0x240;
++    xstate->Features[2].Size = xstate->AllFeatures[2] = 0x100;
++    xstate->Size = 0x340;
++}
++#endif
++
+ void init_shared_data_cpuinfo( KUSER_SHARED_DATA *data )
+ {
+     BOOLEAN *features = data->ProcessorFeatures, have_x86 = FALSE;
+@@ -811,6 +830,7 @@
+             break;
+         }
+     }
++    init_xstate_features( &data->XState );
+ #endif
+ 
+     if (have_x86)
+@@ -2118,6 +2138,85 @@
+ 
+ #undef READ_ID_REG
+ #undef STR
++    return regidx;
++}
++
++#elif defined(__APPLE__)
++
++/* macOS traps reads of the ID registers from user space, but publishes the features they describe as
++ * hw.optional.arm.FEAT_* sysctls. Build the registers from those, field by field as the Arm ARM defines
++ * them. A field left at zero means "not implemented", except FP and AdvSIMD in ID_AA64PFR0_EL1, where
++ * zero means implemented. CTR_EL0 (cache geometry) is not published, so it is left out. */
++static UINT64 id_field( const char *feature, unsigned int shift, UINT64 value )
++{
++    return has_feature( feature ) ? value << shift : 0;
++}
++
++static UINT64 id_field2( const char *feature2, UINT64 value2, const char *feature1, UINT64 value1, unsigned int shift )
++{
++    if (has_feature( feature2 )) return value2 << shift;
++    return id_field( feature1, shift, value1 );
++}
++
++static DWORD get_core_id_regs_arm64( struct smbios_wine_id_reg_value_arm64 *regs,
++                                     WORD logical_thread_id )
++{
++    UINT64 isar0 = 0, isar1 = 0, isar2 = 0, pfr0, pfr1 = 0, mmfr0 = 0, mmfr1 = 0, mmfr2 = 0;
++    DWORD regidx = 0;
++
++    isar0 |= id_field2( "FEAT_PMULL", 2, "FEAT_AES", 1, 4 );
++    isar0 |= id_field( "FEAT_SHA1", 8, 1 );
++    isar0 |= id_field2( "FEAT_SHA512", 2, "FEAT_SHA256", 1, 12 );
++    isar0 |= id_field( "FEAT_CRC32", 16, 1 );
++    isar0 |= id_field2( "FEAT_LSE128", 3, "FEAT_LSE", 2, 20 );
++    isar0 |= id_field( "FEAT_RDM", 28, 1 );
++    isar0 |= id_field( "FEAT_SHA3", 32, 1 );
++    isar0 |= id_field( "FEAT_DotProd", 44, 1 );
++    isar0 |= id_field( "FEAT_FHM", 48, 1 );
++    isar0 |= id_field2( "FEAT_FlagM2", 2, "FEAT_FlagM", 1, 52 );
++    isar0 |= id_field( "FEAT_RNG", 60, 1 );
++
++    isar1 |= id_field2( "FEAT_DPB2", 2, "FEAT_DPB", 1, 0 );
++    isar1 |= id_field( "FEAT_JSCVT", 12, 1 );
++    isar1 |= id_field( "FEAT_FCMA", 16, 1 );
++    isar1 |= has_feature( "FEAT_LRCPC3" ) ? 3ull << 20 : id_field2( "FEAT_LRCPC2", 2, "FEAT_LRCPC", 1, 20 );
++    isar1 |= id_field( "FEAT_FRINTTS", 32, 1 );
++    isar1 |= id_field( "FEAT_SB", 36, 1 );
++    isar1 |= id_field2( "FEAT_SPECRES2", 2, "FEAT_SPECRES", 1, 40 );
++    isar1 |= id_field2( "FEAT_EBF16", 2, "FEAT_BF16", 1, 44 );
++    isar1 |= id_field( "FEAT_I8MM", 52, 1 );
++
++    isar2 |= id_field( "FEAT_WFxT", 0, 2 );
++    isar2 |= id_field( "FEAT_RPRES", 4, 1 );
++    isar2 |= id_field( "FEAT_MOPS", 16, 1 );
++    isar2 |= id_field( "FEAT_HBC", 20, 1 );
++    isar2 |= id_field( "FEAT_CLRBHB", 28, 1 );
++    isar2 |= id_field( "FEAT_CSSC", 52, 1 );
++
++    pfr0 = 1 | (1 << 4);  /* EL0 and EL1: AArch64 only */
++    if (has_feature( "FEAT_FP16" )) pfr0 |= (1ull << 16) | (1ull << 20);  /* FP and AdvSIMD with half precision */
++    pfr0 |= id_field( "FEAT_DIT", 48, 1 );
++    pfr0 |= id_field2( "FEAT_CSV2_2", 2, "FEAT_CSV2", 1, 56 );
++    pfr0 |= id_field( "FEAT_CSV3", 60, 1 );
++
++    pfr1 |= id_field( "FEAT_BTI", 0, 1 );
++    pfr1 |= id_field2( "FEAT_SSBS2", 2, "FEAT_SSBS", 1, 4 );
++    pfr1 |= id_field2( "FEAT_SME2", 2, "FEAT_SME", 1, 24 );
++
++    mmfr0 |= id_field( "FEAT_ECV", 60, 1 );
++    mmfr1 |= id_field( "FEAT_AFP", 44, 1 );
++    mmfr2 |= id_field( "FEAT_LSE2", 32, 1 );
++
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4000, (0x61 << 24) | (0x0f << 16) };  /* MIDR_EL1, as cpu_id */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4020, pfr0 };   /* ID_AA64PFR0_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4021, pfr1 };   /* ID_AA64PFR1_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4024, 0 };      /* ID_AA64ZFR0_EL1: no SVE */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4030, isar0 };  /* ID_AA64ISAR0_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4031, isar1 };  /* ID_AA64ISAR1_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4032, isar2 };  /* ID_AA64ISAR2_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4038, mmfr0 };  /* ID_AA64MMFR0_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x4039, mmfr1 };  /* ID_AA64MMFR1_EL1 */
++    regs[regidx++] = (struct smbios_wine_id_reg_value_arm64){ 0x403a, mmfr2 };  /* ID_AA64MMFR2_EL1 */
+     return regidx;
+ }
+ 
+--- X/dlls/ntdll/unix/virtual.c	2026-11-27 14:45:50
++++ X/dlls/ntdll/unix/virtual.c	2026-12-16 19:08:06
+@@ -1350,7 +1350,37 @@
+ }
+ 
+ 
++#ifdef __APPLE__
+ /***********************************************************************
++ *           skip_host_mapping
++ *
++ * After a failed fixed mapping at start, the next start worth trying: past the host mapping in the
++ * way rather than one step further. The host holds gigabytes Wine has no view for (the shared system
++ * libraries, the range reserved for the GPU, an emulator's code cache), and stepping through them one
++ * allocation granularity at a time costs a system call per step. NULL when the host reports nothing
++ * in the way.
++ */
++static void *skip_host_mapping( void *start, size_t size, ptrdiff_t step )
++{
++    mach_vm_address_t addr = (mach_vm_address_t)start;
++    mach_vm_size_t region_size = 0;
++    vm_region_basic_info_data_64_t info;
++    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
++    mach_port_t object = MACH_PORT_NULL;
++    size_t mask = (step > 0 ? step : -step) - 1;
++
++    if (mach_vm_region( mach_task_self(), &addr, &region_size, VM_REGION_BASIC_INFO_64,
++                        (vm_region_info_t)&info, &count, &object )) return NULL;
++    if (object != MACH_PORT_NULL) mach_port_deallocate( mach_task_self(), object );
++    if (addr >= (mach_vm_address_t)start + size) return NULL;
++    if (step > 0) return ROUND_ADDR( addr + region_size + mask, mask );
++    if (addr < size) return NULL;
++    return ROUND_ADDR( addr - size, mask );
++}
++#endif
++
++
++/***********************************************************************
+  *           try_map_free_area
+  *
+  * Try mmaping some expected free memory region, eventually stepping and
+@@ -1361,6 +1391,10 @@
+ {
+     while (start && base <= start && (char*)start + size <= (char*)end)
+     {
++#ifdef __APPLE__
++        void *next;
++#endif
++
+         if (anon_mmap_tryfixed( start, size, unix_prot, 0 ) != MAP_FAILED) return start;
+         TRACE( "Found free area is already mapped, start %p.\n", start );
+         if (errno != EEXIST)
+@@ -1373,6 +1407,13 @@
+             (step < 0 && (char *)start - (char *)base < -step) ||
+             step == 0)
+             break;
++#ifdef __APPLE__
++        if ((next = skip_host_mapping( start, size, step )) && (step > 0 ? next > start : next < start))
++        {
++            start = next;
++            continue;
++        }
++#endif
+         start = (char *)start + step;
+     }
+ 
+--- X/dlls/secur32/schannel_gnutls.c	2026-11-27 14:45:50
++++ X/dlls/secur32/schannel_gnutls.c	2026-12-16 19:08:05
+@@ -1471,7 +1471,7 @@
+         setenv("GNUTLS_SYSTEM_PRIORITY_FILE", "/dev/null", 0);
+     }
+ 
+-    libgnutls_handle = dlopen(SONAME_LIBGNUTLS, RTLD_NOW);
++    libgnutls_handle = dlopen_host_lib(SONAME_LIBGNUTLS, RTLD_NOW);
+     if (!libgnutls_handle)
+     {
+         ERR_(winediag)("Failed to load libgnutls, secure connections will not be available.\n");
+--- X/dlls/win32u/freetype.c	2026-11-27 14:45:50
++++ X/dlls/win32u/freetype.c	2026-12-16 19:08:05
+@@ -1454,7 +1454,7 @@
+ 
+ static BOOL init_freetype(void)
+ {
+-    ft_handle = dlopen(SONAME_LIBFREETYPE, RTLD_NOW);
++    ft_handle = dlopen_host_lib(SONAME_LIBFREETYPE, RTLD_NOW);
+     if(!ft_handle) {
+         WINE_MESSAGE(
+       "Wine cannot find the FreeType font library.  To enable Wine to\n"
+--- X/dlls/win32u/vulkan.c	2026-11-27 14:45:50
++++ X/dlls/win32u/vulkan.c	2026-12-16 19:08:05
+@@ -3151,7 +3151,7 @@
+     VkResult res;
+ 
+ #ifdef SONAME_LIBVULKAN
+-    vulkan_handle = dlopen( SONAME_LIBVULKAN, RTLD_NOW );
++    vulkan_handle = dlopen_host_lib( SONAME_LIBVULKAN, RTLD_NOW );
+     if (!vulkan_handle) ERR( "Failed to load %s\n", SONAME_LIBVULKAN );
+ #else
+     ERR( "Wine was built without Vulkan support.\n" );
+--- X/dlls/winebus.sys/bus_sdl.c	2026-11-27 14:45:50
++++ X/dlls/winebus.sys/bus_sdl.c	2026-12-16 19:08:05
+@@ -1082,7 +1082,7 @@
+ 
+     options = (struct bus_options *)args;
+ 
+-    if (!(sdl_handle = dlopen(SONAME_LIBSDL2, RTLD_NOW)))
++    if (!(sdl_handle = dlopen_host_lib(SONAME_LIBSDL2, RTLD_NOW)))
+     {
+         WARN("could not load %s\n", SONAME_LIBSDL2);
+         return STATUS_UNSUCCESSFUL;
+--- X/dlls/winecoreaudio.drv/coreaudio.c	2026-11-27 14:45:50
++++ X/dlls/winecoreaudio.drv/coreaudio.c	2026-12-16 19:53:10
+@@ -97,6 +97,9 @@
+     UINT32 bufsize_frames, resamp_bufsize_frames;
+     UINT32 lcl_offs_frames, held_frames, wri_offs_frames, tmp_buffer_frames;
+     UINT32 cap_bufsize_frames, cap_offs_frames, cap_held_frames;
++    UINT32 reserve_frames;                /* Port: sound held back from a program's own count; see unix_create_stream */
++    BOOL dry;                             /* Port: the last pull found too little; starts TRUE */
++    UINT32 underruns;                     /* Port: times playback ran dry mid-sound; see unix_timer_loop */
+     UINT32 wrap_bufsize_frames;
+     UINT64 written_frames;
+     INT32 getbuf_last;
+@@ -472,6 +475,8 @@
+         stream->lcl_offs_frames += to_copy_frames;
+         stream->lcl_offs_frames %= stream->bufsize_frames;
+         stream->held_frames -= to_copy_frames;
++        if(to_copy_frames < nframes && (to_copy_frames || !stream->dry)) stream->underruns++;
++        stream->dry = to_copy_frames < nframes;
+     }else
+         to_copy_bytes = to_copy_frames = 0;
+ 
+@@ -556,16 +561,39 @@
+     return noErr;
+ }
+ 
++/* Port: the device the Mac plays to at the moment. */
++static AudioDeviceID port_default_output(void)
++{
++    static const AudioObjectPropertyAddress addr =
++    {
++        .mScope = kAudioObjectPropertyScopeGlobal,
++        .mElement = kAudioObjectPropertyElementMain,
++        .mSelector = kAudioHardwarePropertyDefaultOutputDevice,
++    };
++    AudioDeviceID id = kAudioObjectUnknown;
++    UInt32 size = sizeof(id);
++
++    if(AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &id) != noErr)
++        return kAudioObjectUnknown;
++    return id;
++}
++
+ static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid)
+ {
+     AudioComponentInstance unit;
+     AudioComponent comp;
+     AudioComponentDescription desc;
++    BOOL follow_default;
+     OSStatus sc;
+ 
++    /* Port: Wine does not tell a program that the default output changed, so one playing to the default
++     * device stayed on the old one when the user picked other speakers or headphones. macOS's default
++     * output unit moves to the new device by itself. */
++    follow_default = dataflow == eRender && adevid != kAudioObjectUnknown && adevid == port_default_output();
++
+     memset(&desc, 0, sizeof(desc));
+     desc.componentType = kAudioUnitType_Output;
+-    desc.componentSubType = kAudioUnitSubType_HALOutput;
++    desc.componentSubType = follow_default ? kAudioUnitSubType_DefaultOutput : kAudioUnitSubType_HALOutput;
+     desc.componentManufacturer = kAudioUnitManufacturer_Apple;
+ 
+     if(!(comp = AudioComponentFindNext(NULL, &desc))){
+@@ -601,6 +629,8 @@
+         }
+     }
+ 
++    if(follow_default) return unit;
++
+     sc = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+             kAudioUnitScope_Global, 0, &adevid, sizeof(adevid));
+     if(sc != noErr){
+@@ -1272,6 +1302,7 @@
+     stream->flow = params->flow;
+     stream->flags = params->flags;
+     stream->share = params->share;
++    stream->dry = TRUE;
+ 
+     if (FAILED(params->result = get_device_period_frame_range(stream->dev_id, stream->flow,
+                                                               &min_period_frames,
+@@ -1286,6 +1317,14 @@
+     stream->bufsize_frames = muldiv(params->duration, stream->fmt->nSamplesPerSec, 10000000);
+     if(params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
+         stream->bufsize_frames -= stream->bufsize_frames % stream->period_frames;
++    else if(stream->flow == eRender){
++        /* Port: a program that tops up one 10 ms period at a time (SDL, so every Source 2 game) has as little as
++         * that queued, and CoreAudio takes 512 frames, 10.7 ms, at once: it came up short dozens of times a
++         * second, which is heard as crackling. One more period is kept in the buffer without the program
++         * being told, and CoreAudio is asked to take half a period at a time (below). */
++        stream->reserve_frames = stream->period_frames;
++        stream->bufsize_frames += stream->reserve_frames;
++    }
+ 
+     if(!(stream->unit = get_audiounit(stream->flow, stream->dev_id))){
+         params->result = AUDCLNT_E_DEVICE_INVALIDATED;
+@@ -1297,6 +1336,13 @@
+                                         &stream->converter);
+     if(FAILED(params->result)) goto end;
+ 
++    if(stream->reserve_frames){
++        UInt32 frames = stream->period_frames / 2;
++        sc = AudioUnitSetProperty(stream->unit, kAudioDevicePropertyBufferFrameSize,
++                                  kAudioUnitScope_Global, 0, &frames, sizeof(frames));
++        if(sc != noErr) WARN("Couldn't set the I/O size: %x\n", (int)sc);
++    }
++
+     input.inputProcRefCon = stream;
+     if(stream->flow == eCapture){
+         input.inputProc = ca_capture_cb;
+@@ -1588,7 +1634,7 @@
+     struct coreaudio_stream *stream = handle_get_stream(params->stream);
+ 
+     os_unfair_lock_lock(&stream->lock);
+-    *params->frames = stream->bufsize_frames;
++    *params->frames = stream->bufsize_frames - stream->reserve_frames;
+     os_unfair_lock_unlock(&stream->lock);
+     params->result = S_OK;
+     return STATUS_SUCCESS;
+@@ -1688,7 +1734,7 @@
+ static UINT32 get_current_padding_nolock(struct coreaudio_stream *stream)
+ {
+     if(stream->flow == eCapture) capture_resample(stream);
+-    return stream->held_frames;
++    return stream->held_frames > stream->reserve_frames ? stream->held_frames - stream->reserve_frames : 0;
+ }
+ 
+ static NTSTATUS unix_get_current_padding(void *args)
+@@ -1707,6 +1753,8 @@
+ {
+     struct coreaudio_stream *stream = args;
+     LARGE_INTEGER delay, next, last;
++    LONGLONG reported = 0;
++    UINT32 underruns = 0;
+     int adjust;
+ 
+     delay.QuadPart = -stream->period;
+@@ -1715,6 +1763,13 @@
+ 
+     while(!stream->please_quit){
+         NtSetEvent(stream->event, NULL);
++        /* Port: the reserve was used. One extra turn lets a program that writes one period per turn refill it. */
++        if(stream->playing && stream->held_frames < stream->reserve_frames){
++            LARGE_INTEGER moment;
++            moment.QuadPart = -stream->period / 4;
++            NtDelayExecution(FALSE, &moment);
++            NtSetEvent(stream->event, NULL);
++        }
+         NtDelayExecution(FALSE, &delay);
+         NtQueryPerformanceCounter(&last, NULL);
+ 
+@@ -1726,6 +1781,15 @@
+ 
+         delay.QuadPart = -(stream->period + adjust);
+         next.QuadPart += stream->period;
++
++        /* Port: each time playback runs dry is a click. Say so in the log, at most every ten seconds. */
++        if(stream->underruns != underruns && last.QuadPart - reported > 100000000){
++            UINT32 count = stream->underruns;
++            fprintf(stderr, "port audio: ran dry %u times (%u in all), buffer %u frames, period %u\n",
++                    count - underruns, count, stream->bufsize_frames - stream->reserve_frames, stream->period_frames);
++            underruns = count;
++            reported = last.QuadPart;
++        }
+     }
+ }
+ 
+@@ -1818,11 +1882,19 @@
+         params->result = S_OK;
+         goto end;
+     }
+-    if(pad + params->frames > stream->bufsize_frames){
++    if(pad + params->frames > stream->bufsize_frames - stream->reserve_frames){
+         params->result = AUDCLNT_E_BUFFER_TOO_LARGE;
+         goto end;
+     }
+ 
++    if(!stream->held_frames && stream->reserve_frames){   /* Port: nothing queued, so put the reserve in first */
++        UINT32 chunk = min(stream->reserve_frames, stream->bufsize_frames - stream->wri_offs_frames);
++        silence_buffer(stream, stream->local_buffer + stream->wri_offs_frames * stream->fmt->nBlockAlign, chunk);
++        silence_buffer(stream, stream->local_buffer, stream->reserve_frames - chunk);
++        stream->wri_offs_frames = (stream->wri_offs_frames + stream->reserve_frames) % stream->bufsize_frames;
++        stream->held_frames = stream->reserve_frames;
++    }
++
+     if(stream->wri_offs_frames + params->frames > stream->bufsize_frames){
+         if(stream->tmp_buffer_frames < params->frames){
+             if(stream->tmp_buffer){
+@@ -2018,7 +2090,7 @@
+ 
+     os_unfair_lock_lock(&stream->lock);
+ 
+-    *params->pos = stream->written_frames - stream->held_frames;
++    *params->pos = stream->written_frames - get_current_padding_nolock(stream);
+ 
+     if(stream->share == AUDCLNT_SHAREMODE_SHARED)
+         *params->pos *= stream->fmt->nBlockAlign;
+--- X/dlls/wined3d/directx.c	2026-11-27 14:45:50
++++ X/dlls/wined3d/directx.c	2026-12-16 20:02:54
+@@ -926,6 +926,16 @@
+         driver_info->version_high = MAKEDWORD_VERSION(driver_os_version, driver_feature_level);
+         driver_info->version_low = MAKEDWORD_VERSION(version_info->subversion, version_info->build);
+ 
++        /* Port: a card Wine has no entry for is taken for its vendor's oldest one, so an NVIDIA card from the last
++         * few years is said to run GeForce 6 driver 307.83, from 2012. Games ask Direct3D 9 for this even when they
++         * draw with Direct3D 11: Deadlock then warns about the driver, stops creating shaders in the background and
++         * leaves out DLSS. There is no such driver here, so give a version no game takes for an old one. */
++        if (driver_info->vendor == HW_VENDOR_NVIDIA || driver_info->vendor == HW_VENDOR_AMD)
++        {
++            driver_info->version_high = MAKEDWORD_VERSION(32, 0);
++            driver_info->version_low = MAKEDWORD_VERSION(19, 9999);
++        }
++
+         return true;
+     }
+ 
+--- X/dlls/winemac.drv/cocoa_app.m	2026-11-27 14:45:50
++++ X/dlls/winemac.drv/cocoa_app.m	2026-12-16 19:38:36
+@@ -270,8 +270,14 @@
+                 title = [NSString stringWithFormat:WineLocalizedString(STRING_MENU_ITEM_QUIT_APPNAME), bundleName];
+             else
+                 title = WineLocalizedString(STRING_MENU_ITEM_QUIT);
++            // Port: Wine quits only on Option-Command-Q and gives plain Command-Q to the program. Here Command-Q
++            // closes a game the way Alt-F4 would; with Option it still ends it at once.
++            item = [submenu addItemWithTitle:title action:@selector(port_quit:) keyEquivalent:@"q"];
++            [item setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
++            [item setTarget:self];
+             item = [submenu addItemWithTitle:title action:@selector(terminate:) keyEquivalent:@"q"];
+             [item setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
++            [item setAlternate:YES];
+             item = [[[NSMenuItem alloc] init] autorelease];
+             [item setTitle:WineLocalizedString(STRING_MENU_WINE)];
+             [item setSubmenu:submenu];
+@@ -305,6 +311,40 @@
+ 
+             [NSApp setApplicationIconImage:self.applicationIcon];
+         }
++    }
++
++    // Port: asks the program's window to close, so a game can save and shut down in its own time. One that still
++    // has the window up five seconds later is ignoring us, and is ended as Option-Command-Q would.
++    - (void) port_quit:(id)sender
++    {
++        NSWindow* window = [NSApp keyWindow];
++
++        if (![window isKindOfClass:[WineWindow class]]) window = [NSApp mainWindow];
++        if (![window isKindOfClass:[WineWindow class]])
++        {
++            window = nil;
++            for (NSWindow* candidate in [NSApp orderedWindows])
++            {
++                if ([candidate isKindOfClass:[WineWindow class]] && [candidate isVisible])
++                {
++                    window = candidate;
++                    break;
++                }
++            }
++        }
++        if (!window)
++        {
++            [NSApp terminate:sender];
++            return;
++        }
++
++        [(WineWindow*)window windowShouldClose:window];
++        [window retain];
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++            BOOL ignored = [window isVisible] || [window isMiniaturized];
++            [window release];
++            if (ignored) [NSApp terminate:nil];
++        });
+     }
+ 
+     - (BOOL) waitUntilQueryDone:(bool*)done timeout:(NSDate*)timeout processEvents:(BOOL)processEvents
+--- X/dlls/winemac.drv/cocoa_window.m	2026-11-27 14:45:50
++++ X/dlls/winemac.drv/cocoa_window.m	2026-12-16 19:08:05
+@@ -3588,6 +3588,18 @@
+     return metalView;
+ }
+ 
++/* Highball: the window's content view, for DXMT (window.c, macdrv_functions) */
++WineContentView *macdrv_get_window_content_view(WineWindow *window)
++{
++    __block WineContentView *view;
++
++    OnMainThread(^{
++        view = [window contentView];
++    });
++
++    return view;
++}
++
+ CAMetalLayer *macdrv_view_get_metal_layer(WineMetalView *view)
+ {
+     __block CAMetalLayer* layer;
+--- X/dlls/winemac.drv/macdrv_cocoa.h	2026-11-27 14:45:50
++++ X/dlls/winemac.drv/macdrv_cocoa.h	2026-12-16 19:08:05
+@@ -492,6 +492,7 @@
+ extern void macdrv_release_metal_device(MTLDevice_id device);
+ extern WineMetalView *macdrv_view_create_metal_view(WineContentView *view, MTLDevice_id device);
+ extern CAMetalLayer *macdrv_view_get_metal_layer(WineMetalView *view);
++extern WineContentView *macdrv_get_window_content_view(WineWindow *window);
+ extern void macdrv_view_release_metal_view(WineMetalView *view);
+ extern WineMetalSwapChain_id macdrv_create_view_swapchain(WineContentView *view);
+ extern WineMetalSwapChain_id macdrv_create_offscreen_swapchain(void* hwnd, CGRect bounds);
+--- X/dlls/winemac.drv/window.c	2026-11-27 14:45:50
++++ X/dlls/winemac.drv/window.c	2026-12-16 19:16:20
+@@ -2188,3 +2188,81 @@
+     pthread_mutex_init(&win_data_mutex, &attr);
+     pthread_mutexattr_destroy(&attr);
+ }
++
++
++/***********************************************************************
++ *              macdrv_functions (DXMT)
++ *
++ * Highball: DXMT's winemetal.so looks up "macdrv_functions" to put a Metal
++ * view into a window. The table's layout is CrossOver's. Its get_win_data
++ * returns a struct that starts with the hwnd, the Cocoa window, the Cocoa
++ * view and the client Cocoa view; this Wine's macdrv_win_data is shaped
++ * differently, so the wrapper returns that shape and keeps the real data,
++ * with its lock held, for release_win_data.
++ */
++struct dxmt_win_data
++{
++    HWND              hwnd;
++    WineWindow       *cocoa_window;
++    WineContentView  *cocoa_view;
++    WineContentView  *client_cocoa_view;
++    struct macdrv_win_data *real;
++};
++
++static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
++{
++    struct macdrv_win_data *data = get_win_data(hwnd);
++    struct dxmt_win_data *ret;
++
++    if (!data) return NULL;
++    if (!(ret = malloc(sizeof(*ret))))
++    {
++        release_win_data(data);
++        return NULL;
++    }
++    ret->hwnd = data->hwnd;
++    ret->cocoa_window = data->cocoa_window;
++    /* This Wine has a client view only while a GL or Vulkan surface presents into the
++     * window; DXMT puts its Metal view into the window's content view otherwise. */
++    ret->cocoa_view = data->client_view;
++    if (!ret->cocoa_view && data->cocoa_window)
++        ret->cocoa_view = macdrv_get_window_content_view(data->cocoa_window);
++    ret->client_cocoa_view = ret->cocoa_view;
++    ret->real = data;
++    return ret;
++}
++
++static void dxmt_release_win_data(struct dxmt_win_data *data)
++{
++    if (!data) return;
++    release_win_data(data->real);
++    free(data);
++}
++
++struct macdrv_functions_t
++{
++    void (*macdrv_init_display_devices)(BOOL);
++    struct dxmt_win_data *(*get_win_data)(HWND hwnd);
++    void (*release_win_data)(struct dxmt_win_data *data);
++    WineWindow *(*macdrv_get_cocoa_window)(HWND hwnd, bool require_on_screen);
++    MTLDevice_id (*macdrv_create_metal_device)(void);
++    void (*macdrv_release_metal_device)(MTLDevice_id d);
++    WineMetalView *(*macdrv_view_create_metal_view)(WineContentView *v, MTLDevice_id d);
++    CAMetalLayer *(*macdrv_view_get_metal_layer)(WineMetalView *v);
++    void (*macdrv_view_release_metal_view)(WineMetalView *v);
++    void (*on_main_thread)(void *block);
++};
++
++__attribute__((visibility("default"))) struct macdrv_functions_t macdrv_functions =
++{
++    NULL,
++    dxmt_get_win_data,
++    dxmt_release_win_data,
++    macdrv_get_cocoa_window,
++    macdrv_create_metal_device,
++    macdrv_release_metal_device,
++    macdrv_view_create_metal_view,
++    macdrv_view_get_metal_layer,
++    macdrv_view_release_metal_view,
++    NULL,
++};
+--- X/include/wine/unixlib.h	2026-11-27 14:45:50
++++ X/include/wine/unixlib.h	2026-12-16 19:08:05
+@@ -51,6 +51,11 @@
+ /* exception handling */
+ 
+ #include <setjmp.h>
++#include <dlfcn.h>
++#ifdef __APPLE__
++#include <stdlib.h>
++#include <string.h>
++#endif
+ 
+ NTSYSAPI void ntdll_set_exception_jmp_buf( jmp_buf jmp );
+ 
+@@ -276,6 +281,32 @@
+ #define wcsnicmp(s1, s2,n) ntdll_wcsnicmp(s1,s2,n)
+ #define wcstol(str,e,b)    ntdll_wcstol(str,e,b)
+ #define wcstoul(str,e,b)   ntdll_wcstoul(str,e,b)
++
++/* Opens a host library by the leaf name configure found (SONAME_*). A packaged macOS Wine ships the ones it needs in
++ * its lib directory, two directories above the calling Unix module (lib/wine/<arch>-unix/x.so -> lib/<name>): that
++ * copy comes first, since a leaf name would search DYLD_FALLBACK_LIBRARY_PATH, where a framework the engine carries
++ * (GStreamer's) has a libMoltenVK.dylib of its own, and a child of a Windows program has no DYLD variables at all. */
++static inline void *dlopen_host_lib( const char *name, int flags )
++{
++#ifdef __APPLE__
++    Dl_info info;
++    char *path, *p;
++    void *handle = NULL;
++
++    if (!strchr( name, '/' ) && dladdr( (void *)dlopen_host_lib, &info ) && info.dli_fname
++        && (path = malloc( strlen( info.dli_fname ) + strlen( name ) + 8 )))
++    {
++        strcpy( path, info.dli_fname );
++        if ((p = strrchr( path, '/' ))) *p = 0;
++        strcat( path, "/../../" );
++        strcat( path, name );
++        handle = dlopen( path, flags );
++        free( path );
++    }
++    if (handle) return handle;
++#endif
++    return dlopen( name, flags );
++}
+ 
+ #else /* WINE_UNIX_LIB */
+ 

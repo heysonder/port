@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// `Port --snapshot out.png [--demo]` renders the window's content to an image, for checking the interface
+/// `Port --snapshot out.png [--demo] [--game <app id> [--more]]` renders the window's content to an image, for checking the interface
 /// without clicking through it. The toolbar belongs to the real window and is not part of the picture.
 @MainActor
 enum Snapshot {
@@ -17,18 +17,27 @@ enum Snapshot {
              bytesToDownload: flags == 4 ? 0 : size, bytesDownloaded: downloaded)
     }
 
-    static func render(to path: String, demo useDemo: Bool) {
+    static func render(to path: String, demo useDemo: Bool, install: Bool = false, preview: Int? = nil, game: Int? = nil, more: Bool = false) {
         _ = NSApplication.shared
-        let size = NSSize(width: 1040, height: 680)
+        let size = NSSize(width: 1040, height: more ? 1500 : 680)
         let model = AppModel(demo: useDemo ? demo : nil)
-        let root = RootView().environment(model).frame(width: size.width, height: size.height).preferredColorScheme(.dark)
+        model.viewing = game
+        model.showsMoreInfo = more
+        if let preview {   // the page of a game that isn't installed
+            Task { @MainActor in
+                await model.loadDiscover()
+                model.previewing = await Store.games([preview], filtered: false).first
+            }
+        }
+        let base = install || preview != nil ? AnyView(DiscoverView()) : AnyView(RootView())
+        let root = base.environment(model).frame(width: size.width, height: size.height).preferredColorScheme(.dark)
         let host = NSHostingView(rootView: root)
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(useDemo ? 4 : 1))   // long enough for poster art to arrive
+        RunLoop.main.run(until: Date().addingTimeInterval(more ? 9 : useDemo || game != nil ? 4 : 1))   // long enough for poster art to arrive
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

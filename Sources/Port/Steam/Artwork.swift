@@ -14,8 +14,9 @@ enum Artwork {
     }
 
     /// A web address for a game's picture, for showing somewhere that fetches it itself (Discord).
+    /// The poster, whose title sits in the middle, survives being cropped to a square; the wide header doesn't.
     static func remoteURL(for id: Int) async -> URL? {
-        for url in cdn(for: id) {
+        for url in [poster(for: id)].compactMap({ $0 }) + cdn(for: id) {
             var request = URLRequest(url: url)
             request.httpMethod = "HEAD"
             if let (_, response) = try? await URLSession.shared.data(for: request),
@@ -23,6 +24,18 @@ enum Artwork {
         }
         return await storeHeader(for: id)
     }
+
+    /// Newer games keep their poster in a folder with an unguessable name, on Valve's servers as in Steam's cache here.
+    private static func poster(for id: Int) -> URL? {
+        let file = ["library_600x900.jpg", "library_capsule.jpg"].lazy.compactMap { inLibraryCache($0, id) }.first
+        guard let file else { return nil }
+        let folder = file.deletingLastPathComponent().lastPathComponent
+        guard folder != String(id) else { return nil }
+        return URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/\(id)/\(folder)/\(file.lastPathComponent)")
+    }
+
+    /// The poster that is already on this Mac, if there is one.
+    static func cached(for id: Int) -> URL? { local(for: id) }
 
     private static func local(for id: Int) -> URL? {
         let root = Paths.steam.appendingPathComponent("appcache/librarycache/\(id)")
@@ -35,6 +48,16 @@ enum Artwork {
         if let url = libraryNames.lazy.compactMap({ found[$0] }).first { return url }
         let cached = cacheFile(for: id)
         return FileManager.default.fileExists(atPath: cached.path) ? cached : nil
+    }
+
+    /// The wide picture and the see-through title Steam shows on a game's page, once its client has fetched them.
+    static func banner(for id: Int) -> URL? { inLibraryCache("library_hero.jpg", id) }
+    static func logo(for id: Int) -> URL? { inLibraryCache("logo.png", id) }
+
+    private static func inLibraryCache(_ name: String, _ id: Int) -> URL? {
+        let root = Paths.steam.appendingPathComponent("appcache/librarycache/\(id)")
+        let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        return walker?.lazy.compactMap { $0 as? URL }.first { $0.lastPathComponent == name }
     }
 
     private static func cdn(for id: Int) -> [URL] {

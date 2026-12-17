@@ -1,0 +1,187 @@
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -1118,10 +1118,150 @@
+     /* then do a binary search */
+     if ((ordinal = find_name_in_exports( module, exports, name )) == -1) return NULL;
+     return find_ordinal_export( module, exports, exp_size, ordinal, load_path, importer, is_dynamic );
++
++}
++
++
++#ifdef __x86_64__
++/* Port: D3DMetal's nvapi64 always says the NVIDIA driver is 560.88 or 561.09, from 2024, and games that keep a list
++ * of drivers they want warn that it is out of date. There is no driver here to update, so a program that asks
++ * is told 999.99, as DXMT does; 616.41, which D3DMetal 4.0 beta 3 answers, was already too old for Deadlock. */
++static void * (__cdecl *port_real_nvapi_query)( unsigned int id );
++static int (__cdecl *port_real_nvapi_version)( unsigned int *version, char *branch );
+ 
++static int __cdecl port_nvapi_version( unsigned int *version, char *branch )
++{
++    int ret = port_real_nvapi_version( version, branch );
++
++    if (!ret && version && *version < 99999)
++    {
++        *version = 99999;
++        if (branch) strcpy( branch, "r999_99" );
++    }
++    return ret;
+ }
+ 
++/* Port: one NvAPI call that draws many objects, each described by a record in a buffer. D3DMetal has none, and a
++ * game that counts on it (Deadlock, for its walls and floors) draws nothing. Direct3D 11 can only draw the records
++ * one at a time. Slots 39 and 40 of the device context are DrawIndexedInstancedIndirect and DrawInstancedIndirect. */
++static int port_multi_draw( void ***context, unsigned int slot, unsigned int count, void *args, unsigned int offset, unsigned int stride )
++{
++    void (WINAPI *draw)( void *, void *, unsigned int );
++    unsigned int i;
+ 
++    if (!context || !args) return -5;  /* NVAPI_INVALID_ARGUMENT */
++    draw = (*context)[slot];
++    for (i = 0; i < count; i++) draw( context, args, offset + i * stride );
++    return 0;
++}
++
++static int __cdecl port_multi_draw_indexed( void *context, unsigned int count, void *args, unsigned int offset, unsigned int stride )
++{
++    return port_multi_draw( context, 39, count, args, offset, stride );
++}
++
++static int __cdecl port_multi_draw_plain( void *context, unsigned int count, void *args, unsigned int offset, unsigned int stride )
++{
++    return port_multi_draw( context, 40, count, args, offset, stride );
++}
++
++static void * __cdecl port_nvapi_query( unsigned int id )
++{
++    void *func = port_real_nvapi_query( id );
++
++    if (!func && id == 0x59e890f9) return port_multi_draw_indexed;
++    if (!func && id == 0xd4e26bbf) return port_multi_draw_plain;
++    if (id != 0x2926aaad /* NvAPI_SYS_GetDriverAndBranchVersion */ || !func) return func;
++    port_real_nvapi_version = func;
++    return port_nvapi_version;
++}
++
++/* Port: DirectX's own answer to the same question is IDXGIAdapter::CheckInterfaceSupport, and D3DMetal's says it
++ * worked and leaves -1 as the version, which is older than any driver. */
++static HRESULT (WINAPI *port_real_interface_support)( void *adapter, const GUID *iid, LARGE_INTEGER *version );
++
++static HRESULT WINAPI port_interface_support( void *adapter, const GUID *iid, LARGE_INTEGER *version )
++{
++    HRESULT ret = port_real_interface_support( adapter, iid, version );
++
++    if (ret >= 0 && version && version->QuadPart == -1)
++    {
++        version->HighPart = 32 << 16;                /* 32.0.19.9999, which is 999.99 */
++        version->LowPart  = 19 << 16 | 9999;
++    }
++    return ret;
++}
++
++static void port_fix_adapters( HRESULT ret, void ***factory )
++{
++    static LONG done;
++    void ***adapter = NULL, **vtbl;
++
++    if (ret < 0 || !factory || InterlockedExchange( &done, 1 )) return;
++    if (((HRESULT (WINAPI *)(void *, unsigned int, void **))(*factory)[7 /* EnumAdapters */])( factory, 0, (void **)&adapter ) < 0 || !adapter)
++        return;
++    vtbl = *adapter;
++    port_real_interface_support = vtbl[9 /* CheckInterfaceSupport */];
++    __TRY
++    {
++        vtbl[9] = port_interface_support;
++    }
++    __EXCEPT_ALL
++    {
++        WARN( "could not write the DXGI adapter's method table\n" );
++    }
++    __ENDTRY
++    ((ULONG (WINAPI *)(void *))(*adapter)[2])( adapter );
++}
++
++static HRESULT (WINAPI *port_real_factory)( const GUID *iid, void **factory );
++static HRESULT (WINAPI *port_real_factory1)( const GUID *iid, void **factory );
++static HRESULT (WINAPI *port_real_factory2)( UINT flags, const GUID *iid, void **factory );
++
++static HRESULT WINAPI port_factory( const GUID *iid, void **factory )
++{
++    HRESULT ret = port_real_factory( iid, factory );
++    port_fix_adapters( ret, factory ? *factory : NULL );
++    return ret;
++}
++
++static HRESULT WINAPI port_factory1( const GUID *iid, void **factory )
++{
++    HRESULT ret = port_real_factory1( iid, factory );
++    port_fix_adapters( ret, factory ? *factory : NULL );
++    return ret;
++}
++
++static HRESULT WINAPI port_factory2( UINT flags, const GUID *iid, void **factory )
++{
++    HRESULT ret = port_real_factory2( flags, iid, factory );
++    port_fix_adapters( ret, factory ? *factory : NULL );
++    return ret;
++}
++
++/* Port: called with each function a program imports or looks up by name; hands back ours for the few above. */
++static void *port_wrap_export( HMODULE module, const IMAGE_EXPORT_DIRECTORY *exports, const char *name, void *proc )
++{
++    if (!proc) return proc;
++    if (name[0] == 'n' && !strcmp( name, "nvapi_QueryInterface" ))
++    {
++        port_real_nvapi_query = proc;
++        return port_nvapi_query;
++    }
++    if (name[0] != 'C' || strncmp( name, "CreateDXGIFactory", 17 ) || !exports->Name ||
++        _stricmp( get_rva( module, exports->Name ), "dxgi.dll" )) return proc;
++    if (!name[17]) { port_real_factory = proc; return port_factory; }
++    if (!strcmp( name + 17, "1" )) { port_real_factory1 = proc; return port_factory1; }
++    if (!strcmp( name + 17, "2" )) { port_real_factory2 = proc; return port_factory2; }
++    return proc;
++}
++#else
++static void *port_wrap_export( HMODULE module, const IMAGE_EXPORT_DIRECTORY *exports, const char *name, void *proc )
++{
++    return proc;
++}
++#endif
++
+ /*************************************************************************
+  *		RtlFindExportedRoutineByName
+  */
+@@ -1258,9 +1398,9 @@
+         {
+             IMAGE_IMPORT_BY_NAME *pe_name;
+             pe_name = get_rva( module, (DWORD)import_list->u1.AddressOfData );
+-            thunk_list->u1.Function = (ULONG_PTR)find_named_export( imp_mod, exports, exp_size,
+-                                                                    (const char*)pe_name->Name,
+-                                                                    pe_name->Hint, load_path, wm, FALSE );
++            thunk_list->u1.Function = (ULONG_PTR)port_wrap_export( imp_mod, exports, (const char *)pe_name->Name,
++                    find_named_export( imp_mod, exports, exp_size, (const char*)pe_name->Name,
++                                       pe_name->Hint, load_path, wm, FALSE ) );
+             if (!thunk_list->u1.Function)
+             {
+                 thunk_list->u1.Function = allocate_stub( name, (const char*)pe_name->Name );
+@@ -2156,6 +2296,7 @@
+                           : find_ordinal_export( module, exports, exp_size, ord - exports->Base, NULL, wm, TRUE );
+         if (proc)
+         {
++            if (name) proc = port_wrap_export( module, exports, name->Buffer, proc );
+             *address = proc;
+             ret = STATUS_SUCCESS;
+         }
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -1116,7 +1116,9 @@
+     case 0x8086: /* Intel */    return "35.0.101.6314";
+     case 0x1002: /* AMD */      return "35.0.21025.1024";
+     case 0x10de: /* Nvidia */   return "35.0.15.6094";
+-    default:                    return "35.0.10.1000";
++    /* Port: an Apple GPU lands here. A game that D3DMetal shows an NVIDIA card reads the last five digits as the
++     * driver, and took the 35.0.10.1000 that was here for driver 10.00. This is 999.99; see ntdll's nvapi. */
++    default:                    return "32.0.19.9999";
+     }
+ }
+ 

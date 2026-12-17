@@ -48,8 +48,17 @@ enum Engine {
             env["MTL_HUD_SCALE"] = "0.1"     // the overlay never goes narrower than 300 pixels
             env["MTL_HUD_OPACITY"] = "0.8"
             env["MTL_HUD_LOG_ENABLED"] = "1"
+            env["MTL_HUD_LOG_SHADER_ENABLED"] = "1"     // and each shader as it is built, to see whether a freeze was waiting for one
         }
         env["PORT_MOTION_BLUR_FILE"] = Paths.motionBlur.path
+        env["PORT_METALFX_FILE"] = Paths.metalFX.path
+        env["PORT_GPU"] = GraphicsCard.description
+        // First in the search, but the engine passes over it except for the games that use it.
+        if FileManager.default.fileExists(atPath: Paths.d3dmetal4.path) {
+            env["WINEDLLPATH"] = [Paths.d3dmetal4, d3dmetal].map { $0.appendingPathComponent("wine").path }.joined(separator: ":")
+            env["PORT_D3DMETAL4"] = Paths.d3dmetal4.path
+            env["PORT_D3DMETAL4_FILE"] = Paths.d3dmetal4Games.path
+        }
         return env
     }
 
@@ -120,6 +129,19 @@ enum Engine {
         return NSWorkspace.shared.runningApplications.filter { app in
             guard let path = app.executableURL?.resolvingSymlinksInPath().path else { return false }
             return folders.contains { path.hasPrefix($0) }
+        }
+    }
+
+    /// Whether any of these processes has opened a real window, on any Space, minimized or not. Every Wine program
+    /// also owns small windows it never shows, which don't count.
+    static func hasWindow(_ processes: [Int32]) -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { window in
+            guard let owner = window[kCGWindowOwnerPID as String] as? Int32, processes.contains(owner),
+                  let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) })
+            else { return false }
+            let isShown = window[kCGWindowIsOnscreen as String] as? Bool ?? false
+            return isShown ? bounds.width > 200 && bounds.height > 150 : bounds.width > 600 && bounds.height > 400
         }
     }
 

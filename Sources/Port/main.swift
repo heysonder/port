@@ -25,7 +25,9 @@ struct PortApp: App {
 // Developer entry points; a normal launch falls through to the app.
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
-    MainActor.assumeIsolated { Snapshot.render(to: arguments[index + 1], demo: arguments.contains("--demo")) }
+    let game = arguments.firstIndex(of: "--game").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil }
+    MainActor.assumeIsolated { Snapshot.render(to: arguments[index + 1], demo: arguments.contains("--demo"), install: arguments.contains("--install"),
+                    preview: arguments.firstIndex(of: "--preview").flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil }, game: game, more: arguments.contains("--more")) }
     exit(0)
 }
 if arguments.contains("--setup") {

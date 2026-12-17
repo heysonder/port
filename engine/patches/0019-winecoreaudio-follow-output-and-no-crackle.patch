@@ -1,0 +1,191 @@
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -102,6 +102,9 @@
+     BOOL silent;                          /* Port: a microphone macOS would not open; see open_capture_unit */
+     BOOL cap_live;                        /* Port: CoreAudio has delivered captured audio */
+     LONGLONG cap_start_time, cap_silence_time; /* Port: see capture_fill_silence */
++    UINT32 reserve_frames;                /* Port: sound held back from a program's own count; see unix_create_stream */
++    BOOL dry;                             /* Port: the last pull found too little; starts TRUE */
++    UINT32 underruns;                     /* Port: times playback ran dry mid-sound; see unix_timer_loop */
+     UINT32 wrap_bufsize_frames;
+     UINT64 written_frames;
+     INT32 getbuf_last;
+@@ -421,6 +424,8 @@
+         stream->lcl_offs_frames += to_copy_frames;
+         stream->lcl_offs_frames %= stream->bufsize_frames;
+         stream->held_frames -= to_copy_frames;
++        if(to_copy_frames < nframes && (to_copy_frames || !stream->dry)) stream->underruns++;
++        stream->dry = to_copy_frames < nframes;
+     }else
+         to_copy_bytes = to_copy_frames = 0;
+ 
+@@ -505,17 +510,40 @@
+     os_unfair_lock_unlock(&stream->lock);
+     return noErr;
+ }
++
++/* Port: the device the Mac plays to at the moment. */
++static AudioDeviceID port_default_output(void)
++{
++    static const AudioObjectPropertyAddress addr =
++    {
++        .mScope = kAudioObjectPropertyScopeGlobal,
++        .mElement = kAudioObjectPropertyElementMain,
++        .mSelector = kAudioHardwarePropertyDefaultOutputDevice,
++    };
++    AudioDeviceID id = kAudioObjectUnknown;
++    UInt32 size = sizeof(id);
+ 
++    if(AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &id) != noErr)
++        return kAudioObjectUnknown;
++    return id;
++}
++
+ static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid)
+ {
+     AudioComponentInstance unit;
+     AudioComponent comp;
+     AudioComponentDescription desc;
++    BOOL follow_default;
+     OSStatus sc;
+ 
++    /* Port: Wine does not tell a program that the default output changed, so one playing to the default
++     * device stayed on the old one when the user picked other speakers or headphones. macOS's default
++     * output unit moves to the new device by itself. */
++    follow_default = dataflow == eRender && adevid != kAudioObjectUnknown && adevid == port_default_output();
++
+     memset(&desc, 0, sizeof(desc));
+     desc.componentType = kAudioUnitType_Output;
+-    desc.componentSubType = kAudioUnitSubType_HALOutput;
++    desc.componentSubType = follow_default ? kAudioUnitSubType_DefaultOutput : kAudioUnitSubType_HALOutput;
+     desc.componentManufacturer = kAudioUnitManufacturer_Apple;
+ 
+     if(!(comp = AudioComponentFindNext(NULL, &desc))){
+@@ -550,6 +578,8 @@
+             return NULL;
+         }
+     }
++
++    if(follow_default) return unit;
+ 
+     sc = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+             kAudioUnitScope_Global, 0, &adevid, sizeof(adevid));
+@@ -861,10 +891,19 @@
+     stream->flow = params->flow;
+     stream->flags = params->flags;
+     stream->share = params->share;
++    stream->dry = TRUE;
+ 
+     stream->bufsize_frames = muldiv(params->duration, stream->fmt->nSamplesPerSec, 10000000);
+     if(params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
+         stream->bufsize_frames -= stream->bufsize_frames % stream->period_frames;
++    else if(stream->flow == eRender){
++        /* Port: a program that tops up one 10 ms period at a time (SDL, so every Source 2 game) has as little as
++         * that queued, and CoreAudio takes 512 frames, 10.7 ms, at once: it came up short dozens of times a
++         * second, which is heard as crackling. One more period is kept in the buffer without the program
++         * being told, and CoreAudio is asked to take half a period at a time (below). */
++        stream->reserve_frames = stream->period_frames;
++        stream->bufsize_frames += stream->reserve_frames;
++    }
+ 
+     if(stream->flow == eCapture)
+         stream->unit = open_capture_unit(stream->dev_id, &stream->silent);
+@@ -888,6 +927,13 @@
+ 
+     params->result = ca_setup_audiounit(stream->flow, stream->unit, stream->fmt, &stream->dev_desc, &stream->converter);
+     if(FAILED(params->result)) goto end;
++
++    if(stream->reserve_frames){
++        UInt32 frames = stream->period_frames / 2;
++        sc = AudioUnitSetProperty(stream->unit, kAudioDevicePropertyBufferFrameSize,
++                                  kAudioUnitScope_Global, 0, &frames, sizeof(frames));
++        if(sc != noErr) WARN("Couldn't set the I/O size: %x\n", (int)sc);
++    }
+ 
+     input.inputProcRefCon = stream;
+     if(stream->flow == eCapture){
+@@ -1442,7 +1488,7 @@
+     struct coreaudio_stream *stream = handle_get_stream(params->stream);
+ 
+     os_unfair_lock_lock(&stream->lock);
+-    *params->frames = stream->bufsize_frames;
++    *params->frames = stream->bufsize_frames - stream->reserve_frames;
+     os_unfair_lock_unlock(&stream->lock);
+     params->result = S_OK;
+     return STATUS_SUCCESS;
+@@ -1542,7 +1588,7 @@
+ static UINT32 get_current_padding_nolock(struct coreaudio_stream *stream)
+ {
+     if(stream->flow == eCapture) capture_resample(stream);
+-    return stream->held_frames;
++    return stream->held_frames > stream->reserve_frames ? stream->held_frames - stream->reserve_frames : 0;
+ }
+ 
+ static NTSTATUS unix_get_current_padding(void *args)
+@@ -1634,6 +1680,8 @@
+     struct timer_loop_params *params = args;
+     struct coreaudio_stream *stream = handle_get_stream(params->stream);
+     LARGE_INTEGER delay, next, last;
++    LONGLONG reported = 0;
++    UINT32 underruns = 0;
+     int adjust;
+ 
+     delay.QuadPart = -stream->period;
+@@ -1642,6 +1690,13 @@
+ 
+     while(!stream->please_quit){
+         NtSetEvent(stream->event, NULL);
++        /* Port: the reserve was used. One extra turn lets a program that writes one period per turn refill it. */
++        if(stream->playing && stream->held_frames < stream->reserve_frames){
++            LARGE_INTEGER moment;
++            moment.QuadPart = -stream->period / 4;
++            NtDelayExecution(FALSE, &moment);
++            NtSetEvent(stream->event, NULL);
++        }
+         NtDelayExecution(FALSE, &delay);
+         NtQueryPerformanceCounter(&last, NULL);
+ 
+@@ -1653,6 +1708,15 @@
+ 
+         delay.QuadPart = -(stream->period + adjust);
+         next.QuadPart += stream->period;
++
++        /* Port: each time playback runs dry is a click. Say so in the log, at most every ten seconds. */
++        if(stream->underruns != underruns && last.QuadPart - reported > 100000000){
++            UINT32 count = stream->underruns;
++            fprintf(stderr, "port audio: ran dry %u times (%u in all), buffer %u frames, period %u\n",
++                    count - underruns, count, stream->bufsize_frames - stream->reserve_frames, stream->period_frames);
++            underruns = count;
++            reported = last.QuadPart;
++        }
+     }
+ 
+     return STATUS_SUCCESS;
+@@ -1677,9 +1741,17 @@
+         params->result = S_OK;
+         goto end;
+     }
+-    if(pad + params->frames > stream->bufsize_frames){
++    if(pad + params->frames > stream->bufsize_frames - stream->reserve_frames){
+         params->result = AUDCLNT_E_BUFFER_TOO_LARGE;
+         goto end;
++    }
++
++    if(!stream->held_frames && stream->reserve_frames){   /* Port: nothing queued, so put the reserve in first */
++        UINT32 chunk = min(stream->reserve_frames, stream->bufsize_frames - stream->wri_offs_frames);
++        silence_buffer(stream, stream->local_buffer + stream->wri_offs_frames * stream->fmt->nBlockAlign, chunk);
++        silence_buffer(stream, stream->local_buffer, stream->reserve_frames - chunk);
++        stream->wri_offs_frames = (stream->wri_offs_frames + stream->reserve_frames) % stream->bufsize_frames;
++        stream->held_frames = stream->reserve_frames;
+     }
+ 
+     if(stream->wri_offs_frames + params->frames > stream->bufsize_frames){
+@@ -1877,7 +1949,7 @@
+ 
+     os_unfair_lock_lock(&stream->lock);
+ 
+-    *params->pos = stream->written_frames - stream->held_frames;
++    *params->pos = stream->written_frames - get_current_padding_nolock(stream);
+ 
+     if(stream->share == AUDCLNT_SHAREMODE_SHARED)
+         *params->pos *= stream->fmt->nBlockAlign;
