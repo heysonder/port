@@ -54,6 +54,17 @@ struct SetupView: View {
                 .font(.system(size: 12.5))
                 .foregroundStyle(Theme.dim)
             }
+            HStack(alignment: .top, spacing: 12) {   // macOS asks these as Steam starts for the first time
+                Image(systemName: "hand.raised.fill").font(.system(size: 15)).foregroundStyle(.white.opacity(0.75)).frame(width: 20)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Your Mac may ask you two things").font(.system(size: 13, weight: .medium))
+                    Text("If Port can find devices on your network, and if \u{201C}wine\u{201D} can accept connections. Wine is the part of Port that runs Windows games. Allow both, so Steam and multiplayer games can use your network.")
+                        .font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityElement(children: .combine)
         }
     }
 
