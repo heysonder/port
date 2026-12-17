@@ -27,6 +27,7 @@ scripts/
   stage-engine.sh       copies the installed engine as it goes into a release
   update-key.swift      makes and uses the key updates are signed with
   build.sh              builds Port.app from the project without opening Xcode (--install, --with-engine)
+  icons.sh              builds the app icons from Resources/icon-options
   package.sh            wraps an app in Port.dmg
   dev/                  measuring and driving a running game (see below)
 ```
