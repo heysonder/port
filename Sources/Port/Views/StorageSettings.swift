@@ -145,7 +145,6 @@ struct StorageSettings: View {
             ZStack(alignment: .topLeading) {
                 ForEach(Self.lay(parts, in: CGRect(origin: .zero, size: space.size))) { tile in
                     self.tile(tile)
-                        .frame(width: max(0, tile.frame.width - 3), height: max(0, tile.frame.height - 3))
                         .offset(x: tile.frame.minX + 1.5, y: tile.frame.minY + 1.5)
                 }
             }
@@ -156,39 +155,27 @@ struct StorageSettings: View {
     }
 
     private func tile(_ tile: Tile) -> some View {
-        let part = tile.part, size = tile.frame.size
+        let part = tile.part, size = CGSize(width: max(0, tile.frame.width - 3), height: max(0, tile.frame.height - 3))
         let shape = RoundedRectangle(cornerRadius: min(9, min(size.width, size.height) / 3), style: .continuous)
-        return ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: [tile.color, tile.color.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        let isNarrow = size.width < 60, isSmall = size.width < 110 || size.height < 64
+        return ZStack(alignment: isNarrow ? .bottom : .bottomLeading) {
             if let game = part.game, let banner = banners[game] {
-                Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill)
-                    .frame(width: max(0, size.width - 3), height: max(0, size.height - 3)).clipped()
+                Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill).frame(width: size.width, height: size.height).clipped()
                 LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+            } else {
+                poster(part, tile.color, size)
             }
-            if size.width > 60, size.height > 40 {
-                let isSmall = size.width < 110 || size.height < 64
-                VStack(alignment: .leading, spacing: 1) {
-                    if part.game == nil, size.height > 74 {
-                        Image(systemName: symbol(part.kind)).font(.system(size: 15, weight: .semibold)).padding(.bottom, 3)
-                    }
-                    Text(part.name).font(.system(size: isSmall ? 10.5 : 12, weight: .semibold)).lineLimit(size.height > 58 && isSmall ? 2 : 1).minimumScaleFactor(0.85)
-                    Text(label(part.bytes)).font(.system(size: isSmall ? 10 : 11)).opacity(0.85).monospacedDigit().lineLimit(1)
+            if size.width > 38, size.height > 40 {
+                VStack(alignment: isNarrow ? .center : .leading, spacing: 1) {
+                    Text(part.name).font(.system(size: isNarrow ? 9.5 : isSmall ? 10.5 : 12, weight: .semibold))
+                        .lineLimit(isSmall && size.height > 48 ? 2 : 1).minimumScaleFactor(0.7).multilineTextAlignment(isNarrow ? .center : .leading)
+                    Text(label(part.bytes)).font(.system(size: isNarrow ? 9 : isSmall ? 10 : 11)).opacity(0.8).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 }
-                .foregroundStyle(.white).shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-                .padding(isSmall ? 7 : 9)
-            } else if size.width > 38, size.height > 70 {   // tall and narrow: the sign, then the words stacked under it
-                VStack(spacing: 2) {
-                    Image(systemName: symbol(part.kind)).font(.system(size: 13, weight: .semibold)).padding(.bottom, 3)
-                    Text(part.name).font(.system(size: 9.5, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
-                    Text(label(part.bytes)).font(.system(size: 9)).opacity(0.85).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                }
-                .foregroundStyle(.white).shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-                .padding(4).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if size.width > 26, size.height > 26 {
-                Image(systemName: symbol(part.kind)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3, y: 1)
+                .padding(isNarrow ? 5 : isSmall ? 7 : 9)
             }
         }
+        .frame(width: size.width, height: size.height)
         .clipShape(shape)
         .brightness(pointedAt == part.id ? 0.08 : 0)
         .overlay { shape.strokeBorder(.white.opacity(pointedAt == part.id ? 0.3 : 0.1), lineWidth: 1) }
@@ -196,6 +183,31 @@ struct StorageSettings: View {
         .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
         .onTapGesture { model.reveal(part.folder) }
         .help("\(part.name), \(label(part.bytes))")
+    }
+
+    /// What a tile without artwork wears, in the manner of the ones with: dark, lit from a corner in its own color,
+    /// with its sign large and half out of the frame. Port's own tile has Port's icon there.
+    private func poster(_ part: Storage.Part, _ color: Color, _ size: CGSize) -> some View {
+        let side = min(max(size.width, size.height) * 0.95, min(size.width, size.height) * 1.5)
+        return ZStack {
+            Color(white: 0.085)
+            color.opacity(0.2)
+            RadialGradient(colors: [color.opacity(0.75), color.opacity(0)], center: .topTrailing, startRadius: 0, endRadius: max(size.width, size.height) * 1.05)
+            Group {
+                if part.kind == .other {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).frame(width: side * 0.9, height: side * 0.9)
+                        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                } else {
+                    Image(systemName: symbol(part.kind)).font(.system(size: side * 0.62, weight: .bold))
+                        .foregroundStyle(LinearGradient(colors: [.white.opacity(0.9), color], startPoint: .top, endPoint: .bottom))
+                        .opacity(0.5)
+                }
+            }
+            .rotationEffect(.degrees(-10))
+            .position(x: size.width * (size.width < 60 ? 0.6 : 0.74), y: size.height * (size.width < 60 ? 0.24 : 0.3))
+            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     // MARK: The list
