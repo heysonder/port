@@ -77,7 +77,7 @@ enum Paths {
     static var sessions: URL { home.appendingPathComponent("Sessions") }
 
     /// Loaded beside every program the engine runs: gives games their identity and records freezes (engine/companion).
-    static var companion: URL? { Bundle.main.url(forResource: "companion", withExtension: "dylib") }
+    static var companion: URL? { Bundle.main.privateFrameworksURL.map { $0.appendingPathComponent("companion.dylib") }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }
 
     /// The engine packed inside the app, for a Mac that doesn't have one installed yet.
     static var bundledEngine: URL? { Bundle.main.url(forResource: "Engine", withExtension: "aar") }

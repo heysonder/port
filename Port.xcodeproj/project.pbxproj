@@ -167,12 +167,12 @@
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/companion.dylib",
+				"$(BUILT_PRODUCTS_DIR)/$(FRAMEWORKS_FOLDER_PATH)/companion.dylib",
 				"$(BUILT_PRODUCTS_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Changes to Wine",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/zsh;
-			shellScript = "# Gives games their identity in macOS and records freezes. See engine/companion.\n/bin/zsh \"$SRCROOT/engine/companion/build.sh\" \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/companion.dylib\" \"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n# Wine's license asks for the changes to go with it.\nCHANGES=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Changes to Wine\"; rm -rf \"$CHANGES\"; mkdir -p \"$CHANGES\"\ncp -R \"$SRCROOT/engine/patches\" \"$SRCROOT/engine/build.sh\" \"$SRCROOT/engine/pack.sh\" \"$CHANGES/\"\n";
+			shellScript = "# Gives games their identity in macOS and records freezes. See engine/companion.\n/bin/zsh \"$SRCROOT/engine/companion/build.sh\" \"$BUILT_PRODUCTS_DIR/$FRAMEWORKS_FOLDER_PATH/companion.dylib\" \"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n# Wine's license asks for the changes to go with it.\nCHANGES=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Changes to Wine\"; rm -rf \"$CHANGES\"; mkdir -p \"$CHANGES\"\ncp -R \"$SRCROOT/engine/patches\" \"$SRCROOT/engine/build.sh\" \"$SRCROOT/engine/pack.sh\" \"$CHANGES/\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

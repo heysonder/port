@@ -1,6 +1,6 @@
 PORT: THIRD-PARTY NOTICES
 
-Port's own code is under the MIT License. The app also carries the work of others, under their own licenses.
+Port's own code is under the terms in "Port License.txt". The app also carries the work of others, under their own licenses.
 
 WINE
   Copyright the Wine project authors, with changes by CodeWeavers. GNU LGPL 2.1 or later (LGPL-2.1.txt).

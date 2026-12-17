@@ -44,7 +44,8 @@ and why, is in [docs/ENGINEERING.md](docs/ENGINEERING.md).
 
 ## Licenses
 
-Port's own code is under the [MIT License](LICENSE). The changes to Wine in `engine/patches` are under Wine's license,
+Port's source is here to read and to build for yourself, but it isn't open source: sharing it or reusing it needs
+permission. See [LICENSE](LICENSE). The changes to Wine in `engine/patches` are under Wine's license,
 the [LGPL 2.1 or later](Sources/Port/Licenses/LGPL-2.1.txt). Releases also include Apple's D3DMetal, unmodified, under
 [Apple's license](Sources/Port/Licenses/Apple%20Game%20Porting%20Toolkit%20License.pdf), which allows sharing it only
 non-commercially, and the libraries in the [third-party notices](Sources/Port/Licenses/Third-Party%20Notices.txt).

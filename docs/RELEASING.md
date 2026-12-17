@@ -19,7 +19,7 @@ Raise the engine's count whenever the engine changes, because that is how an upd
 
 **With a Developer ID** (needs the paid Apple Developer Program; opens without a warning):
 
-1. `scripts/stage-engine.sh 26.3.0-1`
+1. `scripts/stage-engine.sh 26.3.0-1`. The archive packs the engine this leaves in `build/engine`.
 2. In Xcode, set the version under General, and your team under Signing & Capabilities.
 3. Product > Archive, then Distribute App > Direct Distribution. Xcode signs it, has Apple notarize it, and
    exports the app.
