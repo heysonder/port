@@ -258,15 +258,26 @@
              return screen;
      }
      return nil;
-@@ -1968,7 +1978,7 @@
+@@ -1968,7 +1978,9 @@
                 && !pendingOrderOut && !(style & (NSWindowStyleMaskFullScreen | NSWindowStyleMaskTitled))
                 && [self isVisible] && ![self isMiniaturized] && [self isKeyWindow] && [NSApp isActive]
                 && !self.parentWindow && !latentParentWindow && !self.usePerPixelAlpha && [self alphaValue] == 1
 -               && NSEqualSizes(self.frame.size, self.screen.frame.size)
-+               && NSEqualSizes(self.frame.size, port_seen_frame(self.screen).size)
++               /* As big as the screen it sees, or as the whole one: a game may have saved that size earlier. */
++               && (NSEqualSizes(self.frame.size, port_seen_frame(self.screen).size)
++                   || (port_staysBelowNotch() && NSEqualSizes(self.frame.size, self.screen.frame.size)))
                 && ![[WineApplicationController sharedController] areDisplaysCaptured]
                 /* With "Displays have separate Spaces" off, a full-screen space turns every other display black. */
                 && ([[NSScreen screens] count] == 1 || [NSScreen screensHaveSeparateSpaces]);
+@@ -1989,7 +2001,7 @@
+         port_space = TRUE;
+         port_wantsOut = FALSE;
+         port_corrections = 0;
+-        port_spaceFrame = self.frame;
++        port_spaceFrame = port_staysBelowNotch() ? port_seen_frame(self.screen) : self.frame;
+         [self adjustFullScreenBehavior:[self collectionBehavior]];
+         [self setLevel:NSNormalWindowLevel];
+         [super toggleFullScreen:nil];
 --- a/dlls/winemac.drv/display.c
 +++ b/dlls/winemac.drv/display.c
 @@ -744,6 +744,13 @@
