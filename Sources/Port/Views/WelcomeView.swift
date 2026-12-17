@@ -18,6 +18,7 @@ struct WelcomeView: View {
         Group {
             if hasSignedIn, !owned.isEmpty { pick } else { start }
         }
+        .overlay(alignment: .bottomLeading) { SetupNotes().padding(.leading, 56).padding(.bottom, 40) }
         .navigationTitle("Home")
         .task {
             if Self.startsSignIn, !hasSignedIn { beginSignIn() }
