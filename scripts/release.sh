@@ -34,4 +34,5 @@ key() { security find-generic-password -s "Port update key" -a port -w; }
   || { echo "The key in the keychain isn't the one this app trusts" >&2; exit 1; }
 key | build/update-key sign "$OUT/Port.zip" > "$OUT/Port.zip.sig"
 ls -lh "$OUT"
-echo "To publish: gh release create v$VERSION build/release/* --title \"Port $VERSION\" --notes-file <notes>"
+echo "To publish:"
+echo "  cd build/release && gh release create v$VERSION 'Port.dmg#Download Port for Mac (Port.dmg)' 'Port.zip#Only for automatic updates (Port.zip)' 'Port.zip.sig#Only for automatic updates (Port.zip.sig)' --title 'Port $VERSION' --notes-file <notes>"
