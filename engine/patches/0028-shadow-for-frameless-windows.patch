@@ -1,0 +1,48 @@
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -394,6 +394,8 @@
+ 
+ 
+ @interface WineWindow ()
++
++@property (nonatomic) BOOL port_wantsShadow;  /* Port: what Windows asked for, apart from what port_updateCorners adds */
+ 
+ @property (readwrite, nonatomic) BOOL disabled;
+ @property (readwrite, nonatomic) BOOL noForeground;
+@@ -1002,6 +1004,8 @@
+ 
+ @implementation WineWindow
+ 
++    @synthesize port_wantsShadow;
++
+     static WineWindow* causing_becomeKeyWindow;
+ 
+     @synthesize disabled, noForeground, preventsAppActivation, floating, fullscreen, fakingClose, closing, latentParentWindow, hwnd, queue;
+@@ -1048,6 +1052,7 @@
+         window->savedContentMinSize = NSZeroSize;
+         window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
+         window->resizable = wf->resizable;
++        window.port_wantsShadow = wf->shadow;
+         window->_lastDisplayTime = [[NSDate distantPast] timeIntervalSinceReferenceDate];
+ 
+         [window registerForDraggedTypes:@[(NSString*)kUTTypeData, (NSString*)kUTTypeContent]];
+@@ -1229,8 +1234,9 @@
+         }
+ 
+         resizable = wf->resizable;
++        self.port_wantsShadow = wf->shadow;
+         [self adjustFeaturesForState];
+-        [self setHasShadow:wf->shadow];
++        [self setHasShadow:self.port_wantsShadow || [[self contentView] layer].cornerRadius > 0];
+     }
+ 
+     // Indicates if the window would be visible if the app were not hidden.
+@@ -2097,6 +2103,8 @@
+ 
+         layer.cornerRadius = round ? radius : 0;
+         layer.masksToBounds = round;
++        /* The windows that get round corners stand in for ordinary ones, so they get the shadow too. */
++        [self setHasShadow:self.port_wantsShadow || round];
+         [self checkTransparency];
+         [self invalidateShadow];
+     }
