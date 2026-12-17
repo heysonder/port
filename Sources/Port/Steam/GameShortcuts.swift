@@ -61,7 +61,8 @@ enum GameShortcuts {
         let port = Bundle.main.bundlePath
         let icon = iconFile(for: game.id)
         // What this shortcut was made from; when any of it changes, so does the shortcut.
-        let stamp = "\(version) \(port) \(icon?.lastPathComponent ?? "poster")"
+        let composer = IconComposer.tool
+        let stamp = "\(version) \(port) \(icon?.lastPathComponent ?? "poster")" + (composer == nil ? "" : " layered")
         if files.fileExists(atPath: app.path) {
             guard let old = info(of: app), (old["CFBundleIdentifier"] as? String)?.hasPrefix(identifier) == true else { return }   // not ours
             if old[versionKey] as? String == stamp, old["CFBundleIdentifier"] as? String == identifier + String(game.id) { return }
@@ -103,6 +104,9 @@ enum GameShortcuts {
             ]
             if writeIcon(for: game.id, from: icon, to: contents.appendingPathComponent("Resources/Game.icns")) {
                 plist["CFBundleIconFile"] = "Game"
+            }
+            if let composer, let art = art(for: game.id, from: icon), IconComposer.compile(art, with: composer, into: contents.appendingPathComponent("Resources")) {
+                plist["CFBundleIconName"] = IconComposer.name
             }
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
