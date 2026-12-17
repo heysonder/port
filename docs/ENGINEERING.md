@@ -36,7 +36,9 @@ Everything Port stores is in `~/Library/Application Support/Port`: `Engine/` (Wi
 (the Windows environment, with Steam and the games), `Cache/`, `Logs/` and `Settings.json`.
 
 With "Show games in the Games app" on, each installed game also gets a small app in `~/Applications/Port Games`
-(`GameShortcuts`), which is what the Games app and Spotlight list. `GameIcon` gives its icon depth: the Windows icon is taken apart into layers, stacked with shadows and lit edges. On a Mac with Xcode, `IconComposer` has those layers compiled into a true layered icon instead, which follows the icon style in System Settings. It opens `sh.cmf.port://play/<app id>`, and Port
+(`GameShortcuts`), which is what the Games app and Spotlight list. `GameIcon` gives its icon depth: the Windows icon is taken apart into layers, stacked with shadows and lit edges. On a Mac with Xcode, `IconComposer` has those layers compiled into a true layered icon instead, which follows the icon style in System Settings. `IconStore`
+keeps a picture of each, as macOS draws it in that style, for Port's own lists and for the Dock while a game runs
+(`engine/companion/icon.m`). It opens `sh.cmf.port://play/<app id>`, and Port
 starts the game. Port changes and removes only the apps it made there.
 
 Installing a game the account already has never shows Steam. `Catalog` reads the owned games from Steam's cache

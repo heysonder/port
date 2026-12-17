@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 enum GameShortcuts {
     private static let identifier = "sh.cmf.port.game."
     /// Raised when what is written below changes, so that existing shortcuts are made again.
-    private static let version = 2
+    private static let version = 3
     private static let versionKey = "PortShortcut"
 
     private static var folder: URL {
@@ -22,6 +22,12 @@ enum GameShortcuts {
         return Int(url.lastPathComponent)
     }
 
+    /// Tells the engine's programs which game they are. A running game takes the identity of its shortcut, so that the
+    /// Games app counts it as played, and shows its own icon in the Dock.
+    static func noteIDs(of games: [Game]) {
+        try? games.map { "\($0.folder.lastPathComponent)\t\($0.id)\n" }.joined().write(to: Paths.gameIDs, atomically: true, encoding: .utf8)
+    }
+
     /// Makes the folder hold exactly one app for each of `games`. Pass none to take them all away.
     static func sync(_ games: [Game]) {
         // Only the installed Port, with its real library: a copy being tried out would point the games at itself.
@@ -31,8 +37,6 @@ enum GameShortcuts {
             let name = fileName(for: game)
             wanted[wanted[name] == nil ? name : "\(name) (\(game.id))"] = game
         }
-        // A running game takes the identity of its shortcut, so that the Games app counts it as played.
-        try? games.map { "\($0.folder.lastPathComponent)\t\($0.id)\n" }.joined().write(to: Paths.gameIDs, atomically: true, encoding: .utf8)
         for app in existing() where wanted[app.deletingPathExtension().lastPathComponent] == nil {
             try? FileManager.default.removeItem(at: app)
         }
@@ -61,8 +65,7 @@ enum GameShortcuts {
         let port = Bundle.main.bundlePath
         let icon = iconFile(for: game.id)
         // What this shortcut was made from; when any of it changes, so does the shortcut.
-        let composer = IconComposer.tool
-        let stamp = "\(version) \(port) \(icon?.lastPathComponent ?? "poster")" + (composer == nil ? "" : " layered")
+        let stamp = "\(version) \(port) \(icon?.lastPathComponent ?? "poster")" + (IconComposer.tool == nil ? "" : " layered")
         if files.fileExists(atPath: app.path) {
             guard let old = info(of: app), (old["CFBundleIdentifier"] as? String)?.hasPrefix(identifier) == true else { return }   // not ours
             if old[versionKey] as? String == stamp, old["CFBundleIdentifier"] as? String == identifier + String(game.id) { return }
@@ -102,11 +105,8 @@ enum GameShortcuts {
                 "LSRequiresNativeExecution": true,
                 versionKey: stamp,
             ]
-            if writeIcon(for: game.id, from: icon, to: contents.appendingPathComponent("Resources/Game.icns")) {
-                plist["CFBundleIconFile"] = "Game"
-            }
-            if let composer, let art = art(for: game.id, from: icon), IconComposer.compile(art, with: composer, into: contents.appendingPathComponent("Resources")) {
-                plist["CFBundleIconName"] = IconComposer.name
+            if let art = art(for: game.id, from: icon) {
+                plist.merge(addIcon(art, to: contents.appendingPathComponent("Resources"))) { $1 }
             }
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
                 .write(to: contents.appendingPathComponent("Info.plist"))
@@ -141,23 +141,27 @@ enum GameShortcuts {
 
     /// The game's icon as a Mac-style tile, for showing inside Port.
     static func icon(for id: Int, side: Int) -> CGImage? {
+        if let made = try? Data(contentsOf: IconStore.file("\(id)")), let image = PictureStore.decode(made, side: side) { return image }
         guard let art = art(for: id, from: iconFile(for: id)) else { return nil }
         return GameIcon.tile(art, side: side)
     }
 
-    private static func art(for id: Int, from file: URL?) -> CGImage? {
+    static func art(for id: Int, from file: URL?) -> CGImage? {
         let icon = file.flatMap(picture)
         if (icon?.width ?? 0) < 64, let poster = Artwork.cached(for: id).flatMap(picture) { return poster }
         return icon
     }
 
-    /// Writes the game's icon as a Mac app's. Without a usable icon, the poster is cropped.
-    private static func writeIcon(for id: Int, from file: URL?, to url: URL) -> Bool {
-        guard let art = art(for: id, from: file), let icns = CGImageDestinationCreateWithURL(url as CFURL, UTType.icns.identifier as CFString, 5, nil) else { return false }
+    /// Puts the game's icon into an app, and gives what the app's Info.plist has to say about it.
+    static func addIcon(_ art: CGImage, to resources: URL) -> [String: Any] {
+        let file = resources.appendingPathComponent("Game.icns")
+        guard let icns = CGImageDestinationCreateWithURL(file as CFURL, UTType.icns.identifier as CFString, 5, nil) else { return [:] }
         for side in [1024, 512, 256, 128, 32] {
-            guard let image = GameIcon.tile(art, side: side) else { return false }
+            guard let image = GameIcon.tile(art, side: side) else { return [:] }
             CGImageDestinationAddImage(icns, image, nil)
         }
-        return CGImageDestinationFinalize(icns)
+        guard CGImageDestinationFinalize(icns) else { return [:] }
+        guard let composer = IconComposer.tool, IconComposer.compile(art, with: composer, into: resources) else { return ["CFBundleIconFile": "Game"] }
+        return ["CFBundleIconFile": "Game", "CFBundleIconName": IconComposer.name]
     }
 }

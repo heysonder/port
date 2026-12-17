@@ -47,15 +47,18 @@ enum IconComposer {
             let text = { (tone: GameIcon.Tone) in String(format: "srgb:%.5f,%.5f,%.5f,1.00000", tone.r, tone.g, tone.b) }
             return ["linear-gradient": [text(tone.lighter(0.10)), text(tone.darker(0.16))]]
         }
-        let color = fill(background ?? GameIcon.Tone(r: 0.15, g: 0.15, b: 0.17))
-        return [
+        // Without a color of its own it gets the background Port's icon has, which macOS adapts to the icon style.
+        var document: [String: Any] = ["fill": ["automatic-gradient": "extended-srgb:0.11000,0.11000,0.12500,1.00000"]]
+        if let background {
             // Said for dark too: left to itself, macOS makes the background of a dark icon black, whatever is on it.
-            "fill-specializations": [["value": color], ["appearance": "dark", "value": color]],
+            document = ["fill-specializations": [["value": fill(background)], ["appearance": "dark", "value": fill(background)]]]
+        }
+        return document.merging([
             "groups": (0..<count).map { n in
                 ["layers": [["glass": true, "image-name": "\(n).png", "name": "\(n)"]],
                  "shadow": ["kind": "neutral", "opacity": 0.7], "specular": true, "translucency": ["enabled": false, "value": 0.5]] as [String: Any]
             },
             "supported-platforms": ["squares": ["macOS"]],
-        ]
+        ]) { $1 }
     }
 }

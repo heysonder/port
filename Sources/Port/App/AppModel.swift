@@ -56,7 +56,9 @@ final class AppModel {
     /// When each game that Steam has no record of was first found missing.
     private var missingSince: [Int: Date] = [:]
     /// The games that last had their shortcuts made, so that happens only when the list changes.
-    private var shortcutGames: [Int: String]?
+    private var shortcutState: [String]?
+    /// Goes up when game icons were made again, for the lists that show them.
+    private(set) var iconsMade = 0
     private var shortcutWork: Task<Void, Never>?
     /// A game asked for from outside Port, before Port had looked at what is installed.
     private var requested: Int?
@@ -278,13 +280,15 @@ final class AppModel {
     /// Keeps the Games app's entries in step with what is installed.
     private func updateShortcuts() {
         guard !isDemo, setup.isComplete, FileManager.default.fileExists(atPath: Paths.steam.path) else { return }
-        let shown = settings.showInGamesApp ? games.filter(\.isInstalled) : []
-        let names = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0.name) })
-        guard names != shortcutGames else { return }
-        shortcutGames = names
+        let installed = games.filter(\.isInstalled), shown = settings.showInGamesApp ? installed : [], portIcon = settings.appIcon.rawValue
+        let state = [IconStore.style, portIcon, "\(settings.showInGamesApp)"] + installed.map { "\($0.id) \($0.name)" }.sorted()
+        guard state != shortcutState else { return }
+        shortcutState = state
         let previous = shortcutWork
-        shortcutWork = Task.detached(priority: .utility) {
+        shortcutWork = Task.detached(priority: .utility) { [weak self] in
             await previous?.value   // one at a time, in order
+            GameShortcuts.noteIDs(of: installed)
+            if IconStore.refresh(installed.map(\.id), portIcon: portIcon) { await MainActor.run { self?.iconsMade += 1 } }
             GameShortcuts.sync(shown)
         }
     }

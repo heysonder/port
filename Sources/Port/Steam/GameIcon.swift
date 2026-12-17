@@ -28,7 +28,7 @@ enum GameIcon {
                 }
             }
         } else {
-            shade(context, from: Tone(r: 0.20, g: 0.20, b: 0.23), to: Tone(r: 0.09, g: 0.09, b: 0.11))
+            shade(context, from: Tone(r: 0.130, g: 0.130, b: 0.130), to: Tone(r: 0.060, g: 0.060, b: 0.060))   // as macOS has it behind dark icons
             let room = fitted(art, plate.insetBy(dx: 92, dy: 92), filling: false)
             picture.layers().forEach { raise($0, in: room, on: context) }
         }

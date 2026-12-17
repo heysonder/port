@@ -71,6 +71,7 @@ enum Paths {
     static var metalFX: URL { home.appendingPathComponent("MetalFX.txt") }
 
     /// The app id of each game, by install folder, which a game's identity in macOS is made from as it starts.
+    static var icons: URL { home.appendingPathComponent("Icons", isDirectory: true) }
     static var gameIDs: URL { home.appendingPathComponent("GameIDs.txt") }
 
     /// How each game ran, a line for every minute played, which its rating comes from.
