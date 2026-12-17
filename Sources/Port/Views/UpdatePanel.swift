@@ -7,8 +7,16 @@ struct UpdatePanel: View {
 
     private var updater: Updater { model.updater }
 
+    /// Nothing is being downloaded or installed yet.
+    private var isChoosing: Bool {
+        switch updater.stage {
+        case .idle, .failed: true
+        case .downloading, .installing: false
+        }
+    }
+
     var body: some View {
-        PanelFrame(height: 560) {
+        PanelFrame(height: 420, close: isChoosing ? "Not Now" : "Hide", main: isChoosing ? AnyView(install) : nil) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 16) {
@@ -37,12 +45,15 @@ struct UpdatePanel: View {
                 ProgressView().controlSize(.small)
                 Text("Installing…").font(.system(size: 12)).foregroundStyle(Theme.dim)
             case .idle, .failed:
-                Button("Update and Reopen") { Task { await updater.install(update) } }.buttonStyle(SolidButton())
-                    .disabled(!model.states.isEmpty)
-                    .help(model.states.isEmpty ? "Port closes and opens again by itself" : "Quit your game first")
                 Button("Open on GitHub") { NSWorkspace.shared.open(update.page) }.buttonStyle(QuietButton(large: true))
             }
         }
+    }
+
+    private var install: some View {
+        Button("Update and Reopen") { Task { await updater.install(update) } }.buttonStyle(SolidButton())
+            .disabled(!model.states.isEmpty)
+            .help(model.states.isEmpty ? "Port closes and opens again by itself" : "Quit your game first")
     }
 
     /// Release notes are written in Markdown; headings and lists are the parts that need laying out.

@@ -44,6 +44,10 @@ enum Snapshot {
         }
         if let news { model.panel = .news(post!.hasSuffix("/all") ? Reading(game: news.game, name: "Game", posts: all) : Reading(game: news.game, name: nil, post: news)) }
         if let game, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ACHIEVEMENTS"] != nil { model.panel = .achievements(game: game, name: Library.scan().first { $0.id == game }?.name ?? "Game", at: nil) }
+        if let file = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_UPDATE"], let notes = try? String(contentsOfFile: file, encoding: .utf8) {
+            let page = URL(string: "https://github.com/\(Updater.repository)/releases/latest")!
+            model.panel = .update(Update(version: "9.9", notes: notes, page: page, archive: page, signature: page, size: 196_300_000))
+        }
         let base = news != nil ? AnyView(RootView()) : settings != nil ? AnyView(settings!.content.formStyle(.grouped).background(Color(white: 0.12))) : install || preview != nil ? AnyView(DiscoverView()) : AnyView(RootView())
         let root = base.environment(model).frame(width: size.width, height: size.height).preferredColorScheme(.dark)
         let host = NSHostingView(rootView: root)
