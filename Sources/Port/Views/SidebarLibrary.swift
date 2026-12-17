@@ -55,6 +55,7 @@ struct SidebarLibrary: View {
 }
 
 private struct SidebarRow: View {
+    @Environment(AppModel.self) private var model
     let game: Game
     let state: AppModel.GameState?
 
@@ -70,7 +71,7 @@ private struct SidebarRow: View {
     var body: some View {
         HStack(spacing: 9) {
             // Steam fetches the icon with the game, so it is looked for again once that is done.
-            Picture(key: "icon \(game.id) \(game.isInstalled)", contentMode: .fit, blur: 6, load: {
+            Picture(key: "icon \(game.id) \(game.isInstalled) \(model.iconsMade)", contentMode: .fit, blur: 6, load: {
                 let id = game.id
                 return await Task.detached(priority: .utility) { GameShortcuts.icon(for: id, side: 96) }.value
             }, missing: { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.raised).padding(3) })

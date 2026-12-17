@@ -76,7 +76,7 @@ struct ThisWeek: View {
 
     private func row(_ id: Int, _ seconds: Double) -> some View {
         HStack(spacing: 10) {
-            Picture(key: "icon \(id) week", contentMode: .fit, blur: 6, load: {
+            Picture(key: "icon \(id) week \(model.iconsMade)", contentMode: .fit, blur: 6, load: {
                 await Task.detached(priority: .utility) { GameShortcuts.icon(for: id, side: 96) }.value
             }, missing: { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.raised) })
             .frame(width: 26, height: 26).clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

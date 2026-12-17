@@ -9,6 +9,7 @@
 
 static NSString *identifier;
 void startRecorder(int game);
+void startIcon(const char *name);
 
 /// The identifier for this program, or nil when it isn't a game. The engine runs each game under the name of its folder.
 static NSString *findIdentifier(void)
@@ -39,8 +40,11 @@ static void tellLaunchServices(CFNotificationCenterRef center, void *observer, C
 
 __attribute__((constructor)) static void start(void)
 {
+    char path[4096]; uint32_t size = sizeof(path);
     @autoreleasepool { identifier = findIdentifier(); }
+    if (!_NSGetExecutablePath(path, &size) && strstr(path, "/port-dock-names/Steam (Port)")) startIcon("steam");
     if (!identifier) return;
+    startIcon(strrchr(identifier.UTF8String, '.') + 1);
     startRecorder(atoi(strrchr(identifier.UTF8String, '.') + 1));
     CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &identifier, tellLaunchServices,
                                     CFSTR("NSApplicationDidFinishLaunchingNotification"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);

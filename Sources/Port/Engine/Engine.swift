@@ -57,6 +57,7 @@ enum Engine {
         } else if let companion = Paths.companion {
             env["DYLD_INSERT_LIBRARIES"] = companion.path
             env["PORT_GAME_IDS"] = Paths.gameIDs.path
+            env["PORT_ICONS"] = Paths.icons.path
             env["PORT_SESSIONS"] = Paths.sessions.path
             if recordsFreezes { env["PORT_RECORD_FREEZES"] = "1" }
         }
