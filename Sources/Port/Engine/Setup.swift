@@ -287,6 +287,19 @@ enum Cellar {
         }
     }
 
+    /// Leaves Steam a record of a game it has yet to download. It reads these as it starts, and downloads what is
+    /// missing without showing anything, as long as the account has the game.
+    static func requestInstall(_ game: OwnedGame) throws {
+        let apps = Paths.steam.appendingPathComponent("steamapps")
+        let record = apps.appendingPathComponent("appmanifest_\(game.id).acf")
+        guard !FileManager.default.fileExists(atPath: record.path) else { return }
+        let name = game.name.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "\"", with: "")
+        // 1026: an update is required (2) and has been started (1024).
+        let values = [("appid", String(game.id)), ("Universe", "1"), ("name", name), ("StateFlags", "1026"), ("installdir", game.folder)]
+        let text = "\"AppState\"\n{\n" + values.map { "\t\"\($0.0)\"\t\t\"\($0.1)\"\n" }.joined() + "}\n"
+        try text.write(to: record, atomically: true, encoding: .utf8)
+    }
+
     /// Removes a game's files and Steam's record of it. Steam must not be running.
     static func delete(_ game: Game) throws {
         let files = FileManager.default
@@ -295,6 +308,11 @@ enum Cellar {
         for leftover in ["appmanifest_\(game.id).acf", "downloading/\(game.id)", "shadercache/\(game.id)", "workshop/content/\(game.id)",
                          "workshop/appworkshop_\(game.id).acf"] {
             try? files.removeItem(at: apps.appendingPathComponent(leftover))
+        }
+        // A download that was cut short leaves notes of how far it got, one for each part of the game.
+        let downloads = apps.appendingPathComponent("downloading")
+        for note in (try? files.contentsOfDirectory(atPath: downloads.path)) ?? [] where note.hasPrefix("state_\(game.id)_") {
+            try? files.removeItem(at: downloads.appendingPathComponent(note))
         }
     }
 }

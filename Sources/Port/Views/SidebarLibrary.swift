@@ -1,0 +1,124 @@
+import SwiftUI
+
+/// The library as a list down the side, with the chosen game's page beside it.
+struct SidebarLibrary: View {
+    @Environment(AppModel.self) private var model
+    @State private var uninstalling: Game?
+
+    /// There is always a game showing: the one chosen, else one that is running, else the first.
+    private var shown: Game? {
+        model.viewedGame ?? model.games.first { model.states[$0.id] != nil } ?? model.games.first
+    }
+
+    private enum Place: Hashable { case discover, game(Int) }
+
+    private var selection: Binding<Place?> {
+        Binding {
+            model.isDiscovering ? .discover : shown.map { .game($0.id) }
+        } set: { place in
+            switch place {
+            case .discover: (model.previewing, model.isDiscovering) = (nil, true)
+            case .game(let id): model.viewing = id
+            case nil: break
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: selection) {
+                Label("Discover", systemImage: "sparkles").padding(.vertical, 4).tag(Place.discover)
+                Section("Games") {
+                    ForEach(model.games) { game in
+                        SidebarRow(game: game, state: model.states[game.id])
+                            .tag(Place.game(game.id))
+                            .contextMenu { GameMenu(game: game, showsPageItem: false) { uninstalling = game } }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar() }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
+        } detail: {
+            Group {
+                if model.isDiscovering { DiscoverView() } else if let shown { GamePage(game: shown, startsExpanded: model.showsMoreInfo).id(shown.id) }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background.ignoresSafeArea())
+        }
+        .confirmsUninstall(of: $uninstalling)
+    }
+}
+
+private struct SidebarRow: View {
+    let game: Game
+    let state: AppModel.GameState?
+
+    private var status: String? {
+        switch state {
+        case .playing: "Playing"
+        case .starting(let message): message
+        case .stuck: "Got stuck"
+        case nil: game.downloadStatus
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            // Steam fetches the icon with the game, so it is looked for again once that is done.
+            Picture(key: "icon \(game.id) \(game.isInstalled)", contentMode: .fit, blur: 6, load: {
+                let id = game.id
+                return await Task.detached(priority: .utility) { GameShortcuts.icon(for: id, side: 96) }.value
+            }, missing: { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.raised).padding(3) })
+            .frame(width: 32, height: 32)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(game.name).font(.system(size: 13)).lineLimit(1)
+                if let status { Text(status).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+            if state == .playing { Circle().fill(Theme.live).frame(width: 6, height: 6) }
+        }
+        .padding(.vertical, 2)
+        .help(game.name)
+    }
+}
+
+/// What can be done with a game, for its context menu.
+struct GameMenu: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+    var showsPageItem = true
+    let uninstall: () -> Void
+
+    var body: some View {
+        if model.states[game.id] != nil {
+            Button("Quit Game") { model.quit(game) }
+        } else {
+            Button("Play") { model.play(game) }.disabled(!game.isInstalled)
+        }
+        if showsPageItem { Button("Game Page") { model.viewing = game.id } }
+        Divider()
+        Button("Show in Finder") { model.reveal(game.folder) }
+        Button("Uninstall…", role: .destructive, action: uninstall)
+    }
+}
+
+private struct UninstallConfirmation: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var game: Game?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Uninstall \(game?.name ?? "this game")?", isPresented: Binding(get: { game != nil }, set: { if !$0 { game = nil } }),
+                                   presenting: game) { game in
+            Button("Uninstall", role: .destructive) { model.delete(game) }
+            Button("Cancel", role: .cancel) {}
+        } message: { game in
+            Text("This removes its \(game.sizeLabel) of files from this Mac. You can install it again from Port.")
+        }
+    }
+}
+
+extension View {
+    /// Asks before uninstalling whichever game is set.
+    func confirmsUninstall(of game: Binding<Game?>) -> some View { modifier(UninstallConfirmation(game: game)) }
+}

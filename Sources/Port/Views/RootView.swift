@@ -2,23 +2,42 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
-    @State private var isAddingGame = false
+
+    private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !model.needsSetup && !model.games.isEmpty }
 
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.needsSetup { SetupView() } else { LibraryView() }
+            if model.needsSetup {
+                SetupView()
+            } else if usesSidebar {
+                SidebarLibrary()
+            } else if model.isDiscovering {
+                DiscoverView()
+            } else if let game = model.viewedGame {
+                GamePage(game: game, startsExpanded: model.showsMoreInfo)
+            } else {
+                LibraryView()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .bottomBar { StatusBar() }
+        .bottomBar { if !usesSidebar { StatusBar() } }
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
         .toolbar {
+            if model.viewedGame != nil, !usesSidebar, !model.isDiscovering {
+                ToolbarItem(placement: .navigation) {
+                    Button { model.viewing = nil } label: { Label("Library", systemImage: "chevron.left") }
+                        .help("Back to your games")
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
             if !model.needsSetup {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button { isAddingGame = true } label: { Label("Install a Game", systemImage: "plus") }
-                        .help("Install a game by its Steam app ID or store link")
-                        .popover(isPresented: $isAddingGame, arrowEdge: .bottom) { AddGameView(isPresented: $isAddingGame) }
+                    if !usesSidebar {   // there it is at the top of the list
+                        Button { model.isDiscovering.toggle() } label: { Label("Discover", systemImage: "plus") }
+                            .help("Find a game to install")
+                    }
                     Button { model.openSteam() } label: { Label("Open Steam", systemImage: "macwindow") }
                         .help("Open Steam")
                     Button { model.isShowingSettings = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
@@ -28,12 +47,16 @@ struct RootView: View {
             }
         }
         .task {
+            ScrollAxis.start()
+            ScrollGlide.isOn = model.settings.smoothScrolling
             model.settings.appIcon.apply()   // the Dock forgets a chosen icon between launches
             while !Task.isCancelled {
                 await model.refresh()
                 try? await Task.sleep(for: .seconds(model.isBusy ? 1 : 3))
             }
         }
+        .onOpenURL { model.open($0) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in model.portWillQuit() }
         .alert("Something went wrong", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -42,7 +65,7 @@ struct RootView: View {
     }
 }
 
-/// The strip along the bottom: what is running on the left, the engine on the right.
+/// What is running, as a pill that floats at the bottom of the window or the sidebar.
 struct StatusBar: View {
     @Environment(AppModel.self) private var model
 
@@ -51,10 +74,12 @@ struct StatusBar: View {
             switch model.states[game.id] {
             case .starting(let message): return "\(game.name) · \(message)"
             case .playing: return "Playing \(game.name)"
+            case .stuck: return "\(game.name) got stuck while starting"
             case nil: continue
             }
         }
-        if model.steamIsRunning { return "Steam running" }
+        if model.steamIsInBackground { return "Port's Steam is ready" }
+        if model.steamIsRunning { return "Port's Steam is running" }
         if model.engineIsRunning { return "Engine running" }
         return "Idle"
     }
@@ -79,20 +104,15 @@ struct StatusBar: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.leading, 2).padding(.trailing, -4)
-                    .help("Stop Steam and every game")
+                    .help("Stop Port's Steam and every game")
                 }
             }
             .font(.system(size: 11.5, weight: .medium))
             .padding(.horizontal, 11)
             .frame(height: 26)
             .pill()
-            Spacer(minLength: 12)
-            Text(Engine.label)
-                .font(Theme.mono(10.5))
-                .foregroundStyle(Theme.faint)
-                .lineLimit(1)
-                .layoutPriority(1)
-                .padding(.trailing, 4)
+            .help("Port has its own copy of Steam for Windows, separate from Steam for Mac. It starts and stops with Port.")
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 12).padding(.top, 6)
@@ -111,18 +131,15 @@ private extension View {
     }
 }
 
-private extension View {
-    /// Pins a bar to the bottom of the window the way the system does: on macOS 26 and later the content
-    /// scrolls underneath it with the same edge treatment as the toolbar; earlier, the classic bar material.
+extension View {
+    /// Floats a bar over the bottom of the window. The content scrolls under it, with nothing drawn behind it.
     @ViewBuilder
     func bottomBar(@ViewBuilder _ bar: () -> some View) -> some View {
         if #available(macOS 26.0, *) {
-            safeAreaBar(edge: .bottom, spacing: 0) { bar() }
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
+            safeAreaInset(edge: .bottom, spacing: 0) { bar() }
+                .scrollEdgeEffectHidden(true, for: .bottom)
         } else {
-            safeAreaInset(edge: .bottom, spacing: 0) {
-                bar().background(.bar).overlay(alignment: .top) { Divider() }
-            }
+            safeAreaInset(edge: .bottom, spacing: 0) { bar() }
         }
     }
 }

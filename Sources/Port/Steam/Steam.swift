@@ -16,6 +16,29 @@ enum Steam {
         try steam.run()
     }
 
+    /// The launches that have stopped at a question in one of Steam's windows, such as which cloud save to keep.
+    /// - Parameter launches: each game's app ID and when Steam was asked to start it.
+    static func launchesAwaitingAnswer(_ launches: [Int: Date]) -> Set<Int> {
+        guard !launches.isEmpty, let file = try? FileHandle(forReadingFrom: Paths.steam.appendingPathComponent("logs/console_log.txt")) else { return [] }
+        defer { try? file.close() }
+        let end = (try? file.seekToEnd()) ?? 0
+        try? file.seek(toOffset: end > 65536 ? end - 65536 : 0)
+        let log = String(decoding: (try? file.readToEnd()) ?? Data(), as: UTF8.self)
+        return Set(launches.filter { isAwaitingAnswer($0.key, since: $0.value, log: log) }.keys)
+    }
+
+    /// Steam logs each step of a launch. It "waits for the user" for a moment in every launch and then carries on by
+    /// itself, so only a wait that has lasted a few seconds is a question.
+    static func isAwaitingAnswer(_ id: Int, since start: Date, log: String, now: Date = Date()) -> Bool {
+        guard let line = log.split(whereSeparator: \.isNewline).last(where: { $0.contains("GameAction [AppID \(id),") }),
+              line.contains("waiting for user response") else { return false }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        guard let time = format.date(from: String(line.dropFirst().prefix(19))) else { return false }
+        return time >= start.addingTimeInterval(-2) && now.timeIntervalSince(time) > 5
+    }
+
     /// Accepts "4121170" or any store link containing /app/4121170.
     static func appID(from input: String) -> Int? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)

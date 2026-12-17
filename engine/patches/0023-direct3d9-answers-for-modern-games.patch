@@ -1,0 +1,50 @@
+--- a/dlls/d3d9/d3d9_main.c
++++ b/dlls/d3d9/d3d9_main.c
+@@ -26,7 +26,6 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(d3d9);
+ 
+-static int D3DPERF_event_level = 0;
+ 
+ void WINAPI DebugSetMute(void) {
+     /* nothing to do */
+@@ -226,7 +225,10 @@
+ {
+     TRACE("color 0x%08lx, name %s.\n", color, debugstr_w(name));
+ 
+-    return D3DPERF_event_level++;
++    /* Port: the nesting level is what PIX answers; with no such tool attached Windows says -1. Source 2 takes
++     * anything else to mean a graphics debugger is there, logs "PIX/NSIGHT WAS detected" and, among other things,
++     * stops creating shaders in the background. */
++    return -1;
+ }
+ 
+ /***********************************************************************
+@@ -235,7 +237,7 @@
+ int WINAPI D3DPERF_EndEvent(void) {
+     TRACE("(void) : stub\n");
+ 
+-    return --D3DPERF_event_level;
++    return -1;
+ }
+ 
+ /***********************************************************************
+--- a/dlls/wined3d/directx.c
++++ b/dlls/wined3d/directx.c
+@@ -921,6 +921,16 @@
+         driver_info->name = version_info->driver_name;
+         driver_info->version_high = MAKEDWORD_VERSION(driver_os_version, driver_feature_level);
+         driver_info->version_low = MAKEDWORD_VERSION(version_info->subversion, version_info->build);
++
++        /* Port: a card Wine has no entry for is taken for its vendor's oldest one, so an NVIDIA card from the last
++         * few years is said to run GeForce 6 driver 307.83, from 2012. Games ask Direct3D 9 for this even when they
++         * draw with Direct3D 11: Deadlock then warns about the driver, stops creating shaders in the background and
++         * leaves out DLSS. There is no such driver here, so give a version no game takes for an old one. */
++        if (driver_info->vendor == HW_VENDOR_NVIDIA || driver_info->vendor == HW_VENDOR_AMD)
++        {
++            driver_info->version_high = MAKEDWORD_VERSION(32, 0);
++            driver_info->version_low = MAKEDWORD_VERSION(19, 9999);
++        }
+ 
+         return true;
+     }

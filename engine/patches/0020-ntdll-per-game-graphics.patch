@@ -1,0 +1,109 @@
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1577,6 +1577,89 @@
+ }
+ 
+ /***********************************************************************
++ *           port_game_is_listed
++ *
++ * Port: whether the program is under steamapps\common\<folder> for a folder listed, one to a line, in the file
++ * that the environment variable names. Read as each program starts, so a change counts from the next time the
++ * game is opened, without restarting Steam.
++ */
++static BOOL port_game_is_listed( const UNICODE_STRING *nt_name, const char *variable )
++{
++    static const char common[] = "\\steamapps\\common\\";
++    const char *path = getenv( variable );
++    char name[1024], line[256], *folder, *end;
++    BOOL found = FALSE;
++    FILE *file;
++    int len;
++
++    if (!path || !*path) return FALSE;
++    len = ntdll_wcstoumbs( nt_name->Buffer, nt_name->Length / sizeof(WCHAR), name, sizeof(name) - 1, FALSE );
++    if (len <= 0) return FALSE;
++    name[len] = 0;
++    for (folder = name; *folder; folder++) if (*folder == '/') *folder = '\\';
++    if (!(folder = strcasestr( name, common ))) return FALSE;
++    folder += sizeof(common) - 1;
++    if (!(end = strchr( folder, '\\' ))) return FALSE;
++    *end = 0;
++    if (!(file = fopen( path, "r" ))) return FALSE;
++    while (!found && fgets( line, sizeof(line), file ))
++    {
++        line[strcspn( line, "\r\n" )] = 0;
++        found = *line && !strcasecmp( line, folder );
++    }
++    fclose( file );
++    return found;
++}
++
++/* Port: the second D3DMetal (PORT_D3DMETAL4), while this process's program is not one that uses it. */
++static const char *port_skipped_d3dmetal;
++
++/***********************************************************************
++ *           port_choose_graphics
++ *
++ * Port: a game listed in PORT_METALFX_FILE is started with D3DM_ENABLE_METALFX=1: D3DMetal then shows it an
++ * NVIDIA GPU with DLSS, and runs DLSS on Apple's MetalFX.
++ *
++ * PORT_D3DMETAL4 names the folder of a second, newer D3DMetal, whose wine folder comes first in WINEDLLPATH.
++ * Only games listed in PORT_D3DMETAL4_FILE load it; every other program passes over it to the usual one.
++ */
++static void port_choose_graphics( const UNICODE_STRING *nt_name )
++{
++    const char *newer = getenv( "PORT_D3DMETAL4" );
++    char path[1024];
++
++    if (port_game_is_listed( nt_name, "PORT_METALFX_FILE" ))
++    {
++        /* PORT_GPU is the card to name, "0x2882;NVIDIA GeForce RTX 4060". Left alone, D3DMetal shows an NVIDIA
++         * card with an AMD one's number, which no game can look up when it chooses its settings. */
++        const char *gpu = getenv( "PORT_GPU" ), *model = gpu ? strchr( gpu, ';' ) : NULL;
++        char id[16];
++
++        setenv( "D3DM_ENABLE_METALFX", "1", 1 );
++        if (model && model - gpu < sizeof(id))
++        {
++            memcpy( id, gpu, model - gpu );
++            id[model - gpu] = 0;
++            setenv( "D3DM_VENDOR_ID", "0x10de", 1 );
++            setenv( "D3DM_DEVICE_ID", id, 1 );
++            setenv( "D3DM_DEVICE_DESCRIPTION", model + 1, 1 );
++            /* every GeForce of these generations is revision A1. D3DMetal says 0, which Source 2 takes for an old
++             * card whose driver might crash, and then it creates no shaders in the background. */
++            setenv( "D3DM_DEVICE_REVISION", "0xa1", 1 );
++        }
++        fprintf( stderr, "port metalfx: on, as %s\n", model ? model + 1 : "D3DMetal's own card" );
++    }
++    if (!newer || !*newer) return;
++    if (port_game_is_listed( nt_name, "PORT_D3DMETAL4_FILE" ) &&
++        snprintf( path, sizeof(path), "%s/external/libd3dshared.dylib", newer ) < sizeof(path) && !access( path, R_OK ))
++    {
++        setenv( "CX_APPLEGPTK_LIBD3DSHARED_PATH", path, 1 );
++        fprintf( stderr, "port d3dmetal: using %s\n", newer );
++    }
++    else port_skipped_d3dmetal = newer;
++}
++
++/***********************************************************************
+  *           find_builtin_dll
+  */
+ static NTSTATUS find_builtin_dll( UNICODE_STRING *nt_name, ANSI_STRING *exp_name, void **module,
+@@ -1673,6 +1756,8 @@
+     {
+         /* Port: a program named in PORT_WINE_DIRECT3D_FOR gets Wine's own DLLs only (see load_main_exe). */
+         if (port_wine_dlls_only && dll_paths[i] != dll_dir) continue;
++        if (port_skipped_d3dmetal && !strncmp( dll_paths[i], port_skipped_d3dmetal, strlen(port_skipped_d3dmetal) ) &&
++            dll_paths[i][strlen(port_skipped_d3dmetal)] == '/') continue;
+         ptr = file + pos;
+         ptr = prepend( ptr, pe_dir, strlen(pe_dir) );
+         ptr = prepend( ptr, dll_paths[i], strlen(dll_paths[i]) );
+@@ -1867,6 +1952,7 @@
+     USHORT search_machine;
+ 
+     port_check_wine_dlls_only( nt_name );
++    port_choose_graphics( nt_name );
+     status = open_main_image( nt_name, module, &main_image_info, loadorder, load_machine );
+     if (status != STATUS_DLL_NOT_FOUND) return status;
+ 

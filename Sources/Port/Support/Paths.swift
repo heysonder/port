@@ -30,6 +30,10 @@ enum Paths {
     static var wine: URL { wineRoot.appendingPathComponent("bin/wine") }
     static var wineserver: URL { wineRoot.appendingPathComponent("bin/wineserver") }
     static var d3dmetal: URL { engine.appendingPathComponent("d3dmetal") }
+    /// A second, newer D3DMetal, used only by the games listed in `d3dmetal4Games`. Not every engine has one.
+    static var d3dmetal4: URL { engine.appendingPathComponent("d3dmetal-4") }
+    /// Install folders of the games that use it, one to a line. The engine reads it as a game starts.
+    static var d3dmetal4Games: URL { home.appendingPathComponent("D3DMetal4.txt") }
     /// Where the engine keeps the copies of its loader that Steam and games run from, each named for the Dock
     /// ("Steam", "Red Dead Redemption 2"). The Dock labels a program with the name of the file it runs from.
     static let dockNames: URL? = {
@@ -55,11 +59,16 @@ enum Paths {
 
     static var cache: URL { home.appendingPathComponent("Cache") }
     static var artwork: URL { cache.appendingPathComponent("Artwork") }
+    /// What the store says about each game, for its page.
+    static var details: URL { cache.appendingPathComponent("Details") }
     static var steamInstaller: URL { cache.appendingPathComponent("SteamSetup.exe") }
     static var logs: URL { home.appendingPathComponent("Logs") }
     static var settings: URL { home.appendingPathComponent("Settings.json") }
     /// The motion blur the engine should apply, which it rereads while a game runs.
     static var motionBlur: URL { home.appendingPathComponent("MotionBlur.txt") }
+
+    /// The install folders of the games that run DLSS on MetalFX, one to a line. The engine reads it as a game starts.
+    static var metalFX: URL { home.appendingPathComponent("MetalFX.txt") }
 
     /// The engine packed inside the app, for a Mac that doesn't have one installed yet.
     static var bundledEngine: URL? { Bundle.main.url(forResource: "Engine", withExtension: "aar") }

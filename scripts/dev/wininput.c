@@ -1,4 +1,4 @@
-/* Sends input to the Unity game window from inside its Wine session (macOS blocks synthetic input from outside).
+/* Sends input to the game window (Unity's, or SDL's, which Source 2 uses) from inside its Wine session (macOS blocks synthetic input from outside).
  *   wininput size                 print the game window's client size
  *   wininput click <x> <y>        left-click at client coordinates
  *   wininput key <vk> <ms>        hold a virtual key (decimal) for that many milliseconds
@@ -9,7 +9,22 @@
 #include <stdlib.h>
 #include <string.h>
 
-static HWND game(void) { return FindWindowA("UnityWndClass", NULL); }
+static BOOL CALLBACK find_game(HWND w, LPARAM found)
+{
+    char name[64];
+    RECT r;
+    if (!IsWindowVisible(w) || !GetClassNameA(w, name, sizeof(name)) || !GetClientRect(w, &r)) return TRUE;
+    if ((strcmp(name, "UnityWndClass") && strcmp(name, "SDL_app")) || r.right < 600 || r.bottom < 400) return TRUE;
+    *(HWND *)found = w;
+    return FALSE;
+}
+
+static HWND game(void)
+{
+    HWND w = NULL;
+    EnumWindows(find_game, (LPARAM)&w);
+    return w;
+}
 
 static void mouse(DWORD flags, int dx, int dy)
 {

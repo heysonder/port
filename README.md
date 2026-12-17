@@ -29,6 +29,16 @@ scripts/
 Everything Port stores is in `~/Library/Application Support/Port`: `Engine/` (Wine and D3DMetal), `Cellar/`
 (the Windows environment, with Steam and the games), `Cache/`, `Logs/` and `Settings.json`.
 
+With "Show games in the Games app" on, each installed game also gets a small app in `~/Applications/Port Games`
+(`GameShortcuts`), which is what the Games app and Spotlight list. It opens `sh.cmf.port://play/<app id>`, and Port
+starts the game. Port changes and removes only the apps it made there.
+
+Installing a game the account already has never shows Steam. `Catalog` reads the owned games from Steam's cache
+(`appcache/packageinfo.vdf` and `appinfo/`), and `Cellar.requestInstall` leaves Steam an `appmanifest` marked as
+needing an update. Steam reads those only as it starts, so Port restarts it, once no game is open. A free game the
+account doesn't have yet is added first, by starting Steam with `-silent +app_license_request <app ID>`; one that has to
+be bought opens the store in the browser.
+
 ## Building
 
 Open `Port.xcodeproj` and run, or from a terminal:
@@ -76,6 +86,13 @@ D3DMetal (Game Porting Toolkit 3.0) for Direct3D 11 and 12. The patches, and why
 | 0016 winecoreaudio microphone | Opening a microphone asks macOS's audio service a question it does not answer while a permission prompt is unanswered or the screen is locked, and the program that asked hangs with it: Steam stalled while starting. The driver now asks on a separate thread, waits three seconds at most, and otherwise gives the program a microphone that records silence. A capture stream macOS never feeds also delivers silence instead of nothing. |
 | 0017 Direct3D 12 queue stubs | D3DMetal's command queue methods are native macOS code that `VirtualQuery` reports as free memory. Rockstar's Social Club overlay refuses to hook `ExecuteCommandLists` and `Signal` there ("Failed to hook DirectX12 DLL"), its interface never starts, and GTA V Enhanced waits on "Initializing" for ever. Before the overlay's renderer loads, those two table entries are pointed at stubs in Windows memory that jump to the native methods. |
 | 0018 Dock | Steam is one Dock icon called Steam, and a game is one called by its name, in the shape of a Mac icon. The Dock labels a program that is not an app with the name of the file it runs from, which was the loader, `wine`. Steam's helper (which owns Steam's windows) and anything under `steamapps/common/<Game>/` now run from a hard link to the loader named `Steam` or `<Game>`, kept in `port-dock-names` in the user's cache folder; the firewall may ask about each of those once. `PORT_NAMED_LOADER_LINKS=1` names every program this way. `steam.exe` shows its windows without a Dock icon, so Steam is not there twice. The helper is in the Dock only while Steam has a window on screen or minimized, so a Steam that Port runs in the background to start a game has no icon at all; macOS will not unhide an app that is out of the Dock for another app, so Port posts the distributed notification `PortShowSteam` and the helper unhides itself. The program's Windows icon is cut to a rounded square; one that is not a full square (Steam's is a disc) is set on a plate in its own colours. |
+| 0019 winecoreaudio playback | Sound crackled in Deadlock. A program that queues one 10 ms period at a time had less waiting than the 512 frames macOS took at once, and came up short about 17 times a second. The driver now keeps one more period in hand that the program is not told about, and has macOS take half a period at a time. `steam.log` says `port audio: ran dry` when playback still runs out. Sound played to the default device also follows the Mac when another output is picked; before, it stayed on the old one. |
+| 0020 ntdll per-game graphics | `PORT_METALFX_FILE` names a file of Steam install folders, one to a line. A program under `steamapps/common/<folder>` starts with `D3DM_ENABLE_METALFX=1`: D3DMetal shows it an NVIDIA GPU with DLSS and runs DLSS on MetalFX. `PORT_GPU` names the card to show it, the one closest to this Mac's GPU, because games pick their automatic settings by looking the card up and D3DMetal's own answer is an NVIDIA card with an AMD number. Read as each program starts, so Port can change the list without restarting Steam. `PORT_D3DMETAL4` and `PORT_D3DMETAL4_FILE` do the same for a second, newer D3DMetal in `Engine/d3dmetal-4`: listed games load it, everything else passes over it. Port lists the games that have been tried with it (`Game.usesMetalFX`), and their pages carry a MetalFX badge. |
+| 0021 winemac Command-Q | Wine quits a program only on Option-Command-Q, by ending it on the spot, and passes plain Command-Q to the program as a key press. Command-Q now asks the window to close, as Alt-F4 does, so a game can save; one whose window is still up five seconds later is ended. Option-Command-Q still ends it at once. |
+| 0022 driver version | D3DMetal's NvAPI always answers driver 560.88 or 561.09, from 2024, and Wine's device entry said 35.0.10.1000, which reads as NVIDIA driver 10.00, and its DXGI adapter answers `CheckInterfaceSupport` with -1. Deadlock warns that the driver is out of date. All three now say 999.99, as DXMT does; 616.41, which D3DMetal 4.0 beta 3 answers, was already too old for the game. |
+| 0023 Direct3D 9 answers | Source 2 games draw with Direct3D 11 but ask Direct3D 9 two things at startup. Which driver: Wine takes an NVIDIA card it doesn't know for a GeForce 6 and says 307.83, from 2012 (this, not 0022's answers, is the one behind Deadlock's driver warning). And whether a graphics debugger is attached: `D3DPERF_BeginEvent` answered 0, meaning yes, where Windows says -1. The game then ran with "PIX/NSIGHT WAS detected" and created no shaders in the background. (It also does that for an NVIDIA card whose revision is below A1; 0020 gives the revision.) |
+| 0024 Steam (Port) | Port's Steam looked the same as Steam for Mac wherever macOS lists programs. It is now named "Steam (Port)" there and has Port's icon in the corner of its own. |
+| 0025 winemac raw mouse | Wine passes on the Mac cursor's movement: scaled by the tracking speed, doubled on a Retina screen, and about 120 updates a second however fast the mouse reports. While a game has the mouse to itself (cursor hidden and confined), movement now comes from the Game Controller framework: every report, in the mouse's own counts. Clicks and scrolling then carry no position, which would turn the view. A pointing device that doesn't report that way falls back to the cursor. `PORT_RAW_MOUSE=0` turns it off; `port mouse:` lines in the log count both. |
 
 Three registry settings are applied when the cellar is created (`WindowsSettings.applySteamDefaults`): Windows tray
 icons hidden, Steam's GPU web views off, and D3DMetal's stand-in GPU driver DLLs kept away from Steam's helper.
@@ -89,6 +106,10 @@ macOS presents no frames otherwise.
 - `fps.sh <pid>` turns the Metal HUD's logged frame times into frame-rate statistics.
 - `bench-game.sh <label> <width> <height>` runs a scripted in-game benchmark on Fears to Fathom - Home Alone
   (Steam app 1671340). It clicks through the game's menus from inside Wine, since macOS blocks synthetic clicks.
+- `launch-test.sh <app id> <exe> <launches>` opens and closes a game over and over and records any launch that hangs
+  before its window appears. It waits for the Mac to be idle and stops when someone touches it.
+- `menu-test.sh <app id> <exe> <seconds to load> <key> <presses>` opens and closes a game's menu and reports how evenly
+  the frames around each press were drawn.
 
 ## Limits
 

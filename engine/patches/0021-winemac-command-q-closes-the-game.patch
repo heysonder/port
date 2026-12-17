@@ -1,0 +1,59 @@
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -418,8 +418,14 @@
+                 title = [NSString stringWithFormat:WineLocalizedString(STRING_MENU_ITEM_QUIT_APPNAME), bundleName];
+             else
+                 title = WineLocalizedString(STRING_MENU_ITEM_QUIT);
++            // Port: Wine quits only on Option-Command-Q and gives plain Command-Q to the program. Here Command-Q
++            // closes a game the way Alt-F4 would; with Option it still ends it at once.
++            item = [submenu addItemWithTitle:title action:@selector(port_quit:) keyEquivalent:@"q"];
++            [item setKeyEquivalentModifierMask:NSEventModifierFlagCommand];
++            [item setTarget:self];
+             item = [submenu addItemWithTitle:title action:@selector(terminate:) keyEquivalent:@"q"];
+             [item setKeyEquivalentModifierMask:NSEventModifierFlagCommand | NSEventModifierFlagOption];
++            [item setAlternate:YES];
+             item = [[[NSMenuItem alloc] init] autorelease];
+             [item setTitle:WineLocalizedString(STRING_MENU_WINE)];
+             [item setSubmenu:submenu];
+@@ -472,7 +478,41 @@
+             [self changeEditMenuKeyEquivalentsForWindow:[NSApp keyWindow]];
+ 
+             [NSApp setApplicationIconImage:self.applicationIcon];
++        }
++    }
++
++    // Port: asks the program's window to close, so a game can save and shut down in its own time. One that still
++    // has the window up five seconds later is ignoring us, and is ended as Option-Command-Q would.
++    - (void) port_quit:(id)sender
++    {
++        NSWindow* window = [NSApp keyWindow];
++
++        if (![window isKindOfClass:[WineWindow class]]) window = [NSApp mainWindow];
++        if (![window isKindOfClass:[WineWindow class]])
++        {
++            window = nil;
++            for (NSWindow* candidate in [NSApp orderedWindows])
++            {
++                if ([candidate isKindOfClass:[WineWindow class]] && [candidate isVisible])
++                {
++                    window = candidate;
++                    break;
++                }
++            }
+         }
++        if (!window)
++        {
++            [NSApp terminate:sender];
++            return;
++        }
++
++        [(WineWindow*)window windowShouldClose:window];
++        [window retain];
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++            BOOL ignored = [window isVisible] || [window isMiniaturized];
++            [window release];
++            if (ignored) [NSApp terminate:nil];
++        });
+     }
+ 
+     /* Port: for a program that is in the Dock only while it has a window. Twice a second, looks whether it has

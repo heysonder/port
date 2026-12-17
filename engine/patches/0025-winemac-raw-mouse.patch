@@ -1,0 +1,326 @@
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -100,6 +100,9 @@
+ 
+     // CrossOver Hack 10912: Mac Edit menu
+     NSMutableArray* changedKeyEquivalents;
++
++    // Port: the raw mouse, while a program has the mouse to itself
++    BOOL rawMouseActive;
+ }
+ 
+ @property (nonatomic) CGEventSourceKeyboardType keyboardType;
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -18,6 +18,10 @@
+  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+  */
+ 
++#import <GameController/GameController.h>
++#include <dlfcn.h>
++#include <os/lock.h>
++
+ #import "cocoa_app.h"
+ #import "cocoa_cursorclipping.h"
+ #import "cocoa_event.h"
+@@ -153,6 +157,113 @@
+ @end
+ 
+ 
++
++// Port: the raw mouse.
++//
++// Mouse movement normally arrives as movement of the Mac's cursor: scaled by the tracking speed, rounded to whole
++// points, doubled on a Retina screen, and gathered up into about one event per screen refresh. While a program has
++// the mouse to itself (cursor hidden and confined, as when looking around in a game) the movement is taken from
++// the Game Controller framework instead, which hands over each report the mouse sends, in the mouse's own counts.
++// PORT_RAW_MOUSE=0 turns it off.
++static struct
++{
++    os_unfair_lock lock;
++    WineWindow* window;             // where the movement goes; NULL when off
++    double restX, restY;            // fractions not sent yet
++    unsigned int cursorEvents;      // cursor movements since the mouse last reported
++    // For the log
++    unsigned int reports, events, fallbacks;
++    double counts, cursorCounts, moving, lastReport, lastLog;
++} rawMouse = { OS_UNFAIR_LOCK_INIT };
++
++static void raw_mouse_log(void)     // with the lock held
++{
++    if (rawMouse.reports || rawMouse.events)
++        fprintf(stderr, "port mouse: %u reports in %.1f s of movement, %.0f counts; cursor: %u events, %.0f counts, %u used\n",
++                rawMouse.reports, rawMouse.moving, rawMouse.counts, rawMouse.events, rawMouse.cursorCounts, rawMouse.fallbacks);
++    rawMouse.reports = rawMouse.events = rawMouse.fallbacks = 0;
++    rawMouse.counts = rawMouse.cursorCounts = rawMouse.moving = 0;
++}
++
++static void raw_mouse_moved(float deltaX, float deltaY)
++{
++    @autoreleasepool
++    {
++        double now = [[NSProcessInfo processInfo] systemUptime];
++        WineWindow* window = nil;
++        int x = 0, y = 0;
++
++        os_unfair_lock_lock(&rawMouse.lock);
++        rawMouse.cursorEvents = 0;
++        if (rawMouse.window)
++        {
++            rawMouse.restX += deltaX;
++            rawMouse.restY -= deltaY;       // up is positive here
++            x = rawMouse.restX;
++            y = rawMouse.restY;
++            rawMouse.restX -= x;
++            rawMouse.restY -= y;
++            window = [rawMouse.window retain];
++
++            rawMouse.reports++;
++            rawMouse.counts += fabs(deltaX) + fabs(deltaY);
++            if (now - rawMouse.lastReport < 0.1) rawMouse.moving += now - rawMouse.lastReport;
++            rawMouse.lastReport = now;
++            if (now - rawMouse.lastLog > 10)
++            {
++                raw_mouse_log();
++                rawMouse.lastLog = now;
++            }
++        }
++        os_unfair_lock_unlock(&rawMouse.lock);
++
++        if (x || y)
++        {
++            macdrv_event* event = macdrv_create_event(MOUSE_MOVED_RELATIVE, window);
++            event->mouse_moved.x = x;
++            event->mouse_moved.y = y;
++            event->mouse_moved.time_ms = [[WineApplicationController sharedController] ticksForEventTime:now];
++            [window.queue postEvent:event];
++            macdrv_release_event(event);
++        }
++        [window release];
++    }
++}
++
++static void raw_mouse_watch(GCMouse* mouse)
++{
++    static dispatch_queue_t queue;
++    if (!queue)
++        queue = dispatch_queue_create("sh.cmf.port.mouse",
++                                      dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0));
++    mouse.handlerQueue = queue;
++    mouse.mouseInput.mouseMovedHandler = ^(GCMouseInput* input, float deltaX, float deltaY) { raw_mouse_moved(deltaX, deltaY); };
++}
++
++static BOOL raw_mouse_available(void)
++{
++    static BOOL available;
++    static dispatch_once_t once;
++
++    // Loaded on first use: most programs never take the mouse.
++    dispatch_once(&once, ^{
++        const char* setting = getenv("PORT_RAW_MOUSE");
++        void* framework;
++        NSString** didConnect;
++        Class mice;
++
++        if (setting && !strcmp(setting, "0")) return;
++        if (!(framework = dlopen("/System/Library/Frameworks/GameController.framework/GameController", RTLD_LAZY))) return;
++        if (!(mice = NSClassFromString(@"GCMouse")) || !(didConnect = dlsym(framework, "GCMouseDidConnectNotification"))) return;
++
++        [[NSNotificationCenter defaultCenter] addObserverForName:*didConnect object:nil queue:[NSOperationQueue mainQueue]
++                                                      usingBlock:^(NSNotification* note) { raw_mouse_watch([note object]); }];
++        for (GCMouse* mouse in [mice mice]) raw_mouse_watch(mouse);
++        available = TRUE;
++    });
++    return available;
++}
++
+ @implementation WineApplicationController
+ 
+     @synthesize keyboardType, lastFlagsChanged;
+@@ -1231,6 +1342,7 @@
+         if (!clientWantsCursorHidden)
+         {
+             clientWantsCursorHidden = TRUE;
++            [self updateRawMouse];
+             [self updateCursor:TRUE];
+         }
+     }
+@@ -1240,6 +1352,7 @@
+         if (clientWantsCursorHidden)
+         {
+             clientWantsCursorHidden = FALSE;
++            [self updateRawMouse];
+             [self updateCursor:FALSE];
+         }
+     }
+@@ -1498,6 +1611,7 @@
+         [self setCursorPosition:NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]])];
+ 
+         [self updateWindowsForCursorClipping];
++        [self updateRawMouse];
+ 
+         return TRUE;
+     }
+@@ -1513,10 +1627,62 @@
+         lastSetCursorPositionTime = [[NSProcessInfo processInfo] systemUptime];
+ 
+         [self updateWindowsForCursorClipping];
++        [self updateRawMouse];
+ 
+         return TRUE;
+     }
+ 
++    // Port: raw movement while the program has the mouse to itself, the cursor's otherwise.
++    - (void) updateRawMouse
++    {
++        WineWindow* window = nil;
++        BOOL changed;
++
++        if (clientWantsCursorHidden && self.clippingCursor && [NSApp isActive] && raw_mouse_available())
++            window = mouseCaptureWindow ? mouseCaptureWindow : [self frontWineWindow];
++        if (![window isKindOfClass:[WineWindow class]])
++            window = nil;
++
++        changed = rawMouseActive != (window != nil);
++        rawMouseActive = window != nil;
++
++        os_unfair_lock_lock(&rawMouse.lock);
++        if (rawMouse.window != window)
++        {
++            [rawMouse.window autorelease];
++            rawMouse.window = [window retain];
++            rawMouse.restX = rawMouse.restY = 0;
++        }
++        if (changed && !window) raw_mouse_log();
++        if (changed && window)
++        {
++            rawMouse.lastLog = [[NSProcessInfo processInfo] systemUptime];
++            fprintf(stderr, "port mouse: raw, from %lu devices\n", (unsigned long)[[NSClassFromString(@"GCMouse") mice] count]);
++        }
++        os_unfair_lock_unlock(&rawMouse.lock);
++
++        if (changed)
++        {
++            mouseMoveDeltaX = mouseMoveDeltaY = 0;
++            if (!rawMouseActive) forceNextMouseMoveAbsolute = TRUE;
++        }
++    }
++
++    // Port: whether to leave this cursor movement out because the mouse itself reports it. A pointing device
++    // that doesn't report (some trackpads and tablets) still works: after a few movements the cursor's are used.
++    - (BOOL) rawMouseCovers:(NSEvent*)event
++    {
++        BOOL covered;
++
++        os_unfair_lock_lock(&rawMouse.lock);
++        covered = ++rawMouse.cursorEvents <= 4;
++        rawMouse.events++;
++        rawMouse.cursorCounts += (fabs([event deltaX]) + fabs([event deltaY])) * (retina_on ? 2 : 1);
++        if (!covered) rawMouse.fallbacks++;
++        os_unfair_lock_unlock(&rawMouse.lock);
++        return covered;
++    }
++
+     - (BOOL) clippingCursor
+     {
+         return clipCursorHandler.clippingCursor;
+@@ -1600,6 +1766,10 @@
+         WineWindow* targetWindow;
+         BOOL drag = [anEvent type] != NSEventTypeMouseMoved;
+ 
++        [self updateRawMouse];
++        if (rawMouseActive && [self rawMouseCovers:anEvent])
++            return;
++
+         if ([windowsBeingDragged count])
+             targetWindow = nil;
+         else if (mouseCaptureWindow)
+@@ -1641,7 +1811,9 @@
+                 forceNextMouseMoveAbsolute = TRUE;
+             }
+ 
+-            if (forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
++            if (rawMouseActive)
++                absolute = FALSE;
++            else if (forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
+             {
+                 absolute = TRUE;
+                 forceNextMouseMoveAbsolute = FALSE;
+@@ -1849,6 +2021,7 @@
+                 event->mouse_button.pressed = pressed;
+                 event->mouse_button.x = floor(pt.x);
+                 event->mouse_button.y = floor(pt.y);
++                event->mouse_button.in_place = rawMouseActive;
+                 event->mouse_button.time_ms = [self ticksForEventTime:[theEvent timestamp]];
+ 
+                 [window.queue postEvent:event];
+@@ -1930,6 +2103,7 @@
+                 event = macdrv_create_event(MOUSE_SCROLL, window);
+                 event->mouse_scroll.x = floor(pt.x);
+                 event->mouse_scroll.y = floor(pt.y);
++                event->mouse_scroll.in_place = rawMouseActive;
+                 event->mouse_scroll.time_ms = [self ticksForEventTime:[theEvent timestamp]];
+ 
+                 if (CGEventGetIntegerValueField(cgevent, kCGScrollWheelEventIsContinuous))
+@@ -2639,6 +2813,7 @@
+         WineEventQueue* queue;
+ 
+         [self invalidateGotFocusEvents];
++        [self updateRawMouse];
+ 
+         if (!temporarilyIgnoreResignEventsForDialog)
+         {
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -390,6 +390,7 @@
+             bool            pressed;
+             int             x;
+             int             y;
++            bool            in_place;   /* Port: raw mouse; the click carries no position */
+             unsigned long   time_ms;
+         }                                           mouse_button;
+         struct {
+@@ -403,6 +404,7 @@
+             int             y_scroll;
+             int             x;
+             int             y;
++            bool            in_place;   /* Port: as for mouse_button */
+             unsigned long   time_ms;
+         }                                           mouse_scroll;
+         struct {
+--- a/dlls/winemac.drv/mouse.c
++++ b/dlls/winemac.drv/mouse.c
+@@ -890,7 +890,10 @@
+         }
+     }
+ 
+-    send_mouse_input(hwnd, event->window, flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
++    /* Port: with the raw mouse the Mac cursor is not where the program thinks it is, so a click that moved
++       it there would turn the view. */
++    if (!event->mouse_button.in_place) flags |= MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE;
++    send_mouse_input(hwnd, event->window, flags,
+                      event->mouse_button.x, event->mouse_button.y,
+                      data, FALSE, event->mouse_button.time_ms);
+ }
+@@ -925,17 +928,19 @@
+  */
+ void macdrv_mouse_scroll(HWND hwnd, const macdrv_event *event)
+ {
++    UINT move = event->mouse_scroll.in_place ? 0 : MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE;
++
+     TRACE("win %p/%p scroll (%d,%d) at (%d,%d) time %lu (%lu ticks ago)\n", hwnd,
+           event->window, event->mouse_scroll.x_scroll, event->mouse_scroll.y_scroll,
+           event->mouse_scroll.x, event->mouse_scroll.y,
+           event->mouse_scroll.time_ms, (NtGetTickCount() - event->mouse_scroll.time_ms));
+ 
+     if (event->mouse_scroll.y_scroll)
+-        send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
++        send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL | move,
+                          event->mouse_scroll.x, event->mouse_scroll.y,
+                          event->mouse_scroll.y_scroll, FALSE, event->mouse_scroll.time_ms);
+     if (event->mouse_scroll.x_scroll)
+-        send_mouse_input(hwnd, event->window, MOUSEEVENTF_HWHEEL | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
++        send_mouse_input(hwnd, event->window, MOUSEEVENTF_HWHEEL | move,
+                          event->mouse_scroll.x, event->mouse_scroll.y,
+                          event->mouse_scroll.x_scroll, FALSE, event->mouse_scroll.time_ms);
+ }

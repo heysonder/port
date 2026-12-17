@@ -9,6 +9,11 @@ struct Game: Identifiable, Hashable {
     let bytesToDownload: Int64
     let bytesDownloaded: Int64
 
+    /// A game that isn't here, for showing its page before it is installed.
+    static func notInstalled(_ id: Int, _ name: String) -> Game {
+        Game(id: id, name: name, folder: Paths.steam, sizeOnDisk: 0, stateFlags: 0, bytesToDownload: 0, bytesDownloaded: 0)
+    }
+
     /// Steam sets bit 4 once an app is fully installed.
     var isInstalled: Bool { stateFlags & 4 != 0 }
     /// Steam is fetching or applying an update: update required (2), running (256) or started (1024).
@@ -17,12 +22,21 @@ struct Game: Identifiable, Hashable {
         guard !isInstalled || isUpdating, bytesToDownload > 0 else { return nil }
         return min(1, Double(bytesDownloaded) / Double(bytesToDownload))
     }
+    /// What Steam is doing with the game's files, or nil when they are all here.
+    var downloadStatus: String? {
+        if isInstalled { return isUpdating ? "Update in progress" : nil }
+        return downloadFraction.map { "Downloading \(Int($0 * 100))%" } ?? "Waiting to download"
+    }
     var sizeLabel: String { ByteCountFormatter.string(fromByteCount: sizeOnDisk, countStyle: .file) }
 
     /// Extra arguments Steam hands the game, as if typed into its launch options.
     /// GTA V (Legacy 271590, Enhanced 3240220) starts through BattlEye, whose kernel driver cannot run here, so
     /// the game exits before it draws a window. Rockstar's own switch starts it without: story mode only.
     var launchArguments: [String] { [271590, 3240220].contains(id) ? ["-nobattleye"] : [] }
+
+    /// The game is shown an NVIDIA GPU, so it offers DLSS, which the engine runs on Apple's MetalFX. Some games
+    /// start up differently on an NVIDIA GPU, so a game is added here once it has been tried.
+    var usesMetalFX: Bool { [1422450].contains(id) }
 
     /// The install folder as Windows sees it, with a trailing backslash: "C:\Program Files (x86)\Steam\…\".
     var windowsFolder: String? {
@@ -34,6 +48,12 @@ struct Game: Identifiable, Hashable {
 
 /// Reads Steam's own records of what is installed.
 enum Library {
+    /// Lists the games that use MetalFX where the engine looks as each one starts.
+    static func tellEngineAboutMetalFX(_ games: [Game]) {
+        let folders = games.filter(\.usesMetalFX).map { $0.folder.lastPathComponent + "\n" }
+        try? folders.joined().write(to: Paths.metalFX, atomically: true, encoding: .utf8)
+    }
+
     /// Tools and redistributables Steam installs alongside games.
     private static let hidden: Set<Int> = [228980, 1070560, 1391110, 1493710, 1628350, 2180100]
 
