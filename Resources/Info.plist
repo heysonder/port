@@ -18,24 +18,6 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
-	<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.games</string>
-	<!-- Port itself isn't played. Without this, macOS has Game Mode standing by whenever Port is open; Port turns it on for the games. -->
-	<key>LSSupportsGameMode</key>
-	<false/>
-	<!-- Updates have to be signed with the other half of this key; see scripts/release.sh. -->
-	<key>PortUpdateKey</key>
-	<string>zuGS4+uTDC4yvSnDxZn2N+FrBxIpE1dr3Pi+m8x9ikE=</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Steam uses this to find your other devices, and games use it to play with people on your network.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Some games may need access to the microphone for in game voice chats</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -47,5 +29,21 @@
 			</array>
 		</dict>
 	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>LSSupportsGameMode</key>
+	<false/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Steam uses this to find your other devices, and games use it to play with people on your network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Steam and your games use the microphone for voice chat.</string>
+	<key>PortUpdateKey</key>
+	<string>zuGS4+uTDC4yvSnDxZn2N+FrBxIpE1dr3Pi+m8x9ikE=</string>
 </dict>
 </plist>
