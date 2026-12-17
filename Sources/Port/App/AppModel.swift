@@ -590,6 +590,10 @@ final class AppModel {
             get { UserDefaults.standard.bool(forKey: "session.liveSettings6") }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.liveSettings6") }
         }
+        var fullScreen: String {
+            get { UserDefaults.standard.string(forKey: "session.fullScreen") ?? FullScreen.desktop.rawValue }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.fullScreen") }
+        }
         var recordsFreezes: Bool {
             get { UserDefaults.standard.bool(forKey: "session.recordsFreezes") }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.recordsFreezes") }
@@ -608,6 +612,7 @@ final class AppModel {
         guard let serverPid, Int(serverPid) == session.server else { return false }
         return session.frameRateCounter == settings.frameRateCounter && session.liveSettings
             && session.retina == drawsRetina && session.recordsFreezes == settings.recordsFreezes
+            && session.fullScreen == settings.fullScreen.rawValue
     }
 
     /// Retina drawing is used only on a Retina display. On an ordinary one it would draw everything at twice
@@ -623,6 +628,7 @@ final class AppModel {
             await prepareCellar()
             session.frameRateCounter = settings.frameRateCounter
             session.recordsFreezes = settings.recordsFreezes
+            session.fullScreen = settings.fullScreen.rawValue
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             Library.tellEngineAboutMetalFX(games)
@@ -630,7 +636,7 @@ final class AppModel {
             awaitingSession = true
         }
         do {
-            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, newSession: newSession)
+            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, newSession: newSession)
             if newSession { steamStarted = Date() }
             steamIsRunning = true
             engineIsRunning = true

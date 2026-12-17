@@ -31,6 +31,33 @@ enum MotionBlur: String, Codable, CaseIterable {
     }
 }
 
+/// What a game that fills the screen gets.
+enum FullScreen: String, Codable, CaseIterable {
+    /// A full-screen space of its own, over the whole display.
+    case wholeScreen
+    /// The same, but below the notch, where macOS puts other apps. The game is told that the screen is that high.
+    case belowNotch
+    /// No space: a window on top of everything else on the desktop.
+    case desktop
+
+    var title: String {
+        switch self {
+        case .wholeScreen: "Whole Screen"
+        case .belowNotch: "Below the Notch"
+        case .desktop: "On the Desktop"
+        }
+    }
+
+    /// What the engine is told (PORT_FULLSCREEN_SPACE).
+    var engineSetting: String {
+        switch self {
+        case .wholeScreen: "1"
+        case .belowNotch: "2"
+        case .desktop: "0"
+        }
+    }
+}
+
 /// How the library is laid out.
 enum LibraryStyle: String, Codable, CaseIterable {
     /// Posters, each opening its own page.
@@ -59,6 +86,8 @@ struct Settings: Codable, Equatable {
     var showOnDiscord = true
     /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
     var retina = true
+    /// Where games that fill the screen go.
+    var fullScreen = FullScreen.desktop
     var libraryStyle = LibraryStyle.sidebar
     /// Ease Port's own pages along between the trackpad's reports.
     var smoothScrolling = true
@@ -85,6 +114,7 @@ struct Settings: Codable, Equatable {
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
+        fullScreen = (try? values.decode(FullScreen.self, forKey: .fullScreen)) ?? .desktop
         libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .sidebar
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true

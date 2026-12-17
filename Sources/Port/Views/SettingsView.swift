@@ -99,6 +99,21 @@ private struct GeneralSettings: View {
 private struct GameSettings: View {
     @Environment(AppModel.self) private var model
 
+    private var hasNotch: Bool { NSScreen.screens.contains { $0.safeAreaInsets.top > 0 } }
+
+    /// Without a notch the two kinds of space are the same.
+    private var fullScreenChoices: [FullScreen] {
+        FullScreen.allCases.filter { $0 != .belowNotch || hasNotch || model.settings.fullScreen == .belowNotch }
+    }
+
+    private var fullScreenDetail: String {
+        switch model.settings.fullScreen {
+        case .wholeScreen: hasNotch ? "Games get their own space and fill the display, with the notch over the picture." : "Games get their own space, like any Mac app."
+        case .belowNotch: "Games get their own space, with a black strip beside the notch."
+        case .desktop: "Games cover the desktop you open them on."
+        }
+    }
+
     var body: some View {
         @Bindable var model = model
         Form {
@@ -110,6 +125,12 @@ private struct GameSettings: View {
                 Toggle(isOn: Binding(get: { model.settings.retina }, set: { model.setRetina($0) })) {
                     Text("Full Retina resolution")
                     Text("Off draws at half the resolution, which is blurrier and easier on the graphics chip.")
+                }
+                Picker(selection: $model.settings.fullScreen) {
+                    ForEach(fullScreenChoices, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Full screen")
+                    Text(fullScreenDetail)
                 }
             } header: {
                 Text("Picture")

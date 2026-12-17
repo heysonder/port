@@ -1,0 +1,406 @@
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -71,6 +71,13 @@
+     NSRect nonFullscreenFrame;
+     NSTimeInterval enteredFullScreenTime;
+ 
++    // Port: a game that fills the screen, in a full-screen space of its own
++    BOOL port_space;            // in one, or on the way in or out
++    BOOL port_wantsOut;         // the program made its window smaller while on the way in
++    BOOL port_leftSpace;        // the person took it out; it stays out until it is made smaller
++    int port_corrections;       // how often the program was told again how big its window is
++    NSRect port_spaceFrame;     // where the window has to stay, notch and all
++
+     int draggingPhase;
+     NSPoint dragStartPosition;
+     NSPoint dragWindowStartPosition;
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -155,6 +155,8 @@
+     return new_modifiers;
+ }
+ 
++static BOOL port_staysBelowNotch(void);  /* Port */
++
+ static inline BOOL stage_manager_enabled(void)
+ {
+     /* There is no documented way to determine if Stage Manager is enabled,
+@@ -423,6 +425,9 @@
+ 
+     - (void) setShape:(CGPathRef)newShape;
+     - (void) port_updateCorners;
++    - (void) port_enterSpaceSoon;
++    - (NSRect) port_heldFrame:(NSRect)frame;
++    - (BOOL) port_fills:(NSRect)contentRect;
+ 
+     - (void) updateForGLSubviews;
+ 
+@@ -1163,7 +1168,12 @@
+     {
+         NSUInteger style = [self styleMask];
+ 
+-        if (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
++        if (port_space)
++        {
++            behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
++            behavior &= ~NSWindowCollectionBehaviorFullScreenAuxiliary;
++        }
++        else if (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
+             style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
+             !(self.parentWindow || self.latentParentWindow))
+         {
+@@ -1260,13 +1270,15 @@
+         else
+             level = NSNormalWindowLevel;
+ 
+-        if (active)
++        /* Port: in its own space there is nothing to make way for. */
++        if (active || (port_space && fullscreen))
+         {
+             BOOL captured;
+ 
+             captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
+ 
+-            if (captured || fullscreen)
++            /* Port: a window above the others can't be moved between spaces, so it is raised once it is there. */
++            if (captured || (fullscreen && !(port_space && (enteringFullScreen || exitingFullScreen || port_staysBelowNotch()))))
+             {
+                 if (captured)
+                     level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
+@@ -1897,6 +1909,7 @@
+             fakingClose = TRUE;
+             [self close];
+             fakingClose = FALSE;
++            port_space = port_wantsOut = FALSE;
+         }
+         else
+             [self orderOut:nil];
+@@ -1917,12 +1930,92 @@
+                                          event_mask_for_type(WINDOW_MINIMIZE_REQUESTED) |
+                                          event_mask_for_type(WINDOW_RESTORE_REQUESTED)
+                                forWindow:self];
++    }
++
++    /* Port: a game that fills the screen is a plain window lifted above everything else, the menu bar included,
++     * on whatever desktop it was opened. This gives it a full-screen space of its own, like any Mac app. macOS
++     * starts such a space below the notch, so the window is held where it was (port_heldFrame:), and its level,
++     * which stays what it is outside a space, covers the empty menu bar.
++     *
++     * PORT_FULLSCREEN_SPACE=1 does that. With 2 the window is made as high as the part below the notch instead, which
++     * is what macOS does with other apps, and the program is told its new size. Anything else leaves it all as it was. */
++    static int port_spaces(void)
++    {
++        static int kind = -1;
++        if (kind < 0)
++        {
++            const char *wanted = getenv("PORT_FULLSCREEN_SPACE");
++            kind = wanted && (wanted[0] == '1' || wanted[0] == '2') ? wanted[0] - '0' : 0;
++        }
++        return kind;
+     }
++    static BOOL port_usesSpaces(void) { return port_spaces() != 0; }
++    static BOOL port_staysBelowNotch(void) { return port_spaces() == 2; }
+ 
++    /* Whether a window with this content is one that fills the screen, or the part of it there is to fill. */
++    - (BOOL) port_fills:(NSRect)contentRect
++    {
++        if (port_space && port_staysBelowNotch() && NSContainsRect(contentRect, port_spaceFrame)) return TRUE;
++        return screen_covered_by_rect(contentRect, [NSScreen screens]) != nil;
++    }
++
++    - (BOOL) port_canEnterSpace
++    {
++        NSUInteger style = [self styleMask];
++        return fullscreen && !port_space && !port_leftSpace && !enteringFullScreen && !exitingFullScreen
++               && !pendingOrderOut && !(style & (NSWindowStyleMaskFullScreen | NSWindowStyleMaskTitled))
++               && [self isVisible] && ![self isMiniaturized] && [self isKeyWindow] && [NSApp isActive]
++               && !self.parentWindow && !latentParentWindow && !self.usePerPixelAlpha && [self alphaValue] == 1
++               && NSEqualSizes(self.frame.size, self.screen.frame.size)
++               && ![[WineApplicationController sharedController] areDisplaysCaptured];
++    }
++
++    /* Games open and resize their window a few times while they start, so this waits for it to settle. */
++    - (void) port_enterSpaceSoon
++    {
++        if (!port_usesSpaces()) return;
++        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(port_enterSpace) object:nil];
++        if (fullscreen && !port_space && !port_leftSpace)
++            [self performSelector:@selector(port_enterSpace) withObject:nil afterDelay:0.5];
++    }
++
++    - (void) port_enterSpace
++    {
++        if (![self port_canEnterSpace]) return;
++        port_space = TRUE;
++        port_wantsOut = FALSE;
++        port_corrections = 0;
++        port_spaceFrame = self.frame;
++        [self adjustFullScreenBehavior:[self collectionBehavior]];
++        [self setLevel:NSNormalWindowLevel];
++        [super toggleFullScreen:nil];
++    }
++
++    - (void) port_leaveSpace
++    {
++        if (enteringFullScreen)
++            port_wantsOut = TRUE;
++        else if (!exitingFullScreen)
++            [super toggleFullScreen:nil];
++    }
++
++    - (NSRect) port_heldFrame:(NSRect)frame
++    {
++        return port_space && !exitingFullScreen ? port_spaceFrame : frame;
++    }
++
++    - (NSApplicationPresentationOptions) window:(NSWindow*)window
++            willUseFullScreenPresentationOptions:(NSApplicationPresentationOptions)proposed
++    {
++        if (!port_space) return proposed;
++        return NSApplicationPresentationFullScreen | NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock;
++    }
++
+     - (void) updateFullscreen
+     {
+         NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
+-        BOOL nowFullscreen = !([self styleMask] & NSWindowStyleMaskFullScreen) && screen_covered_by_rect(contentRect, [NSScreen screens]);
++        if (port_space && !enteringFullScreen && !exitingFullScreen) contentRect = port_spaceFrame;
++        BOOL nowFullscreen = (port_space || !([self styleMask] & NSWindowStyleMaskFullScreen)) && [self port_fills:contentRect];
+ 
+         if (nowFullscreen != fullscreen)
+         {
+@@ -1934,10 +2027,14 @@
+ 
+             [controller adjustWindowLevels];
+         }
++
++        if (!fullscreen) port_leftSpace = FALSE;
++        [self port_enterSpaceSoon];
+     }
+ 
+     - (void) setFrameAndWineFrame:(NSRect)frame
+     {
++        if (port_space) port_spaceFrame = frame;
+         [self setFrame:frame display:YES];
+ 
+         wineFrame = frame;
+@@ -1980,6 +2077,21 @@
+ 
+             oldFrame = self.wine_fractionalFrame;
+             frame = [self frameRectForContentRect:contentRect];
++            if (port_space && (exitingFullScreen || ![self port_fills:contentRect]))
++            {
++                /* Port: it no longer fills the screen. It gets the new frame when it is out of its space. */
++                nonFullscreenFrame = frame;
++                [self port_leaveSpace];
++                return;
++            }
++            if (port_space) port_wantsOut = FALSE;
++            if (port_space && port_staysBelowNotch() && !enteringFullScreen && !NSEqualRects(frame, port_spaceFrame))
++            {
++                /* It wants the whole screen back. It is told a few times that it can't have it, not forever. */
++                nonFullscreenFrame = frame;
++                if (port_corrections++ < 3) [self windowDidResize:nil skipSizeMove:TRUE];
++                return;
++            }
+             if (!NSEqualRects(frame, oldFrame))
+             {
+                 BOOL equalSizes = NSEqualSizes(frame.size, oldFrame.size);
+@@ -2519,6 +2631,7 @@
+ 
+     - (NSRect) constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen
+     {
++        if (port_space && !exitingFullScreen) return port_spaceFrame;
+         // If a window is sized to completely cover a screen, then it's in
+         // full-screen mode.  In that case, we don't allow NSWindow to constrain
+         // it.
+@@ -2777,6 +2890,17 @@
+ 
+     - (void) toggleFullScreen:(id)sender
+     {
++        if (port_space)
++        {
++            [self port_leaveSpace];
++            return;
++        }
++        if (fullscreen && port_usesSpaces())
++        {
++            port_leftSpace = FALSE;
++            [self port_enterSpace];
++            return;
++        }
+         if (!self.disabled && !maximized)
+             [super toggleFullScreen:sender];
+     }
+@@ -2817,10 +2941,16 @@
+         [super displayIfNeeded];
+         if (_lastDisplayID)
+             [self setAutodisplay:NO];
++    }
++
++    - (void) setFrameOrigin:(NSPoint)origin
++    {
++        [super setFrameOrigin:port_space && !exitingFullScreen ? port_spaceFrame.origin : origin];
+     }
+ 
+     - (void) setFrame:(NSRect)frameRect display:(BOOL)flag
+     {
++        frameRect = [self port_heldFrame:frameRect];
+         if (flag)
+             [self setAutodisplay:YES];
+         [super setFrame:frameRect display:flag];
+@@ -2828,6 +2958,7 @@
+ 
+     - (void) setFrame:(NSRect)frameRect display:(BOOL)displayFlag animate:(BOOL)animateFlag
+     {
++        frameRect = [self port_heldFrame:frameRect];
+         if (displayFlag)
+             [self setAutodisplay:YES];
+         [super setFrame:frameRect display:displayFlag animate:animateFlag];
+@@ -3062,6 +3193,16 @@
+     {
+         macdrv_query* query;
+         NSSize size;
++
++        if (port_space)
++        {
++            if (port_staysBelowNotch() && proposedSize.height > 0 && proposedSize.height < NSHeight(port_spaceFrame))
++            {
++                port_spaceFrame.origin = self.screen.frame.origin;
++                port_spaceFrame.size.height = proposedSize.height;
++            }
++            return port_spaceFrame.size;
++        }
+ 
+         query = macdrv_create_query();
+         query->type = QUERY_MIN_MAX_INFO;
+@@ -3087,6 +3228,8 @@
+         /* CrossOver Hack #18896: don't return here based on causing_becomeKeyWindow */
+ 
+         [controller windowGotFocus:self];
++        [self port_enterSpaceSoon];
++        [self port_settle];
+     }
+ 
+     - (void) windowDidChangeOcclusionState:(NSNotification*)notification
+@@ -3142,15 +3285,34 @@
+     {
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
++        if (port_space)
++        {
++            [self setFrameAndWineFrame:port_spaceFrame];
++            if (port_staysBelowNotch()) [self windowDidResize:nil skipSizeMove:TRUE];
++            [[WineApplicationController sharedController] adjustWindowLevels];
++            fprintf(stderr, "port space: in, %.0f x %.0f, level %ld\n", NSWidth(self.frame), NSHeight(self.frame), (long)[self level]);
++        }
+         if (pendingOrderOut)
+             [self doOrderOut];
++        else if (port_space && port_wantsOut)
++            [self port_leaveSpace];
+     }
+ 
+     - (void) windowDidExitFullScreen:(NSNotification*)notification
+     {
++        BOOL wasSpace = port_space;
++
+         exitingFullScreen = FALSE;
++        if (wasSpace)
++        {
++            port_space = port_wantsOut = FALSE;
++            port_leftSpace = screen_covered_by_rect(nonFullscreenFrame, [NSScreen screens]) != nil;
++            [self adjustFullScreenBehavior:[self collectionBehavior]];
++            fprintf(stderr, "port space: out\n");
++        }
+         [self setFrameAndWineFrame:nonFullscreenFrame];
+         [self windowDidResize:nil];
++        if (wasSpace) [[WineApplicationController sharedController] adjustWindowLevels];
+         if (pendingOrderOut)
+             [self doOrderOut];
+     }
+@@ -3159,6 +3321,15 @@
+     {
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = 0;
++        if (port_space)
++        {
++            port_space = FALSE;
++            port_leftSpace = TRUE;  /* don't keep trying */
++            [self adjustFullScreenBehavior:[self collectionBehavior]];
++            [[WineApplicationController sharedController] adjustWindowLevels];
++            fprintf(stderr, "port space: macOS refused\n");
++            if (port_wantsOut) [self setFrameAndWineFrame:nonFullscreenFrame];
++        }
+         if (pendingOrderOut)
+             [self doOrderOut];
+     }
+@@ -3200,10 +3371,46 @@
+         event = macdrv_create_event(WINDOW_LOST_FOCUS, self);
+         [queue postEvent:event];
+         macdrv_release_event(event);
++    }
++
++    /* Port: macOS fits the window below the notch again now and then, such as when the person comes back to it,
++     * and not always through the methods that hold its frame. The program must not hear of that: it would take it
++     * for a smaller window and be taken out of its space. TRUE if the frame was put back. */
++    - (BOOL) port_putBack
++    {
++        if (!port_space || enteringFullScreen || exitingFullScreen || NSEqualRects(self.frame, port_spaceFrame)) return FALSE;
++        ignore_windowResize = TRUE;
++        NSRect was = self.frame;
++        [self setFrame:port_spaceFrame display:YES];
++        ignore_windowResize = FALSE;
++        if (getenv("PORT_SPACE_LOG"))
++            fprintf(stderr, "port space: %.2f put back from %s to %s, wanted %s, max %s content max %s\n", [[NSProcessInfo processInfo] systemUptime],
++                    NSStringFromRect(was).UTF8String, NSStringFromRect(self.frame).UTF8String, NSStringFromRect(port_spaceFrame).UTF8String,
++                    NSStringFromSize(self.maxSize).UTF8String, NSStringFromSize(self.contentMaxSize).UTF8String);
++        return TRUE;
++    }
++
++    /* It does so while its own animation between spaces runs, without saying, so look again until that is over. */
++    - (void) port_settle
++    {
++        static const double moments[] = { 0, 0.1, 0.25, 0.5, 0.8, 1.2 };
++        int i;
++
++        if (!port_space) return;
++        for (i = 0; i < sizeof(moments) / sizeof(moments[0]); i++)
++            [self performSelector:@selector(port_lookAgain:) withObject:@(i) afterDelay:moments[i]];
++    }
++
++    - (void) port_lookAgain:(NSNumber*)nth
++    {
++        if (getenv("PORT_SPACE_LOG"))
++            fprintf(stderr, "port space: %.2f look %d frame %s level %ld\n", [[NSProcessInfo processInfo] systemUptime], nth.intValue, NSStringFromRect(self.frame).UTF8String, (long)[self level]);
++        if ([self port_putBack]) [[WineApplicationController sharedController] adjustWindowLevels];
+     }
+ 
+     - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSizeMove
+     {
++        if (!ignore_windowResize && [self port_putBack]) return;
+         [self port_updateCorners];
+         NSRect frame = self.wine_fractionalFrame;
+ 
+@@ -3225,7 +3432,7 @@
+         }
+ 
+         [self postWindowFrameChanged:frame
+-                          fullscreen:([self styleMask] & NSWindowStyleMaskFullScreen) != 0
++                          fullscreen:!port_space && ([self styleMask] & NSWindowStyleMaskFullScreen) != 0
+                             resizing:[self inLiveResize]
+                         skipSizeMove:skipSizeMove];
+ 
+@@ -3289,11 +3496,13 @@
+     {
+         enteringFullScreen = TRUE;
+         nonFullscreenFrame = self.wine_fractionalFrame;
++        if (port_space) [self setLevel:NSNormalWindowLevel];
+     }
+ 
+     - (void) windowWillExitFullScreen:(NSNotification*)notification
+     {
+         exitingFullScreen = TRUE;
++        if (port_space) [self setLevel:NSNormalWindowLevel];
+         [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
+     }
+ 
