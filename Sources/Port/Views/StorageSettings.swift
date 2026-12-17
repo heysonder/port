@@ -115,14 +115,22 @@ struct StorageSettings: View {
         var id: String { part.id }
     }
 
+    /// A part with the weight its tile is drawn at. The small ones are given enough room to say what they are,
+    /// so the mosaic flatters them a little; the list has the true shares.
+    private struct Weighed {
+        let part: Storage.Part
+        let color: Color
+        let weight: Double
+    }
+
     /// Splits the parts, largest first, into two lots of about the same weight, cuts the room across its longer
     /// side in that proportion, and does the same again inside each half. That keeps the tiles close to square.
-    private static func lay(_ parts: [(Storage.Part, Color)], in room: CGRect) -> [Tile] {
+    private static func lay(_ parts: [Weighed], in room: CGRect) -> [Tile] {
         guard let first = parts.first else { return [] }
-        if parts.count == 1 { return [Tile(part: first.0, color: first.1, frame: room)] }
-        let whole = parts.reduce(0) { $0 + Double($1.0.bytes) }
-        var cut = 1, sum = Double(first.0.bytes)
-        while cut < parts.count - 1, sum + Double(parts[cut].0.bytes) / 2 < whole / 2 { sum += Double(parts[cut].0.bytes); cut += 1 }
+        if parts.count == 1 { return [Tile(part: first.part, color: first.color, frame: room)] }
+        let whole = parts.reduce(0) { $0 + $1.weight }
+        var cut = 1, sum = first.weight
+        while cut < parts.count - 1, sum + parts[cut].weight / 2 < whole / 2 { sum += parts[cut].weight; cut += 1 }
         let share = CGFloat(whole > 0 ? sum / whole : 0.5)
         let (one, two) = room.width >= room.height
             ? room.divided(atDistance: room.width * share, from: .minXEdge)
@@ -132,7 +140,8 @@ struct StorageSettings: View {
 
     private func mosaic(_ storage: Storage) -> some View {
         GeometryReader { space in
-            let parts = storage.parts.enumerated().map { ($1, color($1, $0)) }
+            let least = Double(storage.port) * 0.05
+            let parts = storage.parts.enumerated().map { Weighed(part: $1, color: color($1, $0), weight: max(Double($1.bytes), least)) }
             ZStack(alignment: .topLeading) {
                 ForEach(Self.lay(parts, in: CGRect(origin: .zero, size: space.size))) { tile in
                     self.tile(tile)
@@ -156,16 +165,25 @@ struct StorageSettings: View {
                     .frame(width: max(0, size.width - 3), height: max(0, size.height - 3)).clipped()
                 LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
             }
-            if size.width > 84, size.height > 46 {
+            if size.width > 60, size.height > 40 {
+                let isSmall = size.width < 110 || size.height < 64
                 VStack(alignment: .leading, spacing: 1) {
                     if part.game == nil, size.height > 74 {
                         Image(systemName: symbol(part.kind)).font(.system(size: 15, weight: .semibold)).padding(.bottom, 3)
                     }
-                    Text(part.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text(label(part.bytes)).font(.system(size: 11)).opacity(0.8).monospacedDigit()
+                    Text(part.name).font(.system(size: isSmall ? 10.5 : 12, weight: .semibold)).lineLimit(size.height > 58 && isSmall ? 2 : 1).minimumScaleFactor(0.85)
+                    Text(label(part.bytes)).font(.system(size: isSmall ? 10 : 11)).opacity(0.85).monospacedDigit().lineLimit(1)
                 }
                 .foregroundStyle(.white).shadow(color: .black.opacity(0.45), radius: 3, y: 1)
-                .padding(9)
+                .padding(isSmall ? 7 : 9)
+            } else if size.width > 38, size.height > 70 {   // tall and narrow: the sign, then the words stacked under it
+                VStack(spacing: 2) {
+                    Image(systemName: symbol(part.kind)).font(.system(size: 13, weight: .semibold)).padding(.bottom, 3)
+                    Text(part.name).font(.system(size: 9.5, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(.center)
+                    Text(label(part.bytes)).font(.system(size: 9)).opacity(0.85).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .foregroundStyle(.white).shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                .padding(4).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if size.width > 26, size.height > 26 {
                 Image(systemName: symbol(part.kind)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
