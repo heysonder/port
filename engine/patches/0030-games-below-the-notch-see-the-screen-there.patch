@@ -127,23 +127,20 @@
          NSRect intersection = NSIntersectionRect([window frame], flippedRect);
 --- a/dlls/winemac.drv/cocoa_display.m
 +++ b/dlls/winemac.drv/cocoa_display.m
-@@ -63,6 +63,51 @@
-     CGRect out_rect = NSRectToCGRect(in_rect);
-     out_rect.origin.y = NSMaxY(primary_frame) - NSMaxY(in_rect);
-     return out_rect;
-+}
-+
-+
-+/***********************************************************************
+@@ -67,6 +67,58 @@
+ 
+ 
+ /***********************************************************************
 + *              port_screen_height
 + *
-+ * Port: with PORT_FULLSCREEN_SPACE=2 games are kept below the notch, and the screen they see is the part below it:
-+ * the 16:10 size that macOS itself offers next to every size with the notch (1512 x 945 for 1512 x 982). Returns the
-+ * height a display mode has for them, which is its own height for any other screen or setting.
++ * Port: with PORT_FULLSCREEN_SPACE=2 games are kept below the notch, and the screen they see starts right where it ends
++ * (1512 x 950 for 1512 x 982). Returns the height a display mode has for them, which is its own height for any other
++ * screen or setting.
 + */
 +size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height)
 +{
 +    static int wanted = -1;
++    static double part = 32.0 / 982;  /* of the height, until a screen says what it really is */
 +    double shape;
 +
 +    if (wanted < 0)
@@ -159,7 +156,13 @@
 +
 +    /* No spaces are used then (port_canEnterSpace), so there is nothing to be below. */
 +    if ([[NSScreen screens] count] > 1 && ![NSScreen screensHaveSeparateSpaces]) return height;
-+    return width * 10 / 16;
++
++    for (NSScreen *screen in [NSScreen screens])
++    {
++        if ([[screen deviceDescription][@"NSScreenNumber"] unsignedIntValue] != display) continue;
++        if (screen.safeAreaInsets.top > 0) part = screen.safeAreaInsets.top / NSHeight(screen.frame);
++    }
++    return height - lround(height * part);
 +}
 +
 +/* How much of the first screen, where coordinates start, is above what programs see. */
@@ -176,10 +179,14 @@
 +    rect.origin.y += strip - port_screen_top();
 +    rect.size.height -= strip;
 +    return rect;
- }
- 
- 
-@@ -981,8 +1026,17 @@
++}
++
++
++/***********************************************************************
+  *              get_entry_property_uint32
+  *
+  * Get an io registry entry property of type uint32 and store it in value parameter.
+@@ -981,8 +1033,17 @@
                      primary_index = monitor_count;
  
                  monitors[monitor_count].id = display_ids[i];
@@ -232,13 +239,10 @@
          event->status_item_mouse_move.item = (macdrv_status_item)self;
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -76,6 +76,16 @@
-             return TRUE;
-     }
-     return FALSE;
-+}
-+
-+
+@@ -79,12 +79,33 @@
+ }
+ 
+ 
 +/* Port: the part of a screen that programs see, which may start below the notch. */
 +static NSRect port_seen_frame(NSScreen* screen)
 +{
@@ -246,30 +250,63 @@
 +    frame.size.height = port_screen_height([[screen deviceDescription][@"NSScreenNumber"] unsignedIntValue],
 +                                           NSWidth(frame), NSHeight(frame));
 +    return frame;
- }
- 
- 
-@@ -83,7 +93,7 @@
++}
++
++
++/* Port: below the notch a game may also pick 16:10, which macOS offers as well and is a few lines less. */
++static BOOL port_is_nearly_seen(NSSize size, NSScreen* screen)
++{
++    return !NSEqualRects(port_seen_frame(screen), [screen frame]) && size.width == NSWidth([screen frame]) &&
++           size.height == floor(size.width * 10 / 16);
++}
++
++
+ static NSScreen* screen_covered_by_rect(NSRect rect, NSArray* screens)
  {
      for (NSScreen* screen in screens)
      {
 -        if (NSContainsRect(rect, [screen frame]))
 +        if (NSContainsRect(rect, port_seen_frame(screen)))
              return screen;
++        if (port_is_nearly_seen(rect.size, screen) && NSMinX(rect) == NSMinX([screen frame]) &&
++            NSMaxY(rect) == NSMaxY(port_seen_frame(screen)))
++            return screen;
      }
      return nil;
-@@ -1968,7 +1978,9 @@
+ }
+@@ -1280,7 +1301,7 @@
+             captured = (fullscreen || [self screen]) && [[WineApplicationController sharedController] areDisplaysCaptured];
+ 
+             /* Port: a window above the others can't be moved between spaces, so it is raised once it is there. */
+-            if (captured || (fullscreen && !(port_space && (enteringFullScreen || exitingFullScreen || port_staysBelowNotch()))))
++            if (captured || (fullscreen && !(port_space && (enteringFullScreen || exitingFullScreen))))
+             {
+                 if (captured)
+                     level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
+@@ -1939,8 +1960,8 @@
+      * starts such a space below the notch, so the window is held where it was (port_heldFrame:), and its level,
+      * which stays what it is outside a space, covers the empty menu bar.
+      *
+-     * PORT_FULLSCREEN_SPACE=1 does that. With 2 the window is made as high as the part below the notch instead, which
+-     * is what macOS does with other apps, and the program is told its new size. Anything else leaves it all as it was. */
++     * PORT_FULLSCREEN_SPACE=1 does that. With 2 the window is the part below the notch instead, which is all the screen
++     * the program is told of (port_screen_height). Anything else leaves it all as it was. */
+     static int port_spaces(void)
+     {
+         static int kind = -1;
+@@ -1968,7 +1989,10 @@
                 && !pendingOrderOut && !(style & (NSWindowStyleMaskFullScreen | NSWindowStyleMaskTitled))
                 && [self isVisible] && ![self isMiniaturized] && [self isKeyWindow] && [NSApp isActive]
                 && !self.parentWindow && !latentParentWindow && !self.usePerPixelAlpha && [self alphaValue] == 1
 -               && NSEqualSizes(self.frame.size, self.screen.frame.size)
 +               /* As big as the screen it sees, or as the whole one: a game may have saved that size earlier. */
 +               && (NSEqualSizes(self.frame.size, port_seen_frame(self.screen).size)
-+                   || (port_staysBelowNotch() && NSEqualSizes(self.frame.size, self.screen.frame.size)))
++                   || (port_staysBelowNotch() && (NSEqualSizes(self.frame.size, self.screen.frame.size)
++                                                  || port_is_nearly_seen(self.frame.size, self.screen))))
                 && ![[WineApplicationController sharedController] areDisplaysCaptured]
                 /* With "Displays have separate Spaces" off, a full-screen space turns every other display black. */
                 && ([[NSScreen screens] count] == 1 || [NSScreen screensHaveSeparateSpaces]);
-@@ -1989,7 +2001,7 @@
+@@ -1989,7 +2013,7 @@
          port_space = TRUE;
          port_wantsOut = FALSE;
          port_corrections = 0;
@@ -278,9 +315,21 @@
          [self adjustFullScreenBehavior:[self collectionBehavior]];
          [self setLevel:NSNormalWindowLevel];
          [super toggleFullScreen:nil];
+@@ -3241,11 +3265,6 @@
+ 
+         if (port_space)
+         {
+-            if (port_staysBelowNotch() && proposedSize.height > 0 && proposedSize.height < NSHeight(port_spaceFrame))
+-            {
+-                port_spaceFrame.origin = self.screen.frame.origin;
+-                port_spaceFrame.size.height = proposedSize.height;
+-            }
+             return port_spaceFrame.size;
+         }
+ 
 --- a/dlls/winemac.drv/display.c
 +++ b/dlls/winemac.drv/display.c
-@@ -744,6 +744,13 @@
+@@ -744,6 +744,17 @@
          double refresh_rate = CGDisplayModeGetRefreshRate(display_mode);
          if (!refresh_rate)
              refresh_rate = 60;
@@ -288,13 +337,17 @@
 +        /* Port: below the notch. The other sizes with a notch have a 16:10 one next to them. */
 +        if (port_screen_height(CGMainDisplayID(), width, height) != height)
 +        {
++            size_t scale = retina_enabled ? 2 : 1;
 +            if (!is_original) continue;
 +            height = port_screen_height(CGMainDisplayID(), width, height);
++            /* The 16:10 size next to it is a few lines less. It isn't worth changing the display for. */
++            if (devmode->dmPelsWidth == width * scale && devmode->dmPelsHeight == width * 10 / 16 * scale)
++                height = width * 10 / 16;
 +        }
  
          if (is_original && retina_enabled)
          {
-@@ -765,7 +772,7 @@
+@@ -765,7 +776,7 @@
          if (!(devmode->dmDisplayFixedOutput == DMDFO_STRETCH) != !(io_flags & kDisplayModeStretchedFlag))
              continue;
  
@@ -303,7 +356,7 @@
              continue;
  
          best_display_mode = display_mode;
-@@ -854,6 +861,7 @@
+@@ -854,6 +865,7 @@
      struct display_mode_descriptor *desc;
      DEVMODEW *devmodes;
      CFArrayRef modes;
@@ -311,7 +364,7 @@
  
      modes = copy_display_modes(display_id, TRUE);
      if (!modes)
-@@ -886,14 +894,47 @@
+@@ -886,13 +898,46 @@
  
          display_mode_to_devmode_fields(display_id, mode, devmodes + i);
  
@@ -334,7 +387,7 @@
          }
      }
      free_display_mode_descriptor(desc);
- 
++
 +    /* Port: below the notch, only the sizes that fit there, and the usual one only once. */
 +    for (i = 0; i < count; i++)
 +    {
@@ -358,11 +411,10 @@
 +        kept++;
 +    }
 +    count = kept;
-+
+ 
      for (i = 0; !modes_has_16bpp && i < count; i++)
      {
-         /* We only synthesize modes from those having the default bpp. */
-@@ -930,6 +971,7 @@
+@@ -930,6 +975,7 @@
      devmode->dmFields |= DM_POSITION;
  
      display_mode_to_devmode_fields(display_id, display_mode, devmode);

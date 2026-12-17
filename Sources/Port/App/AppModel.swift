@@ -347,8 +347,30 @@ final class AppModel {
             }
             if !engineIsRunning { steamIsOnlyForGames = quiet }   // this launch is what starts Steam
             handedToSteam[game.id] = Date()
+            bringForward(game)
             await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments)
             if quiet { keepSteamHidden(for: .seconds(40)) }
+        }
+    }
+
+    /// Hands the keyboard and mouse to a game once its window is there. macOS doesn't let an app bring itself to the
+    /// front, so the one in front, where Play was pressed, has to. Does nothing once the person has gone elsewhere.
+    private func bringForward(_ game: Game) {
+        Task {
+            let end = Date().addingTimeInterval(120)
+            while Date() < end, states[game.id] != nil, launches[game.id]?.isCancelled != true {
+                if NSApp.isActive {
+                    let ready = await Task.detached(priority: .userInitiated) {
+                        Engine.snapshot().processes(of: game).filter { Engine.hasWindow([$0]) }
+                    }.value
+                    if NSApp.isActive, let app = Engine.apps().first(where: { ready.contains($0.processIdentifier) && $0.activationPolicy == .regular }) {
+                        NSApp.yieldActivation(to: app)
+                        app.activate(from: .current)
+                        return
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+            }
         }
     }
 
