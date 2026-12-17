@@ -1,0 +1,36 @@
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -592,6 +592,16 @@
+         }
+     }
+ 
++    /* Port: so that Port can show that a game is quitting from the moment it is asked to. */
++    - (void) port_sayQuitting
++    {
++        [[NSDistributedNotificationCenter defaultCenter]
++            postNotificationName:@"PortGameQuitting"
++                          object:[NSString stringWithFormat:@"%d", getpid()]
++                        userInfo:nil
++              deliverImmediately:YES];
++    }
++
+     // Port: asks the program's window to close, so a game can save and shut down in its own time. One that still
+     // has the window up five seconds later is ignoring us, and is ended as Option-Command-Q would.
+     - (void) port_quit:(id)sender
+@@ -617,6 +627,7 @@
+             return;
+         }
+ 
++        [self port_sayQuitting];
+         [(WineWindow*)window windowShouldClose:window];
+         [window retain];
+         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+@@ -2857,6 +2868,8 @@
+     {
+         NSApplicationTerminateReply ret = NSTerminateNow;
+         NSAppleEventManager* m = [NSAppleEventManager sharedAppleEventManager];
++
++        [self port_sayQuitting];
+         NSAppleEventDescriptor* desc = [m currentAppleEvent];
+         macdrv_event* event;
+         WineEventQueue* queue;
