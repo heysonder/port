@@ -1,23 +1,25 @@
 import SwiftUI
 
-/// The Mac's disk with Port's share of it, then that share opened up.
+/// What Port takes up: the figure, the Mac's disk with Port's share shown in its own colors, a mosaic in which
+/// each thing is as large as the room it takes, and the list.
 struct StorageSettings: View {
     @Environment(AppModel.self) private var model
     @State private var storage: Storage?
     @State private var pointedAt: String?
+    /// Each game's wide artwork, its icon and its own color, as they are found.
+    @State private var banners: [Int: CGImage] = [:]
+    @State private var icons: [Int: CGImage] = [:]
+    @State private var accents: [Int: Color] = [:]
 
     private static let portColor = Color(red: 0.93, green: 0.33, blue: 0.42)
 
     var body: some View {
         Form {
             if let storage {
-                Section {
-                    disk(storage)
-                }
+                Section { summary(storage) }
                 Section("What Port uses") {
-                    bar(storage.parts.enumerated().map { Slice(id: $1.id, bytes: $1.bytes, color: color($1, $0)) }, of: storage.port, height: 22)
-                        .padding(.vertical, 6)
-                    ForEach(Array(storage.parts.enumerated()), id: \.element.id) { index, part in row(part, color(part, index)) }
+                    mosaic(storage).padding(.vertical, 6)
+                    ForEach(Array(storage.parts.enumerated()), id: \.element.id) { index, part in row(part, color(part, index), of: storage.port) }
                 }
             } else {
                 Section {
@@ -31,80 +33,212 @@ struct StorageSettings: View {
         }
         .task {
             storage = await Task.detached(priority: .userInitiated) { Storage.measure() }.value
+            for id in storage?.parts.compactMap(\.game) ?? [] {
+                let found = await Task.detached(priority: .userInitiated) {
+                    (Artwork.banner(for: id).flatMap { try? Data(contentsOf: $0) }.flatMap { PictureStore.decode($0, side: 900) },
+                     GameShortcuts.icon(for: id, side: 64))
+                }.value
+                let accent = await GameAccent.load(for: id)
+                withAnimation(.easeOut(duration: 0.35)) {
+                    banners[id] = found.0
+                    icons[id] = found.1
+                    if accent != .plain { accents[id] = accent.fill }
+                }
+            }
         }
     }
 
-    private func disk(_ storage: Storage) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(storage.disk).font(.system(size: 15, weight: .semibold))
+    // MARK: The figure and the disk
+
+    private func summary(_ storage: Storage) -> some View {
+        let games = storage.parts.filter { $0.kind == .game }.count
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .lastTextBaseline, spacing: 8) {
+                Text(label(storage.port)).font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text(games == 1 ? "for Port and 1 game" : "for Port and \(games) games").foregroundStyle(.secondary)
                 Spacer()
-                Text("\(label(storage.free)) free of \(label(storage.total))").foregroundStyle(.secondary)
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(storage.disk).font(.system(size: 12, weight: .semibold))
+                    Text("\(label(storage.free)) free of \(label(storage.total))").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
-            bar([Slice(id: "rest", bytes: storage.rest, color: .white.opacity(0.42)), Slice(id: "port", bytes: storage.port, color: Self.portColor)], of: storage.total, height: 30)
+            disk(storage)
             HStack(spacing: 22) {
-                key("Everything else on your Mac", storage.rest, .white.opacity(0.42))
+                key("Everything else", storage.rest, .white.opacity(0.36))
                 key("Port", storage.port, Self.portColor)
                 key("Free", storage.free, .white.opacity(0.1))
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
     }
 
-    private func key(_ name: String, _ bytes: Int64, _ color: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Circle().fill(color).frame(width: 9, height: 9)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.system(size: 12))
-                Text(label(bytes)).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
-            }
-        }
-    }
-
-    private struct Slice: Identifiable {
-        let id: String
-        let bytes: Int64
-        let color: Color
-    }
-
-    /// A slice for each, with whatever is left over as the empty track.
-    private func bar(_ slices: [Slice], of whole: Int64, height: CGFloat) -> some View {
+    /// The whole disk. Port's share is made of its own parts, each in its color, so the two pictures are one.
+    private func disk(_ storage: Storage) -> some View {
         GeometryReader { space in
+            let whole = CGFloat(max(storage.total, 1)), width = space.size.width
+            let port = max(10, width * CGFloat(storage.port) / whole)
             HStack(spacing: 2) {
-                ForEach(slices) { slice in
-                    Rectangle().fill(slice.color)
-                        .opacity(pointedAt == nil || pointedAt == slice.id || !slices.contains { $0.id == pointedAt } ? 1 : 0.35)
-                        .frame(width: max(3, (space.size.width - CGFloat(slices.count) * 2) * CGFloat(slice.bytes) / CGFloat(max(whole, 1))))
+                Rectangle().fill(.white.opacity(0.36)).frame(width: max(3, width * CGFloat(storage.rest) / whole))
+                HStack(spacing: 1) {
+                    ForEach(Array(storage.parts.enumerated()), id: \.element.id) { index, part in
+                        Rectangle().fill(color(part, index))
+                            .opacity(pointedAt == nil || pointedAt == part.id ? 1 : 0.35)
+                            .frame(width: max(1, port * CGFloat(part.bytes) / CGFloat(max(storage.port, 1)) - 1))
+                    }
                 }
+                .frame(width: port, alignment: .leading).clipped()
                 Spacer(minLength: 0)
             }
         }
-        .frame(height: height)
+        .frame(height: 26)
         .background(Color.white.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: height / 3.4, style: .continuous))
+        .clipShape(Capsule(style: .continuous))
+        .animation(.easeOut(duration: 0.12), value: pointedAt)
+        .accessibilityHidden(true)
+    }
+
+    private func key(_ name: String, _ bytes: Int64, _ color: Color) -> some View {
+        HStack(spacing: 7) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(name).font(.system(size: 12))
+            Text(label(bytes)).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit()
+        }
+    }
+
+    // MARK: The mosaic
+
+    private struct Tile: Identifiable {
+        let part: Storage.Part
+        let color: Color
+        let frame: CGRect
+        var id: String { part.id }
+    }
+
+    /// Splits the parts, largest first, into two lots of about the same weight, cuts the room across its longer
+    /// side in that proportion, and does the same again inside each half. That keeps the tiles close to square.
+    private static func lay(_ parts: [(Storage.Part, Color)], in room: CGRect) -> [Tile] {
+        guard let first = parts.first else { return [] }
+        if parts.count == 1 { return [Tile(part: first.0, color: first.1, frame: room)] }
+        let whole = parts.reduce(0) { $0 + Double($1.0.bytes) }
+        var cut = 1, sum = Double(first.0.bytes)
+        while cut < parts.count - 1, sum + Double(parts[cut].0.bytes) / 2 < whole / 2 { sum += Double(parts[cut].0.bytes); cut += 1 }
+        let share = CGFloat(whole > 0 ? sum / whole : 0.5)
+        let (one, two) = room.width >= room.height
+            ? room.divided(atDistance: room.width * share, from: .minXEdge)
+            : room.divided(atDistance: room.height * share, from: .minYEdge)
+        return lay(Array(parts[..<cut]), in: one) + lay(Array(parts[cut...]), in: two)
+    }
+
+    private func mosaic(_ storage: Storage) -> some View {
+        GeometryReader { space in
+            let parts = storage.parts.enumerated().map { ($1, color($1, $0)) }
+            ZStack(alignment: .topLeading) {
+                ForEach(Self.lay(parts, in: CGRect(origin: .zero, size: space.size))) { tile in
+                    self.tile(tile)
+                        .frame(width: max(0, tile.frame.width - 3), height: max(0, tile.frame.height - 3))
+                        .offset(x: tile.frame.minX + 1.5, y: tile.frame.minY + 1.5)
+                }
+            }
+        }
+        .frame(height: 210)
         .animation(.easeOut(duration: 0.12), value: pointedAt)
         .accessibilityHidden(true)   // the rows say the same
     }
 
-    private func row(_ part: Storage.Part, _ color: Color) -> some View {
-        HStack(spacing: 11) {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(color).frame(width: 11, height: 11)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(part.name)
-                Text(part.detail).font(.system(size: 11)).foregroundStyle(.secondary)
+    private func tile(_ tile: Tile) -> some View {
+        let part = tile.part, size = tile.frame.size
+        let shape = RoundedRectangle(cornerRadius: min(9, min(size.width, size.height) / 3), style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [tile.color, tile.color.opacity(0.62)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let game = part.game, let banner = banners[game] {
+                Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill)
+                    .frame(width: max(0, size.width - 3), height: max(0, size.height - 3)).clipped()
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
             }
-            Spacer()
-            Text(label(part.bytes)).foregroundStyle(.secondary).monospacedDigit()
+            if size.width > 84, size.height > 46 {
+                VStack(alignment: .leading, spacing: 1) {
+                    if part.game == nil, size.height > 74 {
+                        Image(systemName: symbol(part.kind)).font(.system(size: 15, weight: .semibold)).padding(.bottom, 3)
+                    }
+                    Text(part.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(label(part.bytes)).font(.system(size: 11)).opacity(0.8).monospacedDigit()
+                }
+                .foregroundStyle(.white).shadow(color: .black.opacity(0.45), radius: 3, y: 1)
+                .padding(9)
+            } else if size.width > 26, size.height > 26 {
+                Image(systemName: symbol(part.kind)).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.white.opacity(pointedAt == part.id ? 0.9 : 0.1), lineWidth: pointedAt == part.id ? 1.5 : 1) }
+        .opacity(pointedAt == nil || pointedAt == part.id ? 1 : 0.4)
+        .contentShape(Rectangle())
+        .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
+        .onTapGesture { model.reveal(part.folder) }
+        .help("\(part.name), \(label(part.bytes))")
+    }
+
+    // MARK: The list
+
+    private func row(_ part: Storage.Part, _ color: Color, of whole: Int64) -> some View {
+        let share = Double(part.bytes) / Double(max(whole, 1))
+        return HStack(spacing: 11) {
+            badge(part, color)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(part.name)
+                    Text(part.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text(share < 0.01 ? "under 1%" : "\(Int((share * 100).rounded()))%").font(.system(size: 11)).foregroundStyle(.tertiary).monospacedDigit()
+                    Text(label(part.bytes)).foregroundStyle(.secondary).monospacedDigit()
+                }
+                GeometryReader { space in
+                    Capsule().fill(color).frame(width: max(4, space.size.width * share))
+                }
+                .frame(height: 4).background(Color.white.opacity(0.07), in: Capsule())
+            }
             Button { model.reveal(part.folder) } label: { Image(systemName: "magnifyingglass") }
                 .buttonStyle(.borderless).help("Show in Finder").accessibilityLabel("Show \(part.name) in Finder")
         }
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
+        .opacity(pointedAt == nil || pointedAt == part.id ? 1 : 0.55)
         .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The game's own icon, or a sign for what the thing is, on its color.
+    private func badge(_ part: Storage.Part, _ color: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        return Group {
+            if let game = part.game, let icon = icons[game] {
+                Image(decorative: icon, scale: 2).resizable().interpolation(.high)
+            } else {
+                color.opacity(0.22).overlay { Image(systemName: symbol(part.kind)).font(.system(size: 13, weight: .semibold)).foregroundStyle(color) }
+            }
+        }
+        .frame(width: 30, height: 30).clipShape(shape)
+    }
+
+    private func symbol(_ kind: Storage.Part.Kind) -> String {
+        switch kind {
+        case .game: "gamecontroller.fill"
+        case .steam: "arrow.down.circle.fill"
+        case .windows: "macwindow"
+        case .saves: "bookmark.fill"
+        case .shaders: "sparkles"
+        case .engine: "gearshape.2.fill"
+        case .backups: "clock.arrow.circlepath"
+        case .other: "app.fill"
+        }
     }
 
     private func color(_ part: Storage.Part, _ index: Int) -> Color {
         switch part.kind {
-        case .game: [Self.portColor, Color(red: 0.98, green: 0.55, blue: 0.36), Color(red: 0.97, green: 0.76, blue: 0.36), Color(red: 0.85, green: 0.45, blue: 0.75)][index % 4]
+        case .game:
+            part.game.flatMap { accents[$0] }
+                ?? [Self.portColor, Color(red: 0.98, green: 0.55, blue: 0.36), Color(red: 0.97, green: 0.76, blue: 0.36), Color(red: 0.85, green: 0.45, blue: 0.75)][index % 4]
         case .steam: Color(red: 0.36, green: 0.62, blue: 0.95)
         case .windows: Color(red: 0.35, green: 0.78, blue: 0.85)
         case .saves: Color(red: 0.42, green: 0.82, blue: 0.56)
