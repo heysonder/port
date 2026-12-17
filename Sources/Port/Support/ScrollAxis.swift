@@ -32,9 +32,12 @@ final class ScrollAxis {
               let content = window.contentView, let frame = content.superview else { return false }
         let view = frame.hitTest(frame.convert(point, from: nil)) ?? content
         if event.phase.contains(.mayBegin) || event.phase.contains(.began) { ScrollGlide.shared.stop() }
+        // While gliding, the page never hears of a swipe at all. One that heard only the start of it would wait for the
+        // rest, and stay wherever it had been pulled to.
+        let isKept = ScrollGlide.isOn
         if event.phase.contains(.began) { (axis, isSwiping, x, y) = (nil, true, 0, 0) }
         guard isSwiping else {   // coasting after the fingers have left
-            guard let axis else { return false }
+            guard let axis else { return isKept }
             send(event, axis, to: view)
             return true
         }
@@ -43,7 +46,7 @@ final class ScrollAxis {
         let isOver = event.phase.contains(.ended) || event.phase.contains(.cancelled)
         if isOver { isSwiping = false }
         guard let current = axis else {
-            if isOver { return false }
+            if isOver { return isKept }
             guard abs(x) + abs(y) >= 4 else { return true }   // too soon to tell
             let chosen: Axis = abs(x) > abs(y) * 1.5 ? .horizontal : .vertical   // pages are mostly read downwards
             axis = chosen
@@ -67,7 +70,8 @@ final class ScrollAxis {
         if ScrollGlide.isOn {
             if phase == .ended { return }   // the same event goes on to begin the other direction
             let delta = axis == .vertical ? NSPoint(x: 0, y: event.scrollingDeltaY) : NSPoint(x: event.scrollingDeltaX, y: 0)
-            if ScrollGlide.shared.move(view, by: delta) { return }
+            ScrollGlide.shared.move(view, by: delta)
+            return
         }
         guard let copy = event.cgEvent?.copy() else { return view.scrollWheel(with: event) }
         var cleared: [CGEventField] = axis == .vertical

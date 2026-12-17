@@ -9,13 +9,6 @@ struct GamePage: View {
     /// Opens with More Info showing, for rendering the page to an image.
     var startsExpanded = false
     @State private var details = GameDetails()
-    @State private var banner: CGImage?
-    /// How far out of focus the banner is; it sharpens as it arrives.
-    @State private var bannerBlur: CGFloat = 0
-    @State private var logo: CGImage?
-    /// The banner and title have been looked for, so if they are missing there are none.
-    @State private var hasLookedForArt = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var accent = GameAccent.plain
     @State private var gameplay: Gameplay?
     @State private var showsMore = false
@@ -26,7 +19,9 @@ struct GamePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                header
+                GameBanner(id: game.id, name: game.name, remote: offer?.banner, isOffer: offer != nil) { banner in
+                    Task { accent = await GameAccent.load(for: game.id, orFrom: banner) }
+                }
                 VStack(alignment: .leading, spacing: 26) {
                     actions
                     if let summary = details.summary {
@@ -67,8 +62,6 @@ struct GamePage: View {
         .task(id: game.id) {
             showsMore = startsExpanded
             gameplay = nil
-            await loadArt()
-            accent = await GameAccent.load(for: game.id, orFrom: banner)
             details = await GameDetails.load(for: game.id)
         }
         .onChange(of: state) { old, new in   // playing changes the playtime and achievements
@@ -76,108 +69,9 @@ struct GamePage: View {
         }
     }
 
-    private static let bannerHeight: CGFloat = 300
-
-    private var header: some View {
-        picture
-            .overlay { reflection.offset(y: -Self.bannerHeight) }
-            .overlay {
-                LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: Theme.background, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .overlay(alignment: .bottomLeading) {
-                title.padding(.horizontal, 32).padding(.bottom, 10)
-            }
-    }
-
-    /// The banner flipped over, above itself, so the toolbar has it behind instead of black. It is sharp where it
-    /// meets the banner and blurs more and more going up. Apple's own backgroundExtensionEffect is meant for this,
-    /// but draws nothing in this window.
-    private var reflection: some View {
-        picture
-            .overlay { blurred(radius: 5, from: 0, to: 0.06) }
-            .overlay { blurred(radius: 12, from: 0.04, to: 0.12) }
-            .overlay { blurred(radius: 24, from: 0.09, to: 0.18) }
-            .clipped()
-            .scaleEffect(y: -1)
-            .accessibilityHidden(true)
-    }
-
-    /// The banner blurred, fading in between two heights.
-    private func blurred(radius: CGFloat, from start: CGFloat, to end: CGFloat) -> some View {
-        picture.blur(radius: radius, opaque: true)
-            .mask { LinearGradient(stops: [.init(color: .clear, location: start), .init(color: .black, location: end)], startPoint: .top, endPoint: .bottom) }
-    }
-
-    private func loadArt() async {
-        let id = game.id, key = "banner \(id)", logoKey = "logo \(id)"
-        if let shown = PictureStore.shown(key) {
-            (banner, logo, bannerBlur, hasLookedForArt) = (shown, PictureStore.shown(logoKey), 0, true)
-            return
-        }
-        (banner, logo, hasLookedForArt) = (nil, nil, false)
-        async let wide = PictureStore.load(Artwork.banner(for: id) ?? offer?.banner, side: 2400)
-        async let title = PictureStore.load(Artwork.logo(for: id) ?? (offer == nil ? nil : URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/\(id)/logo.png")), side: 900)
-        let (newBanner, newLogo) = await (wide, title)
-        guard !Task.isCancelled else { return }
-        if let newBanner { PictureStore.keep(newBanner, for: key) }
-        if let newLogo { PictureStore.keep(newLogo, for: logoKey) }
-        bannerBlur = reduceMotion ? 0 : 36
-        (banner, logo, hasLookedForArt) = (newBanner, newLogo, true)
-        guard !reduceMotion else { return }
-        try? await Task.sleep(for: .milliseconds(30))
-        withAnimation(.easeOut(duration: 0.8)) { bannerBlur = 0 }
-    }
-
-    private var picture: some View {
-        Color.clear
-            .frame(height: Self.bannerHeight)
-            .overlay {
-                if let banner {
-                    Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill)
-                        .blur(radius: bannerBlur, opaque: true)
-                } else if hasLookedForArt {
-                    Theme.raised
-                } else {
-                    Skeleton()
-                }
-            }
-            .clipped()
-            .allowsHitTesting(false)
-    }
-
-    @ViewBuilder private var title: some View {
-        if let logo {
-            Image(decorative: logo, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                .frame(maxWidth: 320, maxHeight: 120, alignment: .bottomLeading)
-                .shadow(color: .black.opacity(0.5), radius: 12)
-                .blur(radius: bannerBlur / 3)
-                .accessibilityElement().accessibilityLabel(game.name)
-        } else if hasLookedForArt {
-            Text(game.name).font(.system(size: 32, weight: .bold)).lineLimit(2)
-        }
-    }
-
     private var actions: some View {
         HStack(spacing: 10) {
-            if let offer { self.offer(offer) } else {
-            switch state {
-            case .playing:
-                Button("Return to Game") { model.play(game) }.buttonStyle(SolidButton(accent: accent))
-                Button("Quit Game") { model.quit(game) }.buttonStyle(QuietButton(large: true))
-            case .stuck:
-                Button("Try Again") { model.restart(game) }.buttonStyle(SolidButton(accent: accent))
-                Button("Quit Game") { model.quit(game) }.buttonStyle(QuietButton(large: true))
-                Text("It got stuck while starting.").font(.system(size: 13)).foregroundStyle(Theme.dim)
-            case .starting(let message):
-                ProgressView().controlSize(.small)
-                Text(message).font(.system(size: 13, weight: .medium))
-                Button("Cancel") { model.quit(game) }.buttonStyle(QuietButton(large: true))
-            case nil:
-                Button("Play") { model.play(game) }.buttonStyle(SolidButton(accent: accent)).disabled(!game.isInstalled)
-                if let status = game.downloadStatus { Text(status).font(.system(size: 13)).foregroundStyle(Theme.dim).monospacedDigit() }
-            }
-            }
+            if let offer { self.offer(offer) } else { LaunchButtons(game: game, accent: accent) }
             Button(showsMore ? "Less Info" : "More Info") {
                 withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
             }
@@ -198,8 +92,7 @@ struct GamePage: View {
             Button("Install") { model.install(owned) }.buttonStyle(style)
                 .help(model.states.isEmpty ? "Downloads it to this Mac" : "The download starts when you quit your game")
         } else if model.adding == offer.id {
-            ProgressView().controlSize(.small)
-            Text("Adding to your Steam account…").font(.system(size: 13, weight: .medium))
+            Button {} label: { BusyLabel(text: "Adding to Your Account…", isBusy: true, color: accent.text) }.buttonStyle(style)
         } else if offer.isFree {
             Button("Get") { model.get(offer) }.buttonStyle(style).disabled(model.adding != nil)
                 .help("Adds it to your Steam account and installs it")

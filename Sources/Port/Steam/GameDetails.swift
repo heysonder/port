@@ -35,6 +35,13 @@ struct GameDetails: Equatable {
         return (Double(minutesPlayed) / 60).formatted(.number.precision(.fractionLength(minutesPlayed < 600 ? 1 : 0))) + " hours"
     }
 
+    /// Only when and how long it has been played, which Steam keeps on this Mac.
+    static func played(_ id: Int) -> GameDetails {
+        var details = GameDetails()
+        details.readPlaytime(id)
+        return details
+    }
+
     static func load(for id: Int) async -> GameDetails {
         var details = GameDetails()
         details.readLibraryCache(id)
@@ -46,7 +53,7 @@ struct GameDetails: Equatable {
     // MARK: Steam's files
 
     /// The signed-in account's folder: the one Steam wrote to last, since an account used before keeps its own.
-    private static var account: URL? {
+    static var account: URL? {
         let root = Paths.steam.appendingPathComponent("userdata")
         let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         func written(_ folder: URL) -> Date? {
