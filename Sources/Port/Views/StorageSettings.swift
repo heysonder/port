@@ -138,14 +138,28 @@ struct StorageSettings: View {
         return lay(Array(parts[..<cut]), in: one) + lay(Array(parts[cut...]), in: two)
     }
 
+    /// The games as a mosaic, each as large as the room it takes and wearing its artwork. Beside them, everything
+    /// else as one even grid of quiet tiles: those are all small, and squeezing them into the mosaic made them
+    /// slivers nobody could read.
     private func mosaic(_ storage: Storage) -> some View {
         GeometryReader { space in
-            let least = Double(storage.port) * 0.05
-            let parts = storage.parts.enumerated().map { Weighed(part: $1, color: color($1, $0), weight: max(Double($1.bytes), least)) }
+            let all = storage.parts.enumerated().map { Weighed(part: $1, color: color($1, $0), weight: Double($1.bytes)) }
+            let games = all.filter { $0.part.kind == .game }, rest = all.filter { $0.part.kind != .game }.map(\.part)
+            let least = games.reduce(0) { $0 + $1.weight } * 0.08   // a small game still gets a tile with its name on it
+            let columns = games.isEmpty ? 4 : 2, rows = max(1, Int((Double(rest.count) / Double(columns)).rounded(.up)))
+            let grid = rest.isEmpty ? 0 : games.isEmpty ? space.size.width : min(190, space.size.width * 0.34)
+            let room = CGRect(x: 0, y: 0, width: space.size.width - grid, height: space.size.height)
             ZStack(alignment: .topLeading) {
-                ForEach(Self.lay(parts, in: CGRect(origin: .zero, size: space.size))) { tile in
-                    self.tile(tile)
-                        .offset(x: tile.frame.minX + 1.5, y: tile.frame.minY + 1.5)
+                ForEach(Self.lay(games.map { Weighed(part: $0.part, color: $0.color, weight: max($0.weight, least)) }, in: room)) { tile in
+                    self.tile(tile).offset(x: tile.frame.minX + 1.5, y: tile.frame.minY + 1.5)
+                }
+                ForEach(Array(rest.enumerated()), id: \.element.id) { index, part in
+                    let row = index / columns, column = index % columns
+                    // The last one takes the rest of its row when it is alone there.
+                    let span = index == rest.count - 1 ? columns - column : 1
+                    let width = grid / CGFloat(columns), height = space.size.height / CGFloat(rows)
+                    chip(part, CGSize(width: width * CGFloat(span) - 3, height: height - 3))
+                        .offset(x: room.width + CGFloat(column) * width + 1.5, y: CGFloat(row) * height + 1.5)
                 }
             }
         }
@@ -156,58 +170,70 @@ struct StorageSettings: View {
 
     private func tile(_ tile: Tile) -> some View {
         let part = tile.part, size = CGSize(width: max(0, tile.frame.width - 3), height: max(0, tile.frame.height - 3))
-        let shape = RoundedRectangle(cornerRadius: min(9, min(size.width, size.height) / 3), style: .continuous)
-        let isNarrow = size.width < 60, isSmall = size.width < 110 || size.height < 64
-        return ZStack(alignment: isNarrow ? .bottom : .bottomLeading) {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
+            LinearGradient(colors: [tile.color.opacity(0.9), tile.color.opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing)
             if let game = part.game, let banner = banners[game] {
                 Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill).frame(width: size.width, height: size.height).clipped()
-                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-            } else {
-                poster(part, tile.color, size)
             }
-            if size.width > 38, size.height > 40 {
-                VStack(alignment: isNarrow ? .center : .leading, spacing: 1) {
-                    Text(part.name).font(.system(size: isNarrow ? 9.5 : isSmall ? 10.5 : 12, weight: .semibold))
-                        .lineLimit(isSmall && size.height > 48 ? 2 : 1).minimumScaleFactor(0.7).multilineTextAlignment(isNarrow ? .center : .leading)
-                    Text(label(part.bytes)).font(.system(size: isNarrow ? 9 : isSmall ? 10 : 11)).opacity(0.8).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
+            if size.width > 60, size.height > 40 {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(part.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(label(part.bytes)).font(.system(size: 11)).opacity(0.8).monospacedDigit().lineLimit(1)
                 }
                 .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3, y: 1)
-                .padding(isNarrow ? 5 : isSmall ? 7 : 9)
+                .padding(9)
             }
         }
         .frame(width: size.width, height: size.height)
         .clipShape(shape)
-        .brightness(pointedAt == part.id ? 0.08 : 0)
-        .overlay { shape.strokeBorder(.white.opacity(pointedAt == part.id ? 0.3 : 0.1), lineWidth: 1) }
-        .contentShape(Rectangle())
-        .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
-        .onTapGesture { model.reveal(part.folder) }
+        .modifier(Pointable(part: part, shape: shape, pointedAt: $pointedAt) { model.reveal(part.folder) })
         .help("\(part.name), \(label(part.bytes))")
     }
 
-    /// What a tile without artwork wears, in the manner of the ones with: dark, lit from a corner in its own color,
-    /// with its sign large and half out of the frame. Port's own tile has Port's icon there.
-    private func poster(_ part: Storage.Part, _ color: Color, _ size: CGSize) -> some View {
-        let side = min(max(size.width, size.height) * 0.95, min(size.width, size.height) * 1.5)
-        return ZStack {
-            Color(white: 0.085)
-            color.opacity(0.2)
-            RadialGradient(colors: [color.opacity(0.75), color.opacity(0)], center: .topTrailing, startRadius: 0, endRadius: max(size.width, size.height) * 1.05)
+    /// One of the things that aren't games: its sign, its name and its size, the same in every one. They share a
+    /// single quiet look so that the artwork beside them is what has the color.
+    private func chip(_ part: Storage.Part, _ size: CGSize) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return ZStack(alignment: .topTrailing) {
+            LinearGradient(colors: [Color.white.opacity(0.11), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom)
             Group {
                 if part.kind == .other {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).frame(width: side * 0.9, height: side * 0.9)
-                        .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
+                    Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).frame(width: 22, height: 22)
                 } else {
-                    Image(systemName: symbol(part.kind)).font(.system(size: side * 0.62, weight: .bold))
-                        .foregroundStyle(LinearGradient(colors: [.white.opacity(0.9), color], startPoint: .top, endPoint: .bottom))
-                        .opacity(0.5)
+                    Image(systemName: symbol(part.kind)).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.45)).frame(width: 22, height: 22)
                 }
             }
-            .rotationEffect(.degrees(-10))
-            .position(x: size.width * (size.width < 60 ? 0.6 : 0.74), y: size.height * (size.width < 60 ? 0.24 : 0.3))
-            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
+            .padding(5)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(short(part)).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Text(label(part.bytes)).font(.system(size: 10.5)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
-        .frame(width: size.width, height: size.height)
+        .frame(width: max(0, size.width), height: max(0, size.height))
+        .clipShape(shape)
+        .modifier(Pointable(part: part, shape: shape, pointedAt: $pointedAt) { model.reveal(part.folder) })
+        .help("\(part.name), \(label(part.bytes))")
+    }
+
+    /// What every tile does under the pointer: lifts a little, and shows its folder when clicked.
+    private struct Pointable<S: InsettableShape>: ViewModifier {
+        let part: Storage.Part
+        let shape: S
+        @Binding var pointedAt: String?
+        let open: () -> Void
+
+        func body(content: Content) -> some View {
+            content
+                .brightness(pointedAt == part.id ? 0.08 : 0)
+                .overlay { shape.strokeBorder(.white.opacity(pointedAt == part.id ? 0.3 : 0.1), lineWidth: 1) }
+                .contentShape(Rectangle())
+                .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
+                .onTapGesture(perform: open)
+        }
     }
 
     // MARK: The list
@@ -245,10 +271,19 @@ struct StorageSettings: View {
             if let game = part.game, let icon = icons[game] {
                 Image(decorative: icon, scale: 2).resizable().interpolation(.high)
             } else {
-                color.opacity(0.22).overlay { Image(systemName: symbol(part.kind)).font(.system(size: 13, weight: .semibold)).foregroundStyle(color) }
+                Color.white.opacity(0.08).overlay { Image(systemName: symbol(part.kind)).font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.7)) }
             }
         }
         .frame(width: 30, height: 30).clipShape(shape)
+    }
+
+    /// A tile in the grid has room for a word or two. The list has the whole name.
+    private func short(_ part: Storage.Part) -> String {
+        switch part.kind {
+        case .windows: "Windows"
+        case .saves: "Saves"
+        default: part.name
+        }
     }
 
     private func symbol(_ kind: Storage.Part.Kind) -> String {
@@ -269,13 +304,14 @@ struct StorageSettings: View {
         case .game:
             part.game.flatMap { accents[$0] }
                 ?? [Self.portColor, Color(red: 0.98, green: 0.55, blue: 0.36), Color(red: 0.97, green: 0.76, blue: 0.36), Color(red: 0.85, green: 0.45, blue: 0.75)][index % 4]
-        case .steam: Color(red: 0.36, green: 0.62, blue: 0.95)
-        case .windows: Color(red: 0.35, green: 0.78, blue: 0.85)
-        case .saves: Color(red: 0.42, green: 0.82, blue: 0.56)
-        case .shaders: Color(red: 0.62, green: 0.52, blue: 0.95)
-        case .engine: Color(red: 0.75, green: 0.68, blue: 0.6)
-        case .backups: Color(white: 0.6)
-        case .other: Color(white: 0.42)
+        // Everything that isn't a game is one family, a blue-gray from light to dark, in a fixed order.
+        case .steam: Color(red: 0.62, green: 0.70, blue: 0.82)
+        case .backups: Color(red: 0.55, green: 0.62, blue: 0.74)
+        case .windows: Color(red: 0.48, green: 0.55, blue: 0.67)
+        case .shaders: Color(red: 0.42, green: 0.48, blue: 0.60)
+        case .saves: Color(red: 0.36, green: 0.42, blue: 0.53)
+        case .engine: Color(red: 0.31, green: 0.36, blue: 0.46)
+        case .other: Color(red: 0.27, green: 0.31, blue: 0.40)
         }
     }
 
