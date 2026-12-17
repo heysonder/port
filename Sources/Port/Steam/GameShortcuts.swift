@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 enum GameShortcuts {
     private static let identifier = "sh.cmf.port.game."
     /// Raised when what is written below changes, so that existing shortcuts are made again.
-    private static let version = 1
+    private static let version = 2
     private static let versionKey = "PortShortcut"
 
     private static var folder: URL {
@@ -138,7 +138,7 @@ enum GameShortcuts {
     /// The game's icon as a Mac-style tile, for showing inside Port.
     static func icon(for id: Int, side: Int) -> CGImage? {
         guard let art = art(for: id, from: iconFile(for: id)) else { return nil }
-        return tile(art, fills: fillsTile(art), side: side)
+        return GameIcon.tile(art, side: side)
     }
 
     private static func art(for id: Int, from file: URL?) -> CGImage? {
@@ -147,48 +147,13 @@ enum GameShortcuts {
         return icon
     }
 
-    private static func fillsTile(_ art: CGImage) -> Bool { isOpaqueSquare(art) || art.width != art.height }
-
-    /// Draws the game's icon the way Mac icons look: a rounded tile inside a margin. A picture that fills its square
-    /// becomes the tile; one with a shape of its own sits on a dark one. Without a usable icon, the poster is cropped.
+    /// Writes the game's icon as a Mac app's. Without a usable icon, the poster is cropped.
     private static func writeIcon(for id: Int, from file: URL?, to url: URL) -> Bool {
         guard let art = art(for: id, from: file), let icns = CGImageDestinationCreateWithURL(url as CFURL, UTType.icns.identifier as CFString, 5, nil) else { return false }
-        let fills = fillsTile(art)
         for side in [1024, 512, 256, 128, 32] {
-            guard let image = tile(art, fills: fills, side: side) else { return false }
+            guard let image = GameIcon.tile(art, side: side) else { return false }
             CGImageDestinationAddImage(icns, image, nil)
         }
         return CGImageDestinationFinalize(icns)
-    }
-
-    private static func tile(_ art: CGImage, fills: Bool, side: Int) -> CGImage? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        context.interpolationQuality = .high
-        let unit = CGFloat(side) / 1024
-        let plate = CGRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
-        context.addPath(CGPath(roundedRect: plate, cornerWidth: 185 * unit, cornerHeight: 185 * unit, transform: nil))
-        context.clip()
-        let colors = [CGColor(srgbRed: 0.20, green: 0.20, blue: 0.23, alpha: 1), CGColor(srgbRed: 0.09, green: 0.09, blue: 0.11, alpha: 1)]
-        if let shade = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) {
-            context.drawLinearGradient(shade, start: CGPoint(x: 0, y: plate.maxY), end: CGPoint(x: 0, y: plate.minY), options: [])
-        }
-        let room = fills ? plate : plate.insetBy(dx: 92 * unit, dy: 92 * unit)
-        let width = CGFloat(art.width), height = CGFloat(art.height)
-        let scale = fills ? max(room.width / width, room.height / height) : min(room.width / width, room.height / height)
-        context.draw(art, in: CGRect(x: room.midX - width * scale / 2, y: room.midY - height * scale / 2, width: width * scale, height: height * scale))
-        return context.makeImage()
-    }
-
-    /// Whether the picture reaches into its corners, judged on a small copy of it.
-    private static func isOpaqueSquare(_ art: CGImage) -> Bool {
-        let side = 32
-        var pixels = [UInt8](repeating: 0, count: side * side * 4)
-        guard let context = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-        context.draw(art, in: CGRect(x: 0, y: 0, width: side, height: side))
-        let near = 1, far = side - 2
-        return [(near, near), (near, far), (far, near), (far, far)].allSatisfy { pixels[($0.1 * side + $0.0) * 4 + 3] > 200 }
     }
 }
