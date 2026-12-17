@@ -35,7 +35,7 @@ enum MotionBlur: String, Codable, CaseIterable {
 enum FullScreen: String, Codable, CaseIterable {
     /// A full-screen space of its own, over the whole display.
     case wholeScreen
-    /// The same, but below the notch: the game is told that the screen is the 16:10 part there.
+    /// The same, but below the notch: the game is told that the screen starts where the notch ends.
     case belowNotch
     /// No space: a window on top of everything else on the desktop.
     case desktop
