@@ -4,10 +4,13 @@ import SwiftUI
 struct WelcomeView: View {
     @Environment(AppModel.self) private var model
     @State private var hasSignedIn = Steam.hasSignedIn
-    /// Signing in was started from here.
-    @State private var asked = false
-    /// Steam was asked for and its window takes a moment.
-    @State private var isOpening = false
+    private enum SignIn { case no, opening, waiting }
+    /// How far signing in has got, when it was started from here.
+    @State private var signIn = SignIn.no
+    @State private var asked: Date?
+    @State private var missed = 0
+    /// For checking what the button does without clicking it.
+    @MainActor static var startsSignIn = false
 
     private var owned: [OwnedGame] { model.catalog?.games ?? [] }
 
@@ -17,11 +20,14 @@ struct WelcomeView: View {
         }
         .navigationTitle("Home")
         .task {
+            if Self.startsSignIn, !hasSignedIn { beginSignIn() }
             while !Task.isCancelled {   // Steam writes both down when it gets to it
                 if !hasSignedIn, Steam.hasSignedIn {
                     hasSignedIn = true
-                    if asked { model.didSignIn() }
+                    if asked != nil { model.didSignIn() }
+                    signIn = .no
                 }
+                if signIn != .no { await followSignIn() }
                 if hasSignedIn, owned.isEmpty { await model.loadDiscover() }
                 try? await Task.sleep(for: .seconds(hasSignedIn ? 4 : 1))
             }
@@ -34,20 +40,36 @@ struct WelcomeView: View {
             if hasSignedIn {
                 Button("Discover Games") { model.isDiscovering = true }.buttonStyle(SolidButton())
             } else {
-                HStack(spacing: 14) {
-                    Button("Sign In to Steam") {
-                        model.signInToSteam()
-                        (asked, isOpening) = (true, true)
-                        Task { try? await Task.sleep(for: .seconds(25)); isOpening = false }
+                Button {
+                    if signIn == .no {
+                        beginSignIn()
+                    } else if let asked, Date().timeIntervalSince(asked) > 1 {   // not for a double click
+                        signIn = .no
+                        model.stop()
                     }
-                    .buttonStyle(SolidButton()).disabled(isOpening)
-                    if isOpening {
-                        ProgressView().controlSize(.small)
-                        Text("Opening Steam's sign-in…").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
-                    }
+                } label: {   // the same button as Play: it turns into what is happening, and stops it
+                    BusyLabel(text: signIn == .no ? "Sign In to Steam" : signIn == .opening ? "Opening Steam" : "Waiting for Sign-In",
+                              isBusy: signIn != .no, stops: signIn != .no, color: GameAccent.plain.text)
                 }
+                .buttonStyle(SolidButton())
+                .animation(.snappy(duration: 0.3), value: signIn)
+                .help(signIn == .no ? "" : "Click to cancel")
             }
         }
+    }
+
+    private func beginSignIn() {
+        (signIn, asked, missed) = (.opening, Date(), 0)
+        model.signInToSteam()
+    }
+
+    /// Steam's window opening, and closing again without anyone having signed in.
+    private func followSignIn() async {
+        let isOpen = await Task.detached { Engine.hasWindow(Engine.snapshot().steam) }.value
+        guard signIn != .no else { return }   // cancelled while looking
+        missed = isOpen ? 0 : missed + 1
+        if isOpen { signIn = .waiting }
+        else if signIn == .waiting ? missed > 5 : Date().timeIntervalSince(asked ?? .now) > 120 { signIn = .no }
     }
 
     private var pick: some View {
@@ -106,7 +128,7 @@ struct Opening<Actions: View>: View {
         .padding(.leading, 56).padding(.vertical, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(CenteredOrScrolling())
-        .background { ArtWall().opacity(isQuiet ? 0.3 : 0.9).animation(.easeInOut(duration: 1.2), value: isQuiet).ignoresSafeArea() }
+        .background { ArtWall().opacity(isQuiet ? 0.3 : 0.9).animation(.easeInOut(duration: 1.2), value: isQuiet).ignoresSafeArea(edges: [.top, .bottom, .trailing]) }
         .toolbarBackground(.hidden, for: .windowToolbar)   // the covers go all the way up
     }
 }

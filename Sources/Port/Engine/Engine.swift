@@ -148,6 +148,7 @@ enum Engine {
         let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return windows.contains { window in
             guard let owner = window[kCGWindowOwnerPID as String] as? Int32, processes.contains(owner),
+                  window[kCGWindowAlpha as String] as? Double ?? 1 > 0,   // Steam's updater is there, but invisible
                   let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) })
             else { return false }
             let isShown = window[kCGWindowIsOnscreen as String] as? Bool ?? false

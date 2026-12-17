@@ -59,7 +59,7 @@ struct Settings: Codable, Equatable {
     var showOnDiscord = true
     /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
     var retina = true
-    var libraryStyle = LibraryStyle.grid
+    var libraryStyle = LibraryStyle.sidebar
     /// Ease Port's own pages along between the trackpad's reports.
     var smoothScrolling = true
     /// Give each game a small app of its own, which puts it in the Games app and Spotlight.
@@ -85,7 +85,7 @@ struct Settings: Codable, Equatable {
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
-        libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .grid
+        libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .sidebar
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
         checksForUpdates = (try? values.decode(Bool.self, forKey: .checksForUpdates)) ?? true

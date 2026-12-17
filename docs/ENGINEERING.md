@@ -28,7 +28,6 @@ scripts/
   update-key.swift      makes and uses the key updates are signed with
   build.sh              builds Port.app from the project without opening Xcode (--install, --with-engine)
   package.sh            wraps an app in Port.dmg
-  make-icon.swift       draws the app icon
   dev/                  measuring and driving a running game (see below)
 ```
 

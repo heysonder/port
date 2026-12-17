@@ -2,7 +2,7 @@ import AppKit
 
 /// The app icons to choose from in Settings. `portHole` is the one built into the app.
 enum AppIcon: String, Codable, CaseIterable {
-    case portHole = "wine-porthole", glass, porthole, anchor, sailboat, lighthouse, eggplant, cannon, classic
+    case portHole = "wine-porthole", glass, porthole, anchor, sailboat, lighthouse, eggplant, cannon
 
     var title: String {
         switch self {
@@ -14,7 +14,6 @@ enum AppIcon: String, Codable, CaseIterable {
         case .lighthouse: "Lighthouse"
         case .eggplant: "Eggplant"
         case .cannon: "Cannon"
-        case .classic: "Classic"
         }
     }
 
