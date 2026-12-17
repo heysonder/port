@@ -25,7 +25,9 @@ enum Paths {
         return url
     }()
 
-    static var engine: URL { home.appendingPathComponent("Engine") }
+    /// `PORT_ENGINE` points it at another engine, to try one with the games already here.
+    static let engine: URL = ProcessInfo.processInfo.environment["PORT_ENGINE"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? home.appendingPathComponent("Engine")
     static var wineRoot: URL { engine.appendingPathComponent("wine") }
     static var wine: URL { wineRoot.appendingPathComponent("bin/wine") }
     static var wineserver: URL { wineRoot.appendingPathComponent("bin/wineserver") }
