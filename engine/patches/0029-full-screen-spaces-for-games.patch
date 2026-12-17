@@ -1,3 +1,13 @@
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1108,6 +1108,7 @@
+     {
+         [self updateFullscreenWindows];
+         [self adjustWindowLevels];
++        [WineWindow port_spaceChanged];
+     }
+ 
+     - (void) sendDisplaysChanged:(BOOL)activating
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
 @@ -71,6 +71,13 @@
@@ -14,18 +24,27 @@
      int draggingPhase;
      NSPoint dragStartPosition;
      NSPoint dragWindowStartPosition;
+@@ -112,4 +119,7 @@
+ 
+     - (void) setRetinaMode:(BOOL)mode;
+ 
++    /* Port: for when the person goes to another space, or opens or closes Mission Control. */
++    + (void) port_spaceChanged;
++
+ @end
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -155,6 +155,8 @@
+@@ -155,6 +155,9 @@
      return new_modifiers;
  }
  
 +static BOOL port_staysBelowNotch(void);  /* Port */
++static BOOL port_missionControl;  /* Port: it is open */
 +
  static inline BOOL stage_manager_enabled(void)
  {
      /* There is no documented way to determine if Stage Manager is enabled,
-@@ -173,6 +175,7 @@
+@@ -173,6 +176,7 @@
  
  @interface NSWindow (WineAccessPrivateMethods)
      - (id) _displayChanged;
@@ -33,7 +52,7 @@
  @end
  
  
-@@ -423,6 +426,9 @@
+@@ -423,6 +427,9 @@
  
      - (void) setShape:(CGPathRef)newShape;
      - (void) port_updateCorners;
@@ -43,7 +62,7 @@
  
      - (void) updateForGLSubviews;
  
-@@ -1163,7 +1169,12 @@
+@@ -1163,7 +1170,12 @@
      {
          NSUInteger style = [self styleMask];
  
@@ -57,13 +76,13 @@
              style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
              !(self.parentWindow || self.latentParentWindow))
          {
-@@ -1260,13 +1271,15 @@
+@@ -1260,13 +1272,15 @@
          else
              level = NSNormalWindowLevel;
  
 -        if (active)
 +        /* Port: in its own space there is nothing to make way for. */
-+        if (active || (port_space && fullscreen))
++        if ((active || (port_space && fullscreen)) && !(port_space && port_missionControl))
          {
              BOOL captured;
  
@@ -75,7 +94,7 @@
              {
                  if (captured)
                      level = CGShieldingWindowLevel() + 1; /* Need +1 or we don't get mouse moves */
-@@ -1897,6 +1910,7 @@
+@@ -1897,6 +1911,7 @@
              fakingClose = TRUE;
              [self close];
              fakingClose = FALSE;
@@ -83,7 +102,7 @@
          }
          else
              [self orderOut:nil];
-@@ -1917,12 +1931,92 @@
+@@ -1917,12 +1932,125 @@
                                           event_mask_for_type(WINDOW_MINIMIZE_REQUESTED) |
                                           event_mask_for_type(WINDOW_RESTORE_REQUESTED)
                                 forWindow:self];
@@ -125,8 +144,8 @@
 +               && !self.parentWindow && !latentParentWindow && !self.usePerPixelAlpha && [self alphaValue] == 1
 +               && NSEqualSizes(self.frame.size, self.screen.frame.size)
 +               && ![[WineApplicationController sharedController] areDisplaysCaptured];
-     }
- 
++    }
++
 +    /* Games open and resize their window a few times while they start, so this waits for it to settle. */
 +    - (void) port_enterSpaceSoon
 +    {
@@ -148,14 +167,47 @@
 +        [super toggleFullScreen:nil];
 +    }
 +
++    /* Mission Control lies lower than a window that covers the menu bar, so a click on the picture of a game there would
++     * go to the game. While it is open the game goes below it. macOS treats it as a space: opening and closing it are
++     * changes of space, with a window of the Dock's over the whole screen in between. */
++    + (void) port_spaceChanged
++    {
++        BOOL any = FALSE;
++        WineWindow* window;
++
++        for (window in [NSApp windows])
++            if ([window isKindOfClass:[WineWindow class]] && window->port_space) any = TRUE;
++        if (!any) return;
++
++        port_missionControl = FALSE;
++        NSArray* shown = [(NSArray*)CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) autorelease];
++        for (NSDictionary* info in shown)
++        {
++            CGRect bounds = CGRectZero;
++            if (![info[(id)kCGWindowOwnerName] isEqual:@"Dock"] || [info[(id)kCGWindowLayer] intValue] <= 0) continue;
++            CGRectMakeWithDictionaryRepresentation((CFDictionaryRef)info[(id)kCGWindowBounds], &bounds);
++            for (NSScreen* screen in [NSScreen screens])
++                if (CGRectGetWidth(bounds) >= NSWidth(screen.frame) && CGRectGetHeight(bounds) >= NSHeight(screen.frame))
++                    port_missionControl = TRUE;
++        }
++
++        for (window in [NSApp windows])
++        {
++            if (![window isKindOfClass:[WineWindow class]] || !window->port_space) continue;
++            if (window->enteringFullScreen || window->exitingFullScreen) continue;
++            NSInteger level = [window minimumLevelForActive:YES];
++            if ([window level] != level) [window setLevel:level];
++        }
++    }
++
 +    - (void) port_leaveSpace
 +    {
 +        if (enteringFullScreen)
 +            port_wantsOut = TRUE;
 +        else if (!exitingFullScreen)
 +            [super toggleFullScreen:nil];
-+    }
-+
+     }
+ 
 +    - (NSRect) port_heldFrame:(NSRect)frame
 +    {
 +        return port_space && !exitingFullScreen ? port_spaceFrame : frame;
@@ -177,7 +229,7 @@
  
          if (nowFullscreen != fullscreen)
          {
-@@ -1934,10 +2028,14 @@
+@@ -1934,10 +2062,14 @@
  
              [controller adjustWindowLevels];
          }
@@ -192,7 +244,7 @@
          [self setFrame:frame display:YES];
  
          wineFrame = frame;
-@@ -1980,6 +2078,21 @@
+@@ -1980,6 +2112,21 @@
  
              oldFrame = self.wine_fractionalFrame;
              frame = [self frameRectForContentRect:contentRect];
@@ -214,7 +266,7 @@
              if (!NSEqualRects(frame, oldFrame))
              {
                  BOOL equalSizes = NSEqualSizes(frame.size, oldFrame.size);
-@@ -2519,6 +2632,7 @@
+@@ -2519,6 +2666,7 @@
  
      - (NSRect) constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen
      {
@@ -222,7 +274,7 @@
          // If a window is sized to completely cover a screen, then it's in
          // full-screen mode.  In that case, we don't allow NSWindow to constrain
          // it.
-@@ -2560,6 +2674,14 @@
+@@ -2560,6 +2708,14 @@
          macdrv_release_event(event);
  
          return [super _displayChanged];
@@ -237,7 +289,7 @@
      }
  
      - (BOOL) isExcludedFromWindowsMenu
-@@ -2777,6 +2899,17 @@
+@@ -2777,6 +2933,17 @@
  
      - (void) toggleFullScreen:(id)sender
      {
@@ -255,22 +307,24 @@
          if (!self.disabled && !maximized)
              [super toggleFullScreen:sender];
      }
-@@ -2819,8 +2952,14 @@
+@@ -2817,10 +2984,16 @@
+         [super displayIfNeeded];
+         if (_lastDisplayID)
              [self setAutodisplay:NO];
-     }
- 
++    }
++
 +    - (void) setFrameOrigin:(NSPoint)origin
 +    {
 +        [super setFrameOrigin:port_space && !exitingFullScreen ? port_spaceFrame.origin : origin];
-+    }
-+
+     }
+ 
      - (void) setFrame:(NSRect)frameRect display:(BOOL)flag
      {
 +        frameRect = [self port_heldFrame:frameRect];
          if (flag)
              [self setAutodisplay:YES];
          [super setFrame:frameRect display:flag];
-@@ -2828,6 +2967,7 @@
+@@ -2828,6 +3001,7 @@
  
      - (void) setFrame:(NSRect)frameRect display:(BOOL)displayFlag animate:(BOOL)animateFlag
      {
@@ -278,10 +332,11 @@
          if (displayFlag)
              [self setAutodisplay:YES];
          [super setFrame:frameRect display:displayFlag animate:animateFlag];
-@@ -3063,6 +3203,16 @@
+@@ -3062,6 +3236,16 @@
+     {
          macdrv_query* query;
          NSSize size;
- 
++
 +        if (port_space)
 +        {
 +            if (port_staysBelowNotch() && proposedSize.height > 0 && proposedSize.height < NSHeight(port_spaceFrame))
@@ -291,19 +346,19 @@
 +            }
 +            return port_spaceFrame.size;
 +        }
-+
+ 
          query = macdrv_create_query();
          query->type = QUERY_MIN_MAX_INFO;
-         query->window = (macdrv_window)[self retain];
-@@ -3087,6 +3237,7 @@
+@@ -3087,6 +3271,8 @@
          /* CrossOver Hack #18896: don't return here based on causing_becomeKeyWindow */
  
          [controller windowGotFocus:self];
 +        [self port_enterSpaceSoon];
++        if (port_space) [WineWindow port_spaceChanged];
      }
  
      - (void) windowDidChangeOcclusionState:(NSNotification*)notification
-@@ -3142,15 +3293,34 @@
+@@ -3142,15 +3328,34 @@
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
@@ -338,7 +393,7 @@
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3159,6 +3329,15 @@
+@@ -3159,6 +3364,15 @@
      {
          enteringFullScreen = FALSE;
          enteredFullScreenTime = 0;
@@ -354,10 +409,12 @@
          if (pendingOrderOut)
              [self doOrderOut];
      }
-@@ -3202,8 +3381,20 @@
+@@ -3200,10 +3414,22 @@
+         event = macdrv_create_event(WINDOW_LOST_FOCUS, self);
+         [queue postEvent:event];
          macdrv_release_event(event);
-     }
- 
++    }
++
 +    /* Port: should macOS change the frame of a window in its space after all, the program must not hear of it: it
 +     * would take it for a smaller window and be taken out of its space. TRUE if the frame was put back. */
 +    - (BOOL) port_putBack
@@ -367,15 +424,15 @@
 +        [self setFrame:port_spaceFrame display:YES];
 +        ignore_windowResize = FALSE;
 +        return TRUE;
-+    }
-+
+     }
+ 
      - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSizeMove
      {
 +        if (!ignore_windowResize && [self port_putBack]) return;
          [self port_updateCorners];
          NSRect frame = self.wine_fractionalFrame;
  
-@@ -3225,7 +3416,7 @@
+@@ -3225,7 +3451,7 @@
          }
  
          [self postWindowFrameChanged:frame
@@ -384,7 +441,7 @@
                              resizing:[self inLiveResize]
                          skipSizeMove:skipSizeMove];
  
-@@ -3289,11 +3480,13 @@
+@@ -3289,11 +3515,13 @@
      {
          enteringFullScreen = TRUE;
          nonFullscreenFrame = self.wine_fractionalFrame;
