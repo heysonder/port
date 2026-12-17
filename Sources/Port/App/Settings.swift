@@ -35,16 +35,16 @@ enum MotionBlur: String, Codable, CaseIterable {
 enum FullScreen: String, Codable, CaseIterable {
     /// A full-screen space of its own, over the whole display.
     case wholeScreen
-    /// The same, but below the notch, where macOS puts other apps. The game is told that the screen is that high.
+    /// The same, but below the notch: the game is told that the screen is the 16:10 part there.
     case belowNotch
     /// No space: a window on top of everything else on the desktop.
     case desktop
 
     var title: String {
         switch self {
-        case .wholeScreen: "Whole Screen"
-        case .belowNotch: "Below the Notch"
-        case .desktop: "On the Desktop"
+        case .wholeScreen: "Fill Screen"
+        case .belowNotch: "Black Bar at Notch"
+        case .desktop: "Stay on Desktop"
         }
     }
 

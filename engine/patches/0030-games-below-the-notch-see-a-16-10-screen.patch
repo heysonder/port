@@ -1,0 +1,386 @@
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -58,6 +58,7 @@
+     uint32_t pressedKeyCodes[128 / 32];
+ 
+     CGFloat primaryScreenHeight;
++    CGFloat portTop;
+     BOOL primaryScreenHeightValid;
+     NSMutableData* screenFrameCGRects;
+ 
+@@ -136,6 +137,7 @@
+     - (void) windowWillOrderOut:(WineWindow*)window;
+ 
+     - (void) flipRect:(NSRect*)rect;
++    - (CGPoint) port_seen:(CGPoint)point;
+     - (NSPoint) flippedMouseLocation:(NSPoint)point;
+ 
+     - (WineWindow*) frontWineWindow;
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -895,6 +895,7 @@
+ 
+                 primaryScreenHeight = NSHeight([screens[0] frame]);
+                 primaryScreenHeightValid = TRUE;
++                portTop = port_screen_top();
+ 
+                 size = count * sizeof(CGRect);
+                 if (!screenFrameCGRects)
+@@ -926,12 +927,20 @@
+         return point;
+     }
+ 
++    /* Port: a point on the screen as programs see it, for whom the screen may start below the notch. */
++    - (CGPoint) port_seen:(CGPoint)point
++    {
++        [self primaryScreenHeight];
++        point.y -= portTop;
++        return point;
++    }
++
+     - (void) flipRect:(NSRect*)rect
+     {
+         // We don't use -primaryScreenHeight here so there's no chance of having
+         // out-of-date cached info.  This method is called infrequently enough
+         // that getting the screen height each time is not prohibitively expensive.
+-        rect->origin.y = NSMaxY([[NSScreen screens][0] frame]) - NSMaxY(*rect);
++        rect->origin.y = NSMaxY([[NSScreen screens][0] frame]) - port_screen_top() - NSMaxY(*rect);
+     }
+ 
+     - (WineWindow*) frontWineWindow
+@@ -1870,7 +1879,7 @@
+             {
+                 if (self.clippingCursor)
+                     [clipCursorHandler clipCursorLocation:&point];
+-                point = cgpoint_win_from_mac(point);
++                point = cgpoint_win_from_mac([self port_seen:point]);
+ 
+                 event = macdrv_create_event(MOUSE_MOVED_ABSOLUTE, targetWindow);
+                 event->mouse_moved.x = floor(point.x);
+@@ -2015,7 +2024,7 @@
+             {
+                 macdrv_event* event;
+ 
+-                pt = cgpoint_win_from_mac(pt);
++                pt = cgpoint_win_from_mac([self port_seen:pt]);
+ 
+                 event = macdrv_create_event(MOUSE_BUTTON, window);
+                 event->mouse_button.button = [theEvent buttonNumber];
+@@ -2099,7 +2108,7 @@
+                 double x, y;
+                 BOOL continuous = FALSE;
+ 
+-                pt = cgpoint_win_from_mac(pt);
++                pt = cgpoint_win_from_mac([self port_seen:pt]);
+ 
+                 event = macdrv_create_event(MOUSE_SCROLL, window);
+                 event->mouse_scroll.x = floor(pt.x);
+@@ -3134,7 +3143,7 @@
+     OnMainThread(^{
+         NSPoint location = [NSEvent mouseLocation];
+         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
+-        *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
++        *pos = cgpoint_win_from_mac([[WineApplicationController sharedController] port_seen:NSPointToCGPoint(location)]);
+     });
+ 
+     return TRUE;
+@@ -3151,7 +3160,9 @@
+     __block int ret;
+ 
+     OnMainThread(^{
+-        ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
++        CGPoint point = cgpoint_mac_from_win(pos);
++        point.y += port_screen_top();
++        ret = [[WineApplicationController sharedController] setCursorPosition:point];
+     });
+ 
+     return ret;
+@@ -3187,7 +3198,10 @@
+             clipping = FALSE;
+             for (screen in [NSScreen screens])
+             {
+-                if (!NSContainsRect(nsrect, [screen frame]))
++                NSRect seen = [screen frame];
++                seen.size.height = port_screen_height([[screen deviceDescription][@"NSScreenNumber"] unsignedIntValue],
++                                                      NSWidth(seen), NSHeight(seen));
++                if (!NSContainsRect(nsrect, seen))
+                 {
+                     clipping = TRUE;
+                     break;
+@@ -3195,6 +3209,7 @@
+             }
+         }
+ 
++        rect.origin.y += port_screen_top();
+         if (clipping)
+             ret = [controller startClippingCursor:rect];
+         else
+--- a/dlls/winemac.drv/cocoa_cursorclipping.m
++++ b/dlls/winemac.drv/cocoa_cursorclipping.m
+@@ -442,6 +442,7 @@
+     + (NSRect) rectForScreenRect:(CGRect)rect inWindow:(NSWindow*)window
+     {
+         NSRect flippedRect = NSRectFromCGRect(rect);
++        flippedRect.origin.y -= port_screen_top();
+         [[WineApplicationController sharedController] flipRect:&flippedRect];
+ 
+         NSRect intersection = NSIntersectionRect([window frame], flippedRect);
+--- a/dlls/winemac.drv/cocoa_display.m
++++ b/dlls/winemac.drv/cocoa_display.m
+@@ -63,6 +63,51 @@
+     CGRect out_rect = NSRectToCGRect(in_rect);
+     out_rect.origin.y = NSMaxY(primary_frame) - NSMaxY(in_rect);
+     return out_rect;
++}
++
++
++/***********************************************************************
++ *              port_screen_height
++ *
++ * Port: with PORT_FULLSCREEN_SPACE=2 games are kept below the notch, and the screen they see is the part below it:
++ * the 16:10 size that macOS itself offers next to every size with the notch (1512 x 945 for 1512 x 982). Returns the
++ * height a display mode has for them, which is its own height for any other screen or setting.
++ */
++size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height)
++{
++    static int wanted = -1;
++    double shape;
++
++    if (wanted < 0)
++    {
++        const char *setting = getenv("PORT_FULLSCREEN_SPACE");
++        wanted = setting && setting[0] == '2';
++    }
++    if (!wanted || !height || !CGDisplayIsBuiltin(display)) return height;
++
++    /* Screens with a notch are 16:10 plus a strip for the menu bar: 1.54 to 1.55. */
++    shape = (double)width / height;
++    if (shape < 1.52 || shape > 1.58) return height;
++
++    /* No spaces are used then (port_canEnterSpace), so there is nothing to be below. */
++    if ([[NSScreen screens] count] > 1 && ![NSScreen screensHaveSeparateSpaces]) return height;
++    return width * 10 / 16;
++}
++
++/* How much of the first screen, where coordinates start, is above what programs see. */
++CGFloat port_screen_top(void)
++{
++    CGRect bounds = CGDisplayBounds(CGMainDisplayID());
++    return CGRectGetHeight(bounds) - port_screen_height(CGMainDisplayID(), CGRectGetWidth(bounds), CGRectGetHeight(bounds));
++}
++
++/* The part of a display that programs see, in their coordinates, from its whole rectangle in Quartz's. */
++CGRect port_screen_rect(CGDirectDisplayID display, CGRect rect)
++{
++    CGFloat strip = CGRectGetHeight(rect) - port_screen_height(display, CGRectGetWidth(rect), CGRectGetHeight(rect));
++    rect.origin.y += strip - port_screen_top();
++    rect.size.height -= strip;
++    return rect;
+ }
+ 
+ 
+@@ -981,8 +1026,17 @@
+                     primary_index = monitor_count;
+ 
+                 monitors[monitor_count].id = display_ids[i];
+-                monitors[monitor_count].rc_monitor = cgrect_win_from_mac(convert_display_rect(screen.frame, primary_frame));
+-                monitors[monitor_count].rc_work = cgrect_win_from_mac(convert_display_rect(screen.visibleFrame, primary_frame));
++                CGRect whole = port_screen_rect(screen_displayID, convert_display_rect(screen.frame, primary_frame));
++                CGRect work = convert_display_rect(screen.visibleFrame, primary_frame);
++                if (port_screen_top() || whole.size.height != screen.frame.size.height)
++                {
++                    work.origin.y -= port_screen_top();
++                    work = CGRectIntersection(work, whole);
++                    /* A maximized window must not look like one that fills the screen. */
++                    if (CGRectEqualToRect(work, whole)) work.size.height -= 1;
++                }
++                monitors[monitor_count].rc_monitor = cgrect_win_from_mac(whole);
++                monitors[monitor_count].rc_work = cgrect_win_from_mac(work);
+ 
+                 vendor_number = CGDisplayVendorNumber(monitors[monitor_count].id);
+                 model_number = CGDisplayModelNumber(monitors[monitor_count].id);
+--- a/dlls/winemac.drv/cocoa_event.m
++++ b/dlls/winemac.drv/cocoa_event.m
+@@ -347,7 +347,7 @@
+     {
+         MacDrvEvent* event;
+ 
+-        pos = cgpoint_win_from_mac(pos);
++        pos = cgpoint_win_from_mac([[WineApplicationController sharedController] port_seen:pos]);
+ 
+         [eventsLock lock];
+ 
+--- a/dlls/winemac.drv/cocoa_status_item.m
++++ b/dlls/winemac.drv/cocoa_status_item.m
+@@ -114,7 +114,7 @@
+         NSUInteger typeMask = NSEventMaskFromType([nsevent type]);
+         CGPoint point = CGEventGetLocation([nsevent CGEvent]);
+ 
+-        point = cgpoint_win_from_mac(point);
++        point = cgpoint_win_from_mac([[WineApplicationController sharedController] port_seen:point]);
+ 
+         event = macdrv_create_event(STATUS_ITEM_MOUSE_BUTTON, nil);
+         event->status_item_mouse_button.item = (macdrv_status_item)self;
+@@ -175,7 +175,7 @@
+         macdrv_event* event;
+         CGPoint point = CGEventGetLocation([nsevent CGEvent]);
+ 
+-        point = cgpoint_win_from_mac(point);
++        point = cgpoint_win_from_mac([[WineApplicationController sharedController] port_seen:point]);
+ 
+         event = macdrv_create_event(STATUS_ITEM_MOUSE_MOVE, nil);
+         event->status_item_mouse_move.item = (macdrv_status_item)self;
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -76,6 +76,16 @@
+             return TRUE;
+     }
+     return FALSE;
++}
++
++
++/* Port: the part of a screen that programs see, which may start below the notch. */
++static NSRect port_seen_frame(NSScreen* screen)
++{
++    NSRect frame = [screen frame];
++    frame.size.height = port_screen_height([[screen deviceDescription][@"NSScreenNumber"] unsignedIntValue],
++                                           NSWidth(frame), NSHeight(frame));
++    return frame;
+ }
+ 
+ 
+@@ -83,7 +93,7 @@
+ {
+     for (NSScreen* screen in screens)
+     {
+-        if (NSContainsRect(rect, [screen frame]))
++        if (NSContainsRect(rect, port_seen_frame(screen)))
+             return screen;
+     }
+     return nil;
+@@ -1968,7 +1978,7 @@
+                && !pendingOrderOut && !(style & (NSWindowStyleMaskFullScreen | NSWindowStyleMaskTitled))
+                && [self isVisible] && ![self isMiniaturized] && [self isKeyWindow] && [NSApp isActive]
+                && !self.parentWindow && !latentParentWindow && !self.usePerPixelAlpha && [self alphaValue] == 1
+-               && NSEqualSizes(self.frame.size, self.screen.frame.size)
++               && NSEqualSizes(self.frame.size, port_seen_frame(self.screen).size)
+                && ![[WineApplicationController sharedController] areDisplaysCaptured]
+                /* With "Displays have separate Spaces" off, a full-screen space turns every other display black. */
+                && ([[NSScreen screens] count] == 1 || [NSScreen screensHaveSeparateSpaces]);
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -744,6 +744,13 @@
+         double refresh_rate = CGDisplayModeGetRefreshRate(display_mode);
+         if (!refresh_rate)
+             refresh_rate = 60;
++
++        /* Port: below the notch. The other sizes with a notch have a 16:10 one next to them. */
++        if (port_screen_height(CGMainDisplayID(), width, height) != height)
++        {
++            if (!is_original) continue;
++            height = port_screen_height(CGMainDisplayID(), width, height);
++        }
+ 
+         if (is_original && retina_enabled)
+         {
+@@ -765,7 +772,7 @@
+         if (!(devmode->dmDisplayFixedOutput == DMDFO_STRETCH) != !(io_flags & kDisplayModeStretchedFlag))
+             continue;
+ 
+-        if (best_display_mode)
++        if (best_display_mode && !is_original)
+             continue;
+ 
+         best_display_mode = display_mode;
+@@ -854,6 +861,7 @@
+     struct display_mode_descriptor *desc;
+     DEVMODEW *devmodes;
+     CFArrayRef modes;
++    int original = -1, kept = 0;
+ 
+     modes = copy_display_modes(display_id, TRUE);
+     if (!modes)
+@@ -886,14 +894,47 @@
+ 
+         display_mode_to_devmode_fields(display_id, mode, devmodes + i);
+ 
+-        if (retina_enabled && display_mode_matches_descriptor(mode, desc))
++        if (display_mode_matches_descriptor(mode, desc))
+         {
+-            devmodes[i].dmPelsWidth *= 2;
+-            devmodes[i].dmPelsHeight *= 2;
++            size_t height = port_screen_height(display_id, devmodes[i].dmPelsWidth, devmodes[i].dmPelsHeight);
++            if (height != devmodes[i].dmPelsHeight)
++            {
++                devmodes[i].dmPelsHeight = height;
++                original = i;
++            }
++            if (retina_enabled)
++            {
++                devmodes[i].dmPelsWidth *= 2;
++                devmodes[i].dmPelsHeight *= 2;
++            }
+         }
+     }
+     free_display_mode_descriptor(desc);
+ 
++    /* Port: below the notch, only the sizes that fit there, and the usual one only once. */
++    for (i = 0; i < count; i++)
++    {
++        if (i != original)
++        {
++            if (port_screen_height(display_id, devmodes[i].dmPelsWidth, devmodes[i].dmPelsHeight) != devmodes[i].dmPelsHeight) continue;
++            if (original >= 0 && devmodes[i].dmBitsPerPel == devmodes[original].dmBitsPerPel &&
++                devmodes[i].dmPelsWidth == devmodes[original].dmPelsWidth &&
++                devmodes[i].dmPelsHeight == devmodes[original].dmPelsHeight &&
++                devmodes[i].dmDisplayFrequency == devmodes[original].dmDisplayFrequency) continue;
++        }
++        /* The usual one is compared with until the end, so it is moved without being overwritten. */
++        if (kept != i)
++        {
++            DEVMODEW moved = devmodes[i];
++            devmodes[i] = devmodes[kept];
++            devmodes[kept] = moved;
++            if (original == i) original = kept;
++            else if (original == kept) original = i;
++        }
++        kept++;
++    }
++    count = kept;
++
+     for (i = 0; !modes_has_16bpp && i < count; i++)
+     {
+         /* We only synthesize modes from those having the default bpp. */
+@@ -930,6 +971,7 @@
+     devmode->dmFields |= DM_POSITION;
+ 
+     display_mode_to_devmode_fields(display_id, display_mode, devmode);
++    devmode->dmPelsHeight = port_screen_height(display_id, devmode->dmPelsWidth, devmode->dmPelsHeight);
+     if (retina_enabled)
+     {
+         struct display_mode_descriptor *desc = create_original_display_mode_descriptor(display_id);
+--- a/dlls/winemac.drv/gdi.c
++++ b/dlls/winemac.drv/gdi.c
+@@ -71,7 +71,7 @@
+     }
+ 
+     for (i = 0; i < count; i++)
+-        desktop_rect = CGRectUnion(desktop_rect, CGDisplayBounds(displayIDs[i]));
++        desktop_rect = CGRectUnion(desktop_rect, port_screen_rect(displayIDs[i], CGDisplayBounds(displayIDs[i])));
+     desktop_rect = cgrect_win_from_mac(desktop_rect);
+ }
+ 
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -287,6 +287,11 @@
+ extern void macdrv_free_gpus(struct macdrv_gpu* gpus);
+ extern int macdrv_get_adapters(uint64_t gpu_id, struct macdrv_adapter** adapters, int* count);
+ extern void macdrv_free_adapters(struct macdrv_adapter* adapters);
++/* Port: games kept below the notch see a screen that starts there. */
++extern size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height);
++extern CGRect port_screen_rect(CGDirectDisplayID display, CGRect rect);
++extern CGFloat port_screen_top(void);
++
+ extern int macdrv_get_monitors(CGDirectDisplayID adapter_id, struct macdrv_monitor** monitors, int* count);
+ extern void macdrv_free_monitors(struct macdrv_monitor* monitors, int monitor_count);
+ 
