@@ -32,7 +32,9 @@ Either way `build/release` then holds `Port.dmg` for people, and `Port.zip` with
 Publish all three, tagged `v1.1`:
 
 ```
-gh release create v1.1 build/release/* --title "Port 1.1" --notes-file notes.md
+cd build/release
+gh release create v1.1 'Port.dmg#Download Port for Mac (Port.dmg)' 'Port.zip#Only for automatic updates (Port.zip)' \
+  'Port.zip.sig#Only for automatic updates (Port.zip.sig)' --title "Port 1.1" --notes-file notes.md
 ```
 
 ## How updates reach people
