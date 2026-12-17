@@ -9,6 +9,8 @@ struct Storage: Equatable {
         let kind: Kind
         let bytes: Int64
         let folder: URL
+        /// The game's number at Steam, for its icon and artwork.
+        var game: Int? = nil
         var id: String { name + folder.path }
     }
 
@@ -26,7 +28,7 @@ struct Storage: Equatable {
         let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
         guard let volume = try? Paths.home.resourceValues(forKeys: keys), let total = volume.volumeTotalCapacity,
               let free = volume.volumeAvailableCapacityForImportantUsage else { return nil }
-        var parts = Library.scan().map { Part(name: $0.name, detail: "Game", kind: .game, bytes: size($0.folder), folder: $0.folder) }
+        var parts = Library.scan().map { Part(name: $0.name, detail: "Game", kind: .game, bytes: size($0.folder), folder: $0.folder, game: $0.id) }
         func add(_ name: String, _ detail: String, _ kind: Part.Kind, _ folder: URL, _ bytes: Int64) {
             if bytes > 1_000_000 { parts.append(Part(name: name, detail: detail, kind: kind, bytes: bytes, folder: folder)) }
         }
