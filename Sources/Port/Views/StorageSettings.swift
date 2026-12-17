@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// What Port takes up: the figure, the Mac's disk with Port's share shown in its own colors, a mosaic in which
-/// each thing is as large as the room it takes, and the list.
+/// each thing is as large as the room it takes, and the list. Pointing at something lifts it a little in the other
+/// pictures and changes nothing else, so scrolling past is calm.
 struct StorageSettings: View {
     @Environment(AppModel.self) private var model
     @State private var storage: Storage?
@@ -82,7 +83,7 @@ struct StorageSettings: View {
                 HStack(spacing: 1) {
                     ForEach(Array(storage.parts.enumerated()), id: \.element.id) { index, part in
                         Rectangle().fill(color(part, index))
-                            .opacity(pointedAt == nil || pointedAt == part.id ? 1 : 0.35)
+                            .brightness(pointedAt == part.id ? 0.14 : 0)
                             .frame(width: max(1, port * CGFloat(part.bytes) / CGFloat(max(storage.port, 1)) - 1))
                     }
                 }
@@ -171,8 +172,8 @@ struct StorageSettings: View {
             }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(.white.opacity(pointedAt == part.id ? 0.9 : 0.1), lineWidth: pointedAt == part.id ? 1.5 : 1) }
-        .opacity(pointedAt == nil || pointedAt == part.id ? 1 : 0.4)
+        .brightness(pointedAt == part.id ? 0.08 : 0)
+        .overlay { shape.strokeBorder(.white.opacity(pointedAt == part.id ? 0.3 : 0.1), lineWidth: 1) }
         .contentShape(Rectangle())
         .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
         .onTapGesture { model.reveal(part.folder) }
@@ -203,7 +204,6 @@ struct StorageSettings: View {
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
-        .opacity(pointedAt == nil || pointedAt == part.id ? 1 : 0.55)
         .onHover { pointedAt = $0 ? part.id : pointedAt == part.id ? nil : pointedAt }
         .accessibilityElement(children: .combine)
     }
