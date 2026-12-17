@@ -37,6 +37,9 @@ gh release create v1.1 'Port.dmg#Download Port for Mac (Port.dmg)' 'Port.zip#Onl
   'Port.zip.sig#Only for automatic updates (Port.zip.sig)' --title "Port 1.1" --notes-file notes.md
 ```
 
+Write only what is new in the notes: Port shows them in its update window, to people who already have it. How to install
+it is in the README and on the file names.
+
 ## How updates reach people
 
 Port asks GitHub for the latest release when it opens and every six hours. If its version is newer, a button appears
