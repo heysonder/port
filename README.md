@@ -5,11 +5,18 @@ Play your Windows Steam games on a Mac with Apple silicon.
 Port is a native SwiftUI app around a Wine engine. It sets up Windows Steam by itself, shows your library, and starts
 games with one click.
 
+![Port's Home page, with Deadlock ready to play](docs/images/home.png)
+
 - **Library, Discover and game pages** with artwork, updates, achievements and play time
 - **Quiet installs**: games you own install without opening Steam
 - **MetalFX** for games with DLSS, in the games it has been tried with
 - **Raw mouse input**, straight from the mouse
 - **Play ratings** measured from how a game really ran on your Mac
+
+| | |
+|---|---|
+| ![A game's page](docs/images/gta.png) | ![Every achievement of a game](docs/images/achievements.png) |
+| ![Deadlock's page, with its play rating](docs/images/deadlock.png) | ![First-time setup](docs/images/setup.png) |
 
 Port is free. It isn't made or endorsed by Valve, Apple, CodeWeavers or the Wine project.
 
@@ -19,7 +26,7 @@ You need an Apple silicon Mac, macOS 14 or newer, and about 3 GB plus room for y
 
 1. Download `Port.dmg` from [Releases](https://github.com/heysonder/port/releases/latest) and drag Port into Applications.
 2. Open it. If macOS stops it, go to System Settings > Privacy & Security and click **Open Anyway** next to Port.
-3. Click **Set Up**. Port installs its engine and Steam, and Rosetta if your Mac doesn't have it.
+3. Click **Set Up**. Port installs its engine and Steam, and Rosetta if your Mac doesn't have it, while you pick how it looks.
 4. Sign in to Steam, and play.
 
 Port looks for new versions on GitHub and shows a button when there is one.

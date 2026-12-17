@@ -151,7 +151,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/zsh;
-			shellScript = "# Packs the installed engine into the app, so it can set itself up on another Mac.\n# Runs when archiving, or for any build with PORT_WITH_ENGINE=1. Ordinary builds use the engine already installed.\n[[ \"$ACTION\" == install || \"${PORT_WITH_ENGINE:-}\" == 1 ]] || exit 0\n# The one scripts/stage-engine.sh prepared for a release, if there is one.\nENGINE=\"${PORT_ENGINE:-$SRCROOT/build/engine}\"\n[[ -x \"$ENGINE/wine/bin/wine\" ]] || ENGINE=\"$HOME/Library/Application Support/Port/Engine\"\nif [[ ! -x \"$ENGINE/wine/bin/wine\" ]]; then\n  echo \"error: no engine at $ENGINE. Build one with engine/build.sh first.\"\n  exit 1\nfi\n[[ -f \"$ENGINE/version.txt\" ]] && cp \"$ENGINE/version.txt\" \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/EngineVersion.txt\"\naa archive -d \"$ENGINE\" -o \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Engine.aar\" -a lzfse\n";
+			shellScript = "set -e\n# Packs the installed engine into the app, so it can set itself up on another Mac.\n# Runs when archiving, or for any build with PORT_WITH_ENGINE=1. Ordinary builds use the engine already installed.\n[[ \"$ACTION\" == install || \"${PORT_WITH_ENGINE:-}\" == 1 ]] || exit 0\n# The one scripts/stage-engine.sh prepared for a release, if there is one.\nENGINE=\"${PORT_ENGINE:-$SRCROOT/build/engine}\"\n[[ -x \"$ENGINE/wine/bin/wine\" ]] || ENGINE=\"$HOME/Library/Application Support/Port/Engine\"\nif [[ ! -x \"$ENGINE/wine/bin/wine\" ]]; then\n  echo \"error: no engine at $ENGINE. Build one with engine/build.sh first.\"\n  exit 1\nfi\n[[ -f \"$ENGINE/version.txt\" ]] && cp \"$ENGINE/version.txt\" \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/EngineVersion.txt\"\naa archive -d \"$ENGINE\" -o \"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Engine.aar\" -a lzfse\n";
 		};
 		A00000000000000000000020 /* Build the Companion */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -172,7 +172,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/zsh;
-			shellScript = "# Gives games their identity in macOS and records freezes. See engine/companion.\n/bin/zsh \"$SRCROOT/engine/companion/build.sh\" \"$BUILT_PRODUCTS_DIR/$FRAMEWORKS_FOLDER_PATH/companion.dylib\" \"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n# Wine's license asks for the changes to go with it.\nCHANGES=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Changes to Wine\"; rm -rf \"$CHANGES\"; mkdir -p \"$CHANGES\"\ncp -R \"$SRCROOT/engine/patches\" \"$SRCROOT/engine/build.sh\" \"$SRCROOT/engine/pack.sh\" \"$CHANGES/\"\n";
+			shellScript = "set -e\n# Gives games their identity in macOS and records freezes. See engine/companion.\n/bin/zsh \"$SRCROOT/engine/companion/build.sh\" \"$BUILT_PRODUCTS_DIR/$FRAMEWORKS_FOLDER_PATH/companion.dylib\" \"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n# Wine's license asks for the changes to go with it.\nCHANGES=\"$BUILT_PRODUCTS_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Changes to Wine\"; rm -rf \"$CHANGES\"; mkdir -p \"$CHANGES\"\ncp -R \"$SRCROOT/engine/patches\" \"$SRCROOT/engine/build.sh\" \"$SRCROOT/engine/pack.sh\" \"$CHANGES/\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

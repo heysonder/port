@@ -21,7 +21,7 @@ enum Engine {
     ///   - frameRateCounter: turns on Apple's Metal overlay, cut down to a small FPS readout in the top-left corner.
     ///     It also writes each second's frame times to the log, for looking into a slow game afterwards.
     ///   - recordsFreezes: has games note in the log what was going on whenever no new frame came for a while.
-    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false) -> [String: String] {
+    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, hidden: Bool = false) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let d3dmetal = Paths.d3dmetal
         env["WINEPREFIX"] = Paths.cellar.path
@@ -51,7 +51,10 @@ enum Engine {
             env["MTL_HUD_LOG_ENABLED"] = "1"
             env["MTL_HUD_LOG_SHADER_ENABLED"] = "1"     // and each shader as it is built, to see whether a freeze was waiting for one
         }
-        if !maintenance, let companion = Paths.companion {
+        if maintenance || hidden, let companion = Paths.companion {   // nothing Port does by itself puts a window up
+            env["DYLD_INSERT_LIBRARIES"] = companion.path
+            env["PORT_HIDE_WINDOWS"] = "1"
+        } else if let companion = Paths.companion {
             env["DYLD_INSERT_LIBRARIES"] = companion.path
             env["PORT_GAME_IDS"] = Paths.gameIDs.path
             env["PORT_SESSIONS"] = Paths.sessions.path

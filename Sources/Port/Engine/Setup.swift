@@ -56,6 +56,17 @@ final class SetupModel {
         return min(1, earlier + current.weight * stepFraction)
     }
 
+    /// The progress to show. Between the real updates it keeps inching on, slower and slower, so that a long step never
+    /// looks stuck; it stays a little ahead at most, and never runs into the next step.
+    private(set) var shown = 0.0
+
+    private func moveShown(_ seconds: Double) {
+        guard let current else { return }
+        let end = Step.allCases.filter { $0.rawValue <= current.rawValue }.map(\.weight).reduce(0, +)
+        if shown < progress { shown = min(progress, shown + max(0.03, (progress - shown) * 1.5) * seconds) }   // catch up smoothly
+        else { shown = max(shown, shown + (min(end - 0.005, progress + 0.08) - shown) * 0.04 * seconds) }
+    }
+
     init() { refresh() }
 
     func refresh() {
@@ -63,8 +74,12 @@ final class SetupModel {
         isComplete = Step.allCases.allSatisfy(\.isDone)
     }
 
+    /// Setup was started from its screen, which stays until whoever is choosing settings there is ready to go on.
+    var isOnScreen = false
+
     func start() {
         guard !isRunning else { return }
+        isOnScreen = true
         failure = nil
         Task { await run() }
     }
@@ -73,6 +88,14 @@ final class SetupModel {
     func run() async {
         let hider = Engine.keepHidden()
         defer { hider.cancel() }
+        shown = progress
+        let mover = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                moveShown(0.25)
+            }
+        }
+        defer { mover.cancel() }
         for step in Step.allCases where !step.isDone {
             current = step
             stepFraction = 0
@@ -145,7 +168,7 @@ final class SetupModel {
     private func updateSteam() async throws {
         let logName = "steam-update.log"
         let log = Paths.logs.appendingPathComponent(logName)
-        let steam = Shell.process(Paths.wine, ["steam.exe"], environment: Engine.environment(), directory: Paths.steam,
+        let steam = Shell.process(Paths.wine, ["steam.exe"], environment: Engine.environment(hidden: true), directory: Paths.steam,
                                   log: logName, freshLog: true)
         try steam.run()
         defer { Engine.stopEverything() }
@@ -154,16 +177,32 @@ final class SetupModel {
         while Date() < deadline {
             try await Task.sleep(for: .milliseconds(400))
             let text = (try? String(contentsOf: log, encoding: .utf8)) ?? ""
-            if text.contains("Update complete") { stepFraction = 1; return }
+            if text.contains("Update complete") {
+                try await firstStart()
+                return
+            }
             if let line = text.split(separator: "\n").last(where: { $0.contains("Downloading update (") }),
                let fraction = Self.downloadFraction(String(line)) {
-                stepFraction = 0.05 + fraction * 0.85
+                stepFraction = 0.05 + fraction * 0.6
             } else if text.contains("Extracting package") {
-                stepFraction = 0.93
+                stepFraction = 0.68
             }
             if !steam.isRunning { throw Problem(message: "Steam's updater quit early. See steam-update.log.") }
         }
         throw Problem(message: "Steam's update timed out.")
+    }
+
+    /// The updated Steam starts by itself, checks its files and fetches what it still misses. Left to the first sign-in,
+    /// that is a minute of waiting there. It is done once Steam has its sign-in window ready, which nobody sees yet.
+    private func firstStart() async throws {
+        stepFraction = 0.72
+        let log = Paths.steam.appendingPathComponent("logs/console_log.txt"), deadline = Date().addingTimeInterval(3 * 60)
+        while Date() < deadline {   // if it takes longer, the rest happens at the first sign-in after all
+            try await Task.sleep(for: .milliseconds(500))
+            stepFraction = min(0.97, stepFraction + 0.0025)
+            if (try? String(contentsOf: log, encoding: .utf8))?.contains("login window painted") == true { break }
+        }
+        stepFraction = 1
     }
 
     /// "Downloading update (127,406 of 241,937 KB)..." → 0.53

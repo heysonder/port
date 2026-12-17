@@ -20,9 +20,10 @@ enum Snapshot {
     static func render(to path: String, demo useDemo: Bool, install: Bool = false, preview: Int? = nil, game: Int? = nil, more: Bool = false, settings: SettingsView.Pane? = nil, post: String? = nil) {
         _ = NSApplication.shared
         let size = settings != nil ? NSSize(width: SettingsView.width, height: 620) : NSSize(width: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WIDTH"].flatMap(Double.init) ?? 1040, height: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_HEIGHT"].flatMap(Double.init) ?? (more ? 1500 : 680))
-        let model = AppModel(demo: useDemo ? demo : nil)
+        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo : nil)
         model.viewing = game
         model.showsMoreInfo = more
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SETUP"] != nil { model.setup.start() }
         if let preview {   // the page of a game that isn't installed
             Task { @MainActor in
                 await model.loadDiscover()
@@ -40,7 +41,7 @@ enum Snapshot {
             for _ in 0..<40 where news == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.25)) }
         }
         if let news { model.panel = .news(post!.hasSuffix("/all") ? Reading(game: news.game, name: "Game", posts: all) : Reading(game: news.game, name: nil, post: news)) }
-        if let game, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ACHIEVEMENTS"] != nil { model.panel = .achievements(game: game, name: "Game", at: nil) }
+        if let game, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ACHIEVEMENTS"] != nil { model.panel = .achievements(game: game, name: Library.scan().first { $0.id == game }?.name ?? "Game", at: nil) }
         let base = news != nil ? AnyView(RootView()) : settings != nil ? AnyView(settings!.content.formStyle(.grouped).background(Color(white: 0.12))) : install || preview != nil ? AnyView(DiscoverView()) : AnyView(RootView())
         let root = base.environment(model).frame(width: size.width, height: size.height).preferredColorScheme(.dark)
         let host = NSHostingView(rootView: root)
@@ -50,6 +51,7 @@ enum Snapshot {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(more ? 9 : useDemo || game != nil || post != nil ? 4 : 1))   // long enough for poster art to arrive
+        if let wait = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAIT"].flatMap(Double.init) { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

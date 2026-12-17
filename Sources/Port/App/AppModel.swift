@@ -101,7 +101,7 @@ final class AppModel {
 
     /// Steam is up only so that games start faster, with no window of its own.
     var steamIsInBackground: Bool { steamIsRunning && steamIsOnlyForGames }
-    var needsSetup: Bool { !isDemo && !setup.isComplete }
+    var needsSetup: Bool { !isDemo && (!setup.isComplete || setup.isOnScreen) }
     /// True while something is starting, so the window checks more often.
     var isBusy: Bool { !launchStarted.isEmpty }
 
@@ -397,6 +397,20 @@ final class AppModel {
         steamIsOnlyForGames = false
         showSteam()
         Task { await runSteam(["steam://open/main"]) }
+    }
+
+    /// Shows Steam's sign-in window and nothing else of Steam: started this way, it stays in the background once that is done.
+    func signInToSteam() {
+        steamIsOnlyForGames = false   // so that nothing hides or stops it meanwhile
+        showSteam()
+        Task { await runSteam(engineIsRunning ? ["steam://open/main"] : ["-silent"]) }
+    }
+
+    /// Signing in has worked: Steam goes back to the background, and Port to the front.
+    func didSignIn() {
+        steamIsOnlyForGames = true
+        keepSteamHidden(for: .seconds(30))
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Installs a game the account already has, without showing Steam. Steam has to start again to notice, which

@@ -14,6 +14,10 @@ if [[ -f engine/work/build/dlls/ntdll/i386-windows/ntdll.dll ]]; then
   cp engine/work/build/dlls/ntdll/i386-windows/ntdll.dll "$TO/wine/lib/wine/i386-windows/ntdll.dll"
   /opt/homebrew/opt/mingw-w64/bin/i686-w64-mingw32-strip --strip-debug "$TO/wine/lib/wine/i386-windows/ntdll.dll"
 fi
+if [[ -f engine/work/build/dlls/winemac.drv/winemac.so ]]; then
+  cp engine/work/build/dlls/winemac.drv/winemac.so "$TO/wine/lib/wine/x86_64-unix/winemac.so"
+  strip -S -x "$TO/wine/lib/wine/x86_64-unix/winemac.so" 2>/dev/null
+fi
 python3 engine/hide-paths.py "$TO" "$PWD"
 codesign --verify "$TO/d3dmetal/external/D3DMetal.framework" || { echo "D3DMetal isn't as Apple signed it" >&2; exit 1; }
 echo "$VERSION" > "$TO/version.txt"
