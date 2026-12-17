@@ -30,7 +30,6 @@ final class AppModel {
     }
     var error: String?
     /// The settings popover; the toolbar button and ⌘, both open it.
-    var isShowingSettings = false
     /// The Discover page is showing, for finding something to install.
     var isDiscovering = false { didSet { if !isDiscovering { previewing = nil } } }
     /// The game opened from there.
@@ -43,6 +42,10 @@ final class AppModel {
     var viewing: Int? { didSet { if viewing != nil { isDiscovering = false } } }
     /// A game's page opens with More Info already showing; only used for rendering it to an image.
     var showsMoreInfo = false
+    /// What is open over the window, such as a post.
+    var panel: Panel?
+    /// A newer Port to download.
+    let updater = Updater()
     var viewedGame: Game? { viewing.flatMap { id in games.first { $0.id == id } } }
     let isDemo: Bool
 
@@ -65,6 +68,9 @@ final class AppModel {
     /// When this Port started Steam. A Steam that is still coming up can lose a launch it is handed.
     private var steamStarted: Date?
     private var launchStarted: [Int: Date] = [:]
+    private var launches: [Int: Task<Void, Never>] = [:]
+    /// Launches that were cancelled after Steam had been asked, until the game can no longer turn up.
+    private var callingOff: [Int: Task<Void, Never>] = [:]
     /// How far a launch has got. It only ever moves forward, so the status never seems to go back a step
     /// while Steam comes up or the game hands over from its own launcher.
     private enum LaunchStep: Int { case steam, game, loading }
@@ -184,6 +190,7 @@ final class AppModel {
         for game in games {
             let id = game.id
             let processes = snapshot.processes(of: game)
+            if callingOff[id] != nil { states[id] = nil; continue }
             guard !processes.isEmpty else {
                 firstSeen[id] = nil
                 windowSeen.remove(id)
@@ -311,6 +318,7 @@ final class AppModel {
             return
         }
         guard launchStarted[game.id] == nil else { return }
+        callingOff.removeValue(forKey: game.id)?.cancel()
         launchStarted[game.id] = Date()
         launchStep[game.id] = nil
         handedToSteam[game.id] = nil
@@ -322,16 +330,48 @@ final class AppModel {
         if restart { restartsSteam.insert(game.id) } else { restartsSteam.remove(game.id) }
         states[game.id] = starting(game.id, at: steamIsRunning && !restart ? .game : .steam)
         let quiet = settings.keepSteamInBackground && Steam.hasSignedIn
-        Task {
+        launches[game.id] = Task {
             await warmUp?.value
-            if restart { await stopAndWait(keeping: game.id) }
-            while let steamStarted, engineIsRunning, Date().timeIntervalSince(steamStarted) < 8 {
+            if restart, !Task.isCancelled { await stopAndWait(keeping: game.id) }
+            while !Task.isCancelled, let steamStarted, engineIsRunning, Date().timeIntervalSince(steamStarted) < 8 {
                 try? await Task.sleep(for: .milliseconds(200))
             }
+            guard !Task.isCancelled else {   // called off before Steam heard of it
+                launchStarted[game.id] = nil
+                states[game.id] = nil
+                return
+            }
             if !engineIsRunning { steamIsOnlyForGames = quiet }   // this launch is what starts Steam
-            await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments)
             handedToSteam[game.id] = Date()
+            await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments)
             if quiet { keepSteamHidden(for: .seconds(40)) }
+        }
+    }
+
+    /// Quits a game, or calls off its launch when it hasn't come up yet.
+    func end(_ game: Game) {
+        if case .starting = states[game.id] { cancel(game) } else { quit(game) }
+    }
+
+    /// Calls off a launch. Steam can't be told to forget one it has been handed, and starts the game a little later
+    /// all the same, so for a while the game is ended as soon as it turns up.
+    func cancel(_ game: Game) {
+        launches.removeValue(forKey: game.id)?.cancel()
+        quit(game)
+        guard let handed = handedToSteam.removeValue(forKey: game.id) else { return }
+        callingOff[game.id]?.cancel()
+        callingOff[game.id] = Task {
+            var end = max(handed, Date()).addingTimeInterval(60)
+            while !Task.isCancelled, Date() < end {
+                let found = await Task.detached(priority: .userInitiated) { Engine.snapshot().processes(of: game) }.value
+                guard !Task.isCancelled else { return }   // Play was pressed again
+                if !found.isEmpty {
+                    found.forEach { kill($0, SIGKILL) }
+                    end = min(end, Date().addingTimeInterval(10))   // a launcher may have started something more
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            if !Task.isCancelled { callingOff[game.id] = nil }
         }
     }
 
@@ -501,7 +541,16 @@ final class AppModel {
     /// Takes effect the next time Steam starts, which is when the cellar is updated to match.
     func setRetina(_ on: Bool) {
         settings.retina = on
+        guard states.isEmpty else { return }   // a game is open; the next Play restarts Steam instead
         Task { if engineIsRunning { await stopAndWait() } }
+    }
+
+    /// Puts every setting back to how Port comes.
+    func resetSettings() {
+        let (retina, ratings) = (settings.retina, settings.ratings)
+        settings = Settings()
+        settings.ratings = ratings   // an opinion, not a setting
+        if retina != settings.retina { setRetina(settings.retina) }
     }
 
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -520,8 +569,12 @@ final class AppModel {
         }
         /// The session was started by a Port that can change motion blur and MetalFX and log frame times while games run.
         var liveSettings: Bool {
-            get { UserDefaults.standard.bool(forKey: "session.liveSettings5") }
-            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.liveSettings5") }
+            get { UserDefaults.standard.bool(forKey: "session.liveSettings6") }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.liveSettings6") }
+        }
+        var recordsFreezes: Bool {
+            get { UserDefaults.standard.bool(forKey: "session.recordsFreezes") }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.recordsFreezes") }
         }
         var retina: Bool {
             get { UserDefaults.standard.bool(forKey: "session.retina") }
@@ -536,7 +589,7 @@ final class AppModel {
     private var sessionIsCurrent: Bool {
         guard let serverPid, Int(serverPid) == session.server else { return false }
         return session.frameRateCounter == settings.frameRateCounter && session.liveSettings
-            && session.retina == drawsRetina
+            && session.retina == drawsRetina && session.recordsFreezes == settings.recordsFreezes
     }
 
     /// Retina drawing is used only on a Retina display. On an ordinary one it would draw everything at twice
@@ -551,6 +604,7 @@ final class AppModel {
         if newSession {
             await prepareCellar()
             session.frameRateCounter = settings.frameRateCounter
+            session.recordsFreezes = settings.recordsFreezes
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             Library.tellEngineAboutMetalFX(games)
@@ -558,7 +612,7 @@ final class AppModel {
             awaitingSession = true
         }
         do {
-            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, newSession: newSession)
+            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, newSession: newSession)
             if newSession { steamStarted = Date() }
             steamIsRunning = true
             engineIsRunning = true
@@ -587,6 +641,8 @@ final class AppModel {
     private func prepareCellar() async {
         let hider = Engine.keepHidden()
         defer { hider.cancel() }
+        await Cellar.replaceOlderEngine()
+        await Task.detached { Cellar.adoptUserName() }.value
         await Cellar.refreshForEngine()
         let retina = drawsRetina
         if (try? String(contentsOf: Paths.displayMarker, encoding: .utf8)) != (retina ? "Y" : "N") {

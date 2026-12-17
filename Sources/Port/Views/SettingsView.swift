@@ -1,78 +1,340 @@
 import SwiftUI
 
-/// The popover behind the sliders button.
+/// Port's settings window (⌘,).
 struct SettingsView: View {
+    static let width: CGFloat = 580
+
+    enum Pane: String, CaseIterable {
+        case general, games, steam, icon, storage, advanced, credits
+
+        var title: String { self == .icon ? "App Icon" : rawValue.capitalized }
+
+        var symbol: String {
+            switch self {
+            case .general: "gearshape"
+            case .games: "gamecontroller"
+            case .steam: "cloud"
+            case .icon: "app.dashed"
+            case .advanced: "wrench.and.screwdriver"
+            case .credits: "heart"
+            case .storage: "internaldrive"
+            }
+        }
+
+        @MainActor @ViewBuilder var content: some View {
+            switch self {
+            case .general: GeneralSettings()
+            case .games: GameSettings()
+            case .steam: SteamSettings()
+            case .icon: IconSettings()
+            case .advanced: AdvancedSettings()
+            case .credits: CreditsSettings()
+            case .storage: StorageSettings()
+            }
+        }
+    }
+
+    @AppStorage("settingsPane") private var pane = Pane.general
+
+    var body: some View {
+        TabView(selection: $pane) {
+            ForEach(Pane.allCases, id: \.self) { pane in
+                pane.content
+                    .formStyle(.grouped)
+                    .fixedSize(horizontal: false, vertical: pane != .storage)   // that one can be long, and scrolls
+                    .frame(height: pane == .storage ? 600 : nil)
+                    .tabItem { Label(pane.title, systemImage: pane.symbol) }
+                    .tag(pane)
+            }
+        }
+        .frame(width: Self.width)
+    }
+}
+
+private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Library").font(.system(size: 13))
-                Spacer()
+        Form {
+            Section("Port's window") {
                 Picker("Library", selection: $model.settings.libraryStyle) {
                     ForEach(LibraryStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                .pickerStyle(.segmented)
+                Toggle(isOn: $model.settings.smoothScrolling) {
+                    Text("Smooth scrolling")
+                    Text("Pages glide after your fingers on the trackpad.")
+                }
             }
-            SettingToggle(title: "Smooth scrolling", detail: "Port's pages glide after your fingers on the trackpad", isOn: $model.settings.smoothScrolling)
-            SettingToggle(title: "Keep Port's Steam in the background",
-                          detail: "Port has its own Steam, separate from Steam for Mac. It starts out of sight when Port opens, so games open faster, and quits when Port does. It appears only when you open it or install a game.",
-                          isOn: $model.settings.keepSteamInBackground)
-            SettingToggle(title: "FPS counter",
-                          detail: "A small frame-rate readout in the top-left corner of games, with frame times written to the log. Applies the next time you press Play.",
-                          isOn: $model.settings.frameRateCounter)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Motion blur").font(.system(size: 13))
-                    Spacer()
-                    Picker("Motion blur", selection: $model.settings.motionBlur) {
-                        ForEach(MotionBlur.allCases, id: \.self) { Text($0.title).tag($0) }
+            if model.settings.libraryStyle == .sidebar {   // the grid has no Home
+                Section("Home") {
+                    Toggle(isOn: $model.settings.showsThisWeek) {
+                        Text("This Week")
+                        Text("How long you played each day.")
                     }
-                    .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
-                }
-                Text("Blend mixes each frame with the few before it, and needs a high frame rate to look smooth. Smooth works out how the picture moved and smears along it. Changes show in a running game within a second.")
-                    .font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            SettingToggle(title: "Show on Discord",
-                          detail: "Your Discord status shows the game you're playing.",
-                          isOn: $model.settings.showOnDiscord)
-            SettingToggle(title: "Show games in the Games app",
-                          detail: "Your installed games get their own icons in the Games app and Spotlight, and open through Port.",
-                          isOn: $model.settings.showInGamesApp)
-            SettingToggle(title: "Sharp text (Retina)",
-                          detail: "Off draws at half resolution: blurrier, and lighter on the GPU. Restarts Steam. On a display that isn't Retina, Port leaves this off by itself.",
-                          isOn: Binding(get: { model.settings.retina }, set: { model.setRetina($0) }))
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("App icon").font(.system(size: 13))
-                    Spacer()
-                    Text(model.settings.appIcon.title).font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(42), spacing: 8), count: 6), alignment: .leading, spacing: 8) {
-                    ForEach(AppIcon.allCases, id: \.self) { icon in
-                        Button { model.settings.appIcon = icon } label: {
-                            Group {
-                                if let image = icon.image { Image(nsImage: image).resizable() } else { Theme.raised }
-                            }
-                            .frame(width: 38, height: 38)
-                            .padding(2)
-                            .background(model.settings.appIcon == icon ? Color.white.opacity(0.16) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .help(icon.title)
+                    Toggle(isOn: $model.settings.showsAchievements) {
+                        Text("Achievements")
+                        Text("Your latest, and the ones you're closest to.")
+                    }
+                    Toggle(isOn: $model.settings.showsNews) {
+                        Text("What's New")
+                        Text("Updates and news for the games you have installed.")
                     }
                 }
             }
-            Divider()
-            HStack {
-                Button("Show Cellar") { model.reveal(Paths.drive) }
-                Button("Show Logs") { model.reveal(Paths.logs.appendingPathComponent("steam.log")) }
+            Section("Around your Mac") {
+                Toggle(isOn: $model.settings.showInGamesApp) {
+                    Text("Show games in the Games app")
+                    Text("Each installed game also gets its own icon in Spotlight, and opens through Port.")
+                }
+                Toggle(isOn: $model.settings.showOnDiscord) {
+                    Text("Show what you're playing on Discord")
+                }
             }
         }
-        .padding(14)
-        .frame(width: 320)
+    }
+}
+
+private struct GameSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                Toggle(isOn: $model.settings.frameRateCounter) {
+                    Text("FPS counter")
+                    Text("A small readout in the top-left corner of games.")
+                }
+                Toggle(isOn: Binding(get: { model.settings.retina }, set: { model.setRetina($0) })) {
+                    Text("Full Retina resolution")
+                    Text("Off draws at half the resolution, which is blurrier and easier on the graphics chip.")
+                }
+            } header: {
+                Text("Picture")
+            } footer: {
+                Text("These apply the next time you press Play. Port restarts its Steam to do it.")
+            }
+        }
+    }
+}
+
+private struct SteamSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var asksToStop = false
+
+    private var status: String {
+        if model.steamIsInBackground { return "Ready in the background" }
+        if model.steamIsRunning { return "Running" }
+        return model.engineIsRunning ? "Starting or stopping" : "Not running"
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section {
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Button("Open") { model.openSteam() }.disabled(model.needsSetup)
+                        Button("Stop") { if model.states.isEmpty { model.stop() } else { asksToStop = true } }.disabled(!model.engineIsRunning)
+                    }
+                    .fixedSize()
+                } label: {
+                    Text("Port's Steam")
+                    Text(status)
+                }
+            } footer: {
+                Text("Port has its own copy of Steam for Windows, separate from Steam for Mac.")
+            }
+            Section {
+                Toggle(isOn: $model.settings.keepSteamInBackground) {
+                    Text("Keep Steam in the background")
+                    Text("Steam starts out of sight with Port, so games open faster, and quits when Port does.")
+                }
+            }
+        }
+        .confirmationDialog("Stop Steam and close your game?", isPresented: $asksToStop) {
+            Button("Stop Steam", role: .destructive) { model.stop() }
+        } message: {
+            Text("A game is open. Anything it hasn't saved will be lost.")
+        }
+    }
+}
+
+private struct IconSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 16) {
+                    ForEach(AppIcon.allCases, id: \.self) { icon in
+                        let isChosen = model.settings.appIcon == icon
+                        Button { model.settings.appIcon = icon } label: {
+                            VStack(spacing: 6) {
+                                Group {
+                                    if let image = icon.image { Image(nsImage: image).resizable() } else { Theme.raised }
+                                }
+                                .frame(width: 64, height: 64)
+                                .padding(4)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                                        .strokeBorder(isChosen ? Color.accentColor : .clear, lineWidth: 3)
+                                }
+                                Text(icon.title).font(.system(size: 11, weight: isChosen ? .semibold : .regular))
+                                    .foregroundStyle(isChosen ? .primary : .secondary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isChosen ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 8)
+            } footer: {
+                Text("The Dock and Finder use it too.")
+            }
+        }
+    }
+}
+
+private struct AdvancedSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var asksToReset = false
+    @Environment(\.openWindow) private var openWindow
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+    }
+
+    private var blurDetail: String {
+        switch model.settings.motionBlur {
+        case .off: "Port adds no blur. A game's own motion blur setting still works."
+        case .blend: "Mixes each frame with the few before it. Needs a high frame rate to look smooth."
+        case .flow: "Works out how the picture moved and smears along it."
+        }
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        Form {
+            Section("Looking into problems") {
+                Toggle(isOn: $model.settings.recordsFreezes) {
+                    Text("Record freezes")
+                    Text("When a game freezes, the log notes what it was doing. Applies the next time you press Play.")
+                }
+                LabeledContent("Log") {
+                    Button("Show in Finder") { model.reveal(Paths.logs.appendingPathComponent("steam.log")) }
+                }
+                LabeledContent {
+                    Button("Show in Finder") { model.reveal(Paths.drive) }
+                } label: {
+                    Text("Windows files")
+                    Text("The C: drive that Steam and your games live on.")
+                }
+            }
+            Section {
+                Picker(selection: $model.settings.motionBlur) {
+                    ForEach(MotionBlur.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Added motion blur")
+                    Text(blurDetail)
+                }
+                .pickerStyle(.segmented)
+            } header: {
+                Text("Experiments")
+            } footer: {
+                Text("For games without a motion blur setting of their own. Changes in a running game within a second.")
+            }
+            Section {
+                LabeledContent {
+                    if let update = model.updater.available {
+                        Button("Get Port \(update.version)…") { model.open(.update(update)); openWindow(id: "main") }
+                    } else {
+                        Button("Check Now") { Task { await model.updater.check() } }.disabled(model.updater.isChecking)
+                    }
+                } label: {
+                    Text("Port \(version)")
+                    if let last = model.updater.lastCheck { Text(last) }
+                }
+                Toggle(isOn: $model.settings.checksForUpdates) {
+                    Text("Look for updates")
+                    Text("Port checks GitHub a few times a day and shows a button when there's a new version. Nothing installs until you click it.")
+                }
+                LabeledContent {
+                    Button("Reset…") { asksToReset = true }
+                } label: {
+                    Text("Reset settings")
+                    Text("Your games and Steam account stay as they are.")
+                }
+            }
+        }
+        .confirmationDialog("Reset all of Port's settings?", isPresented: $asksToReset) {
+            Button("Reset Settings", role: .destructive) { model.resetSettings() }
+        } message: {
+            Text("Every choice in this window goes back to how Port came.")
+        }
+    }
+}
+
+/// Who made what Port is built on. Wine's license asks for this, and for a way to its source.
+private struct CreditsSettings: View {
+    @Environment(AppModel.self) private var model
+
+    private func row(_ name: String, _ detail: String, _ address: String) -> some View {
+        LabeledContent {
+            Button("Website") { NSWorkspace.shared.open(URL(string: address)!) }
+        } label: {
+            Text(name)
+            Text(detail)
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                row("Wine", "Runs Windows programs on the Mac. Made by the Wine project's authors.", "https://www.winehq.org")
+                row("CodeWeavers", "Port's engine is built from the Wine source they publish for CrossOver 26.3, with Port's own changes.", "https://www.codeweavers.com/crossover")
+                row("D3DMetal", "Turns Windows graphics into Metal. Part of Apple's Game Porting Toolkit, under Apple's own license.", "https://developer.apple.com/games/game-porting-toolkit/")
+                row("MoltenVK, FreeType, GnuTLS and SDL", "Open source libraries that Wine uses.", "https://github.com/KhronosGroup/MoltenVK")
+            } header: {
+                Text("Port is built on")
+            } footer: {
+                Text("Port isn't made or endorsed by CodeWeavers, Apple, Valve or the Wine project.")
+            }
+            Section {
+                LabeledContent {
+                    Button("Show") { if let file = Bundle.main.url(forResource: "LGPL-2.1", withExtension: "txt") { NSWorkspace.shared.open(file) } }
+                } label: {
+                    Text("Wine's license")
+                    Text("LGPL 2.1 or later. You may change Wine and share it, with its source.")
+                }
+                LabeledContent {
+                    Button("Show") { if let file = Bundle.main.url(forResource: "Apple Game Porting Toolkit License", withExtension: "pdf") { NSWorkspace.shared.open(file) } }
+                } label: {
+                    Text("D3DMetal's license")
+                    Text("Apple's terms. It can be shared for free, not sold.")
+                }
+                LabeledContent {
+                    Button("Show") { if let file = Bundle.main.url(forResource: "Third-Party Notices", withExtension: "txt") { NSWorkspace.shared.open(file) } }
+                } label: {
+                    Text("Everything else")
+                    Text("The other libraries and their licenses.")
+                }
+                LabeledContent {
+                    Button("Download") { NSWorkspace.shared.open(URL(string: "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz")!) }
+                } label: {
+                    Text("Wine's source code")
+                    Text("The version Port starts from, published by CodeWeavers.")
+                }
+                LabeledContent {
+                    Button("Show in Finder") { if let folder = Bundle.main.url(forResource: "Changes to Wine", withExtension: nil) { model.reveal(folder) } }
+                } label: {
+                    Text("What Port changed")
+                    Text("Each change made to Wine for Port, and how to build it yourself.")
+                }
+            }
+        }
     }
 }

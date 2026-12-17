@@ -1,6 +1,6 @@
 --- a/dlls/ntdll/unix/loader.c
 +++ b/dlls/ntdll/unix/loader.c
-@@ -1577,6 +1577,89 @@
+@@ -1577,6 +1577,86 @@
  }
  
  /***********************************************************************
@@ -70,9 +70,6 @@
 +            setenv( "D3DM_VENDOR_ID", "0x10de", 1 );
 +            setenv( "D3DM_DEVICE_ID", id, 1 );
 +            setenv( "D3DM_DEVICE_DESCRIPTION", model + 1, 1 );
-+            /* every GeForce of these generations is revision A1. D3DMetal says 0, which Source 2 takes for an old
-+             * card whose driver might crash, and then it creates no shaders in the background. */
-+            setenv( "D3DM_DEVICE_REVISION", "0xa1", 1 );
 +        }
 +        fprintf( stderr, "port metalfx: on, as %s\n", model ? model + 1 : "D3DMetal's own card" );
 +    }
@@ -90,7 +87,7 @@
   *           find_builtin_dll
   */
  static NTSTATUS find_builtin_dll( UNICODE_STRING *nt_name, ANSI_STRING *exp_name, void **module,
-@@ -1673,6 +1756,8 @@
+@@ -1673,6 +1753,8 @@
      {
          /* Port: a program named in PORT_WINE_DIRECT3D_FOR gets Wine's own DLLs only (see load_main_exe). */
          if (port_wine_dlls_only && dll_paths[i] != dll_dir) continue;
@@ -99,7 +96,7 @@
          ptr = file + pos;
          ptr = prepend( ptr, pe_dir, strlen(pe_dir) );
          ptr = prepend( ptr, dll_paths[i], strlen(dll_paths[i]) );
-@@ -1867,6 +1952,7 @@
+@@ -1867,6 +1949,7 @@
      USHORT search_machine;
  
      port_check_wine_dlls_only( nt_name );

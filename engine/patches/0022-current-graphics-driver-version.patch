@@ -1,6 +1,6 @@
 --- a/dlls/ntdll/loader.c
 +++ b/dlls/ntdll/loader.c
-@@ -1118,10 +1118,150 @@
+@@ -1118,10 +1118,124 @@
      /* then do a binary search */
      if ((ordinal = find_name_in_exports( module, exports, name )) == -1) return NULL;
      return find_ordinal_export( module, exports, exp_size, ordinal, load_path, importer, is_dynamic );
@@ -14,7 +14,7 @@
 + * is told 999.99, as DXMT does; 616.41, which D3DMetal 4.0 beta 3 answers, was already too old for Deadlock. */
 +static void * (__cdecl *port_real_nvapi_query)( unsigned int id );
 +static int (__cdecl *port_real_nvapi_version)( unsigned int *version, char *branch );
- 
++
 +static int __cdecl port_nvapi_version( unsigned int *version, char *branch )
 +{
 +    int ret = port_real_nvapi_version( version, branch );
@@ -25,43 +25,17 @@
 +        if (branch) strcpy( branch, "r999_99" );
 +    }
 +    return ret;
- }
- 
-+/* Port: one NvAPI call that draws many objects, each described by a record in a buffer. D3DMetal has none, and a
-+ * game that counts on it (Deadlock, for its walls and floors) draws nothing. Direct3D 11 can only draw the records
-+ * one at a time. Slots 39 and 40 of the device context are DrawIndexedInstancedIndirect and DrawInstancedIndirect. */
-+static int port_multi_draw( void ***context, unsigned int slot, unsigned int count, void *args, unsigned int offset, unsigned int stride )
-+{
-+    void (WINAPI *draw)( void *, void *, unsigned int );
-+    unsigned int i;
- 
-+    if (!context || !args) return -5;  /* NVAPI_INVALID_ARGUMENT */
-+    draw = (*context)[slot];
-+    for (i = 0; i < count; i++) draw( context, args, offset + i * stride );
-+    return 0;
-+}
-+
-+static int __cdecl port_multi_draw_indexed( void *context, unsigned int count, void *args, unsigned int offset, unsigned int stride )
-+{
-+    return port_multi_draw( context, 39, count, args, offset, stride );
-+}
-+
-+static int __cdecl port_multi_draw_plain( void *context, unsigned int count, void *args, unsigned int offset, unsigned int stride )
-+{
-+    return port_multi_draw( context, 40, count, args, offset, stride );
 +}
 +
 +static void * __cdecl port_nvapi_query( unsigned int id )
 +{
 +    void *func = port_real_nvapi_query( id );
 +
-+    if (!func && id == 0x59e890f9) return port_multi_draw_indexed;
-+    if (!func && id == 0xd4e26bbf) return port_multi_draw_plain;
 +    if (id != 0x2926aaad /* NvAPI_SYS_GetDriverAndBranchVersion */ || !func) return func;
 +    port_real_nvapi_version = func;
 +    return port_nvapi_version;
 +}
-+
+ 
 +/* Port: DirectX's own answer to the same question is IDXGIAdapter::CheckInterfaceSupport, and D3DMetal's says it
 + * worked and leaves -1 as the version, which is older than any driver. */
 +static HRESULT (WINAPI *port_real_interface_support)( void *adapter, const GUID *iid, LARGE_INTEGER *version );
@@ -76,13 +50,13 @@
 +        version->LowPart  = 19 << 16 | 9999;
 +    }
 +    return ret;
-+}
-+
+ }
+ 
 +static void port_fix_adapters( HRESULT ret, void ***factory )
 +{
 +    static LONG done;
 +    void ***adapter = NULL, **vtbl;
-+
+ 
 +    if (ret < 0 || !factory || InterlockedExchange( &done, 1 )) return;
 +    if (((HRESULT (WINAPI *)(void *, unsigned int, void **))(*factory)[7 /* EnumAdapters */])( factory, 0, (void **)&adapter ) < 0 || !adapter)
 +        return;
@@ -151,7 +125,7 @@
  /*************************************************************************
   *		RtlFindExportedRoutineByName
   */
-@@ -1258,9 +1398,9 @@
+@@ -1258,9 +1372,9 @@
          {
              IMAGE_IMPORT_BY_NAME *pe_name;
              pe_name = get_rva( module, (DWORD)import_list->u1.AddressOfData );
@@ -164,7 +138,7 @@
              if (!thunk_list->u1.Function)
              {
                  thunk_list->u1.Function = allocate_stub( name, (const char*)pe_name->Name );
-@@ -2156,6 +2296,7 @@
+@@ -2156,6 +2270,7 @@
                            : find_ordinal_export( module, exports, exp_size, ord - exports->Base, NULL, wm, TRUE );
          if (proc)
          {

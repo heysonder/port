@@ -88,7 +88,7 @@ struct Catalog {
 }
 
 /// Valve's key-value format in its binary form. Anything that doesn't add up reads as nil.
-private struct BinaryVDF {
+struct BinaryVDF {
     struct Table {
         var values: [String: Any] = [:]
         func table(_ key: String) -> Table? { values[key] as? Table }

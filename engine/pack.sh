@@ -9,6 +9,7 @@ rm -rf "$OUT/wine"; mkdir -p "$OUT/wine/bin" "$OUT/wine/share"
 cp "$SRC/bin/wine" "$SRC/bin/wineserver" "$OUT/wine/bin/"
 cp -R "$SRC/lib" "$OUT/wine/lib"
 cp -R "$SRC/share/wine" "$OUT/wine/share/wine"
+echo port > "$OUT/wine/share/wine/port-user"                    # what this engine calls the Windows user (patch 0026)
 find "$OUT/wine/lib" -name '*.a' -delete                       # import libraries are only for building against Wine
 # Windows-side modules: the debug sections are most of their size.
 for arch tool in x86_64-windows x86_64-w64-mingw32-strip i386-windows i686-w64-mingw32-strip; do

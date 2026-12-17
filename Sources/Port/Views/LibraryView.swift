@@ -25,7 +25,7 @@ struct LibraryView: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
                     ForEach(model.games) { game in
                         GameCard(game: game, state: model.states[game.id],
-                                 play: { model.states[game.id] == .stuck ? model.restart(game) : model.play(game) }, quit: { model.quit(game) }, open: { model.viewing = game.id })
+                                 play: { model.states[game.id] == .stuck ? model.restart(game) : model.play(game) }, quit: { model.end(game) }, open: { model.viewing = game.id })
                             .contextMenu { GameMenu(game: game) { deleting = game } }
                     }
                 }

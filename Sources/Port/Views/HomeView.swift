@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Where Port opens in the sidebar style: the game to get back to, the rest of what is installed, and who is online.
+/// Where Port opens in the sidebar style: the game to get back to, the rest of what is installed, and their news.
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     /// When each game was played, once that has been read.
     @State private var played: [Int: GameDetails]?
     @State private var accent = GameAccent.plain
-    @State private var friends: [Friend] = []
+    @State private var news: [News] = []
+    @State private var week: PlayTime?
+    @State private var achievements: (latest: [Achievement], next: [Achievement]) = ([], [])
 
     /// One that is open comes first, then the latest played.
     private var games: [Game] {
@@ -23,7 +25,21 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 34) {
                     latest(game)
                     if games.count > 1 { others }
-                    if !friends.isEmpty { online }
+                    if model.settings.showsThisWeek, let week, week.total >= 60 {
+                        VStack(alignment: .leading, spacing: 14) {
+                            title("This Week")
+                            ThisWeek(time: week, accent: accent)
+                        }
+                        .padding(.horizontal, 32)
+                    }
+                    if model.settings.showsAchievements, !(achievements.latest.isEmpty && achievements.next.isEmpty) {
+                        VStack(alignment: .leading, spacing: 14) {
+                            title("Achievements")
+                            AchievementsCard(latest: achievements.latest, next: achievements.next, accent: accent)
+                        }
+                        .padding(.horizontal, 32)
+                    }
+                    if model.settings.showsNews, !news.isEmpty { latestNews }
                 }
                 .padding(.bottom, 40)
             }
@@ -35,14 +51,17 @@ struct HomeView: View {
             played = await Task.detached(priority: .userInitiated) {
                 Dictionary(ids.map { ($0, GameDetails.played($0)) }) { first, _ in first }
             }.value
+            let open = Set(model.states.filter { $0.value == .playing }.keys)
+            week = await Task.detached(priority: .userInitiated) { PlayTime.thisWeek(open: open) }.value
+            achievements = await Task.detached(priority: .userInitiated) { Achievement.overview(of: ids) }.value
         }
-        .task {
-            while !Task.isCancelled {
+        .task(id: "\(model.games.map(\.id).sorted()) \(model.settings.showsNews)") {
+            while model.settings.showsNews, !Task.isCancelled {
                 if !model.states.values.contains(.playing) {   // nobody is looking then
-                    let found = await Friends.online()
-                    if !Task.isCancelled, found != friends { withAnimation(.easeOut(duration: 0.2)) { friends = found } }
+                    let found = await News.latest(for: model.games.map(\.id))
+                    if !Task.isCancelled, !found.isEmpty, found != news { withAnimation(.easeOut(duration: 0.2)) { news = found } }
                 }
-                try? await Task.sleep(for: .seconds(60))
+                try? await Task.sleep(for: .seconds(1800))
             }
         }
     }
@@ -50,7 +69,7 @@ struct HomeView: View {
     private func latest(_ game: Game) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             GameBanner(id: game.id, name: game.name) { banner in
-                Task { accent = await GameAccent.load(for: game.id, orFrom: banner) }
+                Task { await GameAccent.fadeIn(for: game.id, orFrom: banner) { accent = $0 } }
             }
             VStack(alignment: .leading, spacing: 16) {
                 if let line = summary(game) { Text(line).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)) }
@@ -61,6 +80,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 32).padding(.top, 18)
         }
+        .onAppear { if let known = GameAccent.known[game.id] { accent = known } }
         .id(game.id)
     }
 
@@ -90,46 +110,28 @@ struct HomeView: View {
         }
     }
 
-    private var online: some View {
+    private var latestNews: some View {
         VStack(alignment: .leading, spacing: 14) {
-            title("Friends Online").padding(.horizontal, 32)
+            title("What's New").padding(.horizontal, 32)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 10) { ForEach(friends) { FriendChip(friend: $0) } }
-                    .padding(.horizontal, 32)
+                LazyHStack(alignment: .top, spacing: 16) {
+                    ForEach(news) { item in
+                        ArtCard(name: item.title, art: item.image, ratio: 16 / 9, side: 640) {
+                            model.open(.news(Reading(game: item.game, name: name(of: item), post: item)))
+                        } caption: {
+                            Text([name(of: item), item.date.formatted(.relative(presentation: .named))].compactMap { $0 }.joined(separator: " · "))
+                                .font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                        }
+                        .frame(width: 264)
+                        .help(item.title)
+                    }
+                }
+                .padding(.horizontal, 32)
             }
         }
     }
+
+    private func name(of post: News) -> String? { model.games.first { $0.id == post.game }?.name }
 
     private func title(_ text: String) -> some View { Text(text).font(.system(size: 17, weight: .semibold)) }
-}
-
-/// Who a friend is and what they are playing. Opens their Steam profile in the browser.
-private struct FriendChip: View {
-    let friend: Friend
-    @State private var isHovering = false
-
-    var body: some View {
-        Button { if let profile = friend.profile { NSWorkspace.shared.open(profile) } } label: {
-            HStack(spacing: 11) {
-                Picture(url: friend.avatar, side: 128, blur: 8)
-                    .frame(width: 40, height: 40)
-                    .clipShape(Circle())
-                    .overlay(alignment: .bottomTrailing) {
-                        Circle().fill(Theme.live).frame(width: 10, height: 10)
-                            .padding(2).background(Theme.background, in: Circle()).offset(x: 2, y: 2)
-                    }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(friend.name).font(.system(size: 13, weight: .medium))
-                    Text(friend.game.map { "Playing \($0)" } ?? "Online").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                }
-                .lineLimit(1).frame(maxWidth: 190, alignment: .leading)
-            }
-            .padding(.leading, 10).padding(.trailing, 16).padding(.vertical, 10)
-            .background(Color.white.opacity(isHovering ? 0.10 : 0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .help("Open \(friend.name)'s Steam profile")
-    }
 }

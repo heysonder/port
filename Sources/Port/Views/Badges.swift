@@ -6,6 +6,8 @@ struct Badge: Identifiable, Hashable {
     let symbol: String
     /// What it means, for someone who hasn't met the term.
     let meaning: String
+    /// For a badge whose symbol says something by its color.
+    var tint: Color?
     var id: String { name }
 
     /// The store's feature names worth a badge. It splits some hairs (four kinds of co-op, three of controller
@@ -44,8 +46,10 @@ struct Badge: Identifiable, Hashable {
 }
 
 /// Clicking a badge explains it.
-struct BadgeView: View {
+struct BadgeView<Extra: View>: View {
     let badge: Badge
+    /// Shown under the explanation.
+    @ViewBuilder var extra: Extra
     @State private var isExplaining = false
     @State private var isHovering = false
 
@@ -61,6 +65,7 @@ struct BadgeView: View {
                     Text(badge.meaning)
                         .font(.system(size: 12.5)).foregroundStyle(.secondary).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    extra
                 }
                 .padding(14)
                 .frame(width: 260, alignment: .leading)
@@ -69,7 +74,7 @@ struct BadgeView: View {
 
     private var label: some View {
         HStack(spacing: 6) {
-            Image(systemName: badge.symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.65))
+            Image(systemName: badge.symbol).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(badge.tint ?? .white.opacity(0.65))
             Text(badge.name).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.85))
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
@@ -77,6 +82,10 @@ struct BadgeView: View {
         .overlay { Capsule().strokeBorder(Theme.line, lineWidth: 1) }
         .contentShape(Capsule())
     }
+}
+
+extension BadgeView where Extra == EmptyView {
+    init(badge: Badge) { self.init(badge: badge) {} }
 }
 
 /// Lays badges out left to right and starts a new line when one doesn't fit.

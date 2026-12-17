@@ -14,12 +14,12 @@ INSTALLING
      (On macOS 14 you can also right-click Port and choose Open.)
   3. Click Set Up. It takes a few minutes: it installs its engine, creates a Windows environment,
      and installs Steam. If your Mac doesn't have Rosetta yet, it installs that first.
-  4. Click the Steam button, sign in, and install a game. It appears in Port when it's ready.
+  4. Sign in to Steam when it opens. Your games are then in Port, ready to install and play.
 
 USING IT
-  - Click a game's poster to play. Hover a running game for Quit Game.
-  - The + button installs a game from its Steam app ID or store link.
-  - The sliders button has the settings, including an FPS counter.
+  - Pick a game and click Play. While it starts or runs, the same button cancels or quits it.
+  - Discover finds new games. Settings (Command-comma) has everything else.
+  - Port shows a button when there is a new version, and installs it when you click.
   - The first time a game uses the microphone, macOS asks whether Port may use it.
 
 GOOD TO KNOW
@@ -29,5 +29,6 @@ GOOD TO KNOW
 
 WHAT'S INSIDE
   Port's engine is Wine, built from the source CodeWeavers publishes for CrossOver 26.3 (LGPL 2.1 or later)
-  with a few small patches, together with Apple's D3DMetal from the Game Porting Toolkit, which is covered by
-  Apple's own license. The Wine source and the patches are available from whoever gave you this app.
+  with Port's own changes, together with Apple's D3DMetal from the Game Porting Toolkit, which is covered by
+  Apple's own license and may only be shared for free. By using Port you agree to that license.
+  Every license, and the source, is under Settings > Credits and at https://github.com/heysonder/port

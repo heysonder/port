@@ -242,6 +242,29 @@ enum Cellar {
         try? engineIdentity?.write(to: Paths.engineMarker, atomically: true, encoding: .utf8)
     }
 
+    /// An update to Port can bring a newer engine. It is unpacked beside the installed one and takes its place only
+    /// once it is all there. Only while nothing runs on it.
+    static func replaceOlderEngine() async {
+        func version(_ file: URL?) -> String? { file.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let archive = Paths.bundledEngine, let new = version(Paths.bundledEngineVersion), version(Paths.engineVersion) != new,
+              FileManager.default.isExecutableFile(atPath: Paths.wine.path) else { return }   // setup installs the first one
+        let files = FileManager.default, fresh = Paths.home.appendingPathComponent("Engine.new"), old = Paths.home.appendingPathComponent("Engine.old")
+        try? files.removeItem(at: fresh)
+        try? files.createDirectory(at: fresh, withIntermediateDirectories: true)
+        do {
+            try await Shell.run("/usr/bin/aa", ["extract", "-d", fresh.path, "-i", archive.path], log: "setup.log")
+            try? await Shell.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", fresh.path], log: "setup.log")
+            guard files.isExecutableFile(atPath: fresh.appendingPathComponent("wine/bin/wine").path) else { throw CocoaError(.fileNoSuchFile) }
+            // The newer D3DMetal is an extra that releases don't carry; one put there by hand stays.
+            let extra = fresh.appendingPathComponent("d3dmetal-4")
+            if files.fileExists(atPath: Paths.d3dmetal4.path), !files.fileExists(atPath: extra.path) { try files.copyItem(at: Paths.d3dmetal4, to: extra) }
+            try? files.removeItem(at: old)
+            try files.moveItem(at: Paths.engine, to: old)
+            do { try files.moveItem(at: fresh, to: Paths.engine) } catch { try files.moveItem(at: old, to: Paths.engine); throw error }
+            try? files.removeItem(at: old)
+        } catch { try? files.removeItem(at: fresh) }   // the one that was there still works
+    }
+
     /// A new engine build makes Wine refresh the cellar the first time anything runs, and that refresh offers to
     /// download Mono in a dialog. Doing the refresh here, as maintenance, keeps it silent. Does nothing when the
     /// cellar is already current.
@@ -252,6 +275,56 @@ enum Cellar {
         await Engine.waitUntilIdle()
         tidy()
         markCurrent()
+    }
+
+    /// Engines used to call the Windows user "crossover", CrossOver's name for it; they now say "port". Renames the
+    /// user's folder and the paths Windows keeps to it, so nothing a game saved is left behind. A hidden link
+    /// stays under the old name, for games that noted a full path. Only while nothing is running in the cellar.
+    static func adoptUserName() {
+        let files = FileManager.default
+        let stamp = Paths.wineRoot.appendingPathComponent("share/wine/port-user")
+        guard (try? String(contentsOf: stamp, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) == "port" else { return }
+        keepShaders()
+        let users = Paths.drive.appendingPathComponent("users")
+        let old = users.appendingPathComponent("crossover"), new = users.appendingPathComponent("port")
+        guard (try? files.attributesOfItem(atPath: old.path)[.type] as? FileAttributeType) == .typeDirectory,
+              !files.fileExists(atPath: new.path) else { return }
+
+        // Everything is worked out before anything is changed.
+        var registry: [(URL, Data, Data)] = []
+        for name in ["system.reg", "user.reg", "userdef.reg"] {
+            let file = Paths.cellar.appendingPathComponent(name)
+            guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .isoLatin1) else { return }
+            let renamed = text
+                .replacingOccurrences(of: #"(\\\\users\\\\)crossover"#, with: "$1port", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: "CrossOver HTML engine", with: "Wine HTML engine")
+            guard let result = renamed.data(using: .isoLatin1) else { return }
+            registry.append((file, data, result))
+        }
+        let backup = Paths.cellar.appendingPathComponent(".before-user-rename", isDirectory: true)
+        do {
+            try files.createDirectory(at: backup, withIntermediateDirectories: true)
+            for (file, data, _) in registry { try data.write(to: backup.appendingPathComponent(file.lastPathComponent)) }
+            try files.moveItem(at: old, to: new)
+        } catch { return }
+        do {
+            for (file, _, result) in registry { try result.write(to: file, options: .atomic) }
+        } catch {   // back to how it was
+            for (file, data, _) in registry { try? data.write(to: file, options: .atomic) }
+            try? files.moveItem(at: new, to: old)
+            return
+        }
+        try? files.createSymbolicLink(atPath: old.path, withDestinationPath: "port")
+        lchflags(old.path, UInt32(UF_HIDDEN))
+    }
+
+    /// macOS keeps the shaders it has finished building in a folder named for the engine's identifier, which used to
+    /// be CrossOver's. Brings them along, so that games don't have to build every one again.
+    private static func keepShaders() {
+        guard let caches = Paths.dockNames?.deletingLastPathComponent() else { return }
+        let old = caches.appendingPathComponent("com.codeweavers.CrossOver.wineloader"), new = caches.appendingPathComponent("sh.cmf.port.engine")
+        guard FileManager.default.fileExists(atPath: old.path), !FileManager.default.fileExists(atPath: new.path) else { return }
+        try? FileManager.default.copyItem(at: old, to: new)
     }
 
     /// Names the C: drive after the Mac's own disk, so Steam shows "Macintosh HD (C:)", and hides Wine's

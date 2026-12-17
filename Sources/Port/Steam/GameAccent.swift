@@ -9,6 +9,18 @@ struct GameAccent: Equatable {
     /// What a button wears until the color is known, and for a game with no art at all.
     static let plain = GameAccent(fill: .white, text: .black)
 
+    /// Colors found since Port opened, so going back to a game starts in its color.
+    @MainActor private(set) static var known: [Int: GameAccent] = [:]
+
+    /// Finds the color and hands it over gradually, in step with the banner coming into focus.
+    @MainActor static func fadeIn(for id: Int, orFrom picture: CGImage?, apply: (GameAccent) -> Void) async {
+        let found = await load(for: id, orFrom: picture), isNew = known[id] != found
+        known[id] = found
+        if isNew, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            withAnimation(.easeOut(duration: 0.8)) { apply(found) }
+        } else { apply(found) }
+    }
+
     static func load(for id: Int, orFrom picture: CGImage? = nil) async -> GameAccent {
         await Task.detached(priority: .userInitiated) {
             let icon = GameShortcuts.iconFile(for: id).flatMap(GameShortcuts.picture)

@@ -11,6 +11,8 @@ struct GamePage: View {
     @State private var details = GameDetails()
     @State private var accent = GameAccent.plain
     @State private var gameplay: Gameplay?
+    @State private var report: PlayReport?
+    @State private var posts: [News] = []
     @State private var showsMore = false
     @State private var confirmsUninstall = false
 
@@ -20,7 +22,7 @@ struct GamePage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 GameBanner(id: game.id, name: game.name, remote: offer?.banner, isOffer: offer != nil) { banner in
-                    Task { accent = await GameAccent.load(for: game.id, orFrom: banner) }
+                    Task { await GameAccent.fadeIn(for: game.id, orFrom: banner) { accent = $0 } }
                 }
                 VStack(alignment: .leading, spacing: 26) {
                     actions
@@ -44,7 +46,7 @@ struct GamePage: View {
                         divider
                         achievements
                     }
-                    if !allBadges.isEmpty {
+                    if !allBadges.isEmpty || rating != nil {
                         divider
                         badges
                     }
@@ -52,6 +54,7 @@ struct GamePage: View {
                 .padding(.horizontal, 32).padding(.top, 22).padding(.bottom, 36)
             }
         }
+        .onAppear { if let known = GameAccent.known[game.id] { accent = known } }
         .toolbarBackground(.visible, for: .windowToolbar)   // the bar stays, with the banner behind it
         .confirmationDialog("Uninstall \(game.name)?", isPresented: $confirmsUninstall) {
             Button("Uninstall", role: .destructive) { model.delete(game) }
@@ -62,9 +65,15 @@ struct GamePage: View {
         .task(id: game.id) {
             showsMore = startsExpanded
             gameplay = nil
+            report = PlayReport.load(for: game.id)
             details = await GameDetails.load(for: game.id)
         }
+        .task(id: game.id) {
+            let found = await News.posts(of: game.id)
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { posts = found } }
+        }
         .onChange(of: state) { old, new in   // playing changes the playtime and achievements
+            if old != nil, new == nil { report = PlayReport.load(for: game.id) }
             if old != nil, new == nil { Task { details = await GameDetails.load(for: game.id) } }
         }
     }
@@ -77,6 +86,14 @@ struct GamePage: View {
             }
             .buttonStyle(QuietButton(large: true))
             .help("How it plays, screenshots and features")
+            if !posts.isEmpty {
+                let hasUpdates = posts.contains(where: \.isUpdate)
+                Button(hasUpdates ? "Updates" : "News") {
+                    model.open(.news(Reading(game: game.id, name: game.name, posts: posts)))
+                }
+                .buttonStyle(QuietButton(large: true)).transition(.opacity)
+                .help(hasUpdates ? "What changed in the game, and other news from its makers" : "What its makers have posted")
+            }
             Spacer(minLength: 0)
         }
     }
@@ -159,11 +176,17 @@ struct GamePage: View {
 
     private var divider: some View { Theme.line.frame(height: 1) }
 
+    /// Yours if you gave one, or else what Port measured. Nothing until there is either.
+    private var rating: PlayRating? { offer == nil ? model.settings.ratings[game.id] ?? report?.rating : nil }
+
     private var allBadges: [Badge] { (game.usesMetalFX ? [Badge.metalFX] : []) + (details.isUnreleased ? [Badge.unreleased] : []) + Badge.all(for: details.features) }
 
     /// What the game can do, as a row of badges.
     private var badges: some View {
-        BadgeFlow(spacing: 8) { ForEach(allBadges) { BadgeView(badge: $0) } }
+        BadgeFlow(spacing: 8) {
+            if let rating { RatingBadge(game: game, rating: rating, report: report) }
+            ForEach(allBadges) { BadgeView(badge: $0) }
+        }
     }
 
     /// How the game works, for someone deciding what to play.
@@ -215,29 +238,44 @@ struct GamePage: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// Opens the whole list, which a click on one of these opens at that one.
     private var achievements: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Achievements").font(.system(size: 15, weight: .semibold))
-                Spacer()
-                Text("\(details.achieved) of \(details.achievements)").font(Theme.mono(11)).foregroundStyle(Theme.dim)
+            achievementButton(nil) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Text("Achievements").font(.system(size: 15, weight: .semibold))
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
+                        Spacer()
+                        Text("\(details.achieved) of \(details.achievements)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Theme.dim)
+                    }
+                    ProgressView(value: Double(details.achieved), total: Double(details.achievements)).tint(.white)
+                }
             }
-            ProgressView(value: Double(details.achieved), total: Double(details.achievements)).tint(.white)
             ForEach(details.highlights.prefix(4)) { item in
-                HStack(spacing: 12) {
-                    Picture(url: item.image, side: 128, blur: 8)
-                        .frame(width: 36, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name).font(.system(size: 13, weight: .medium))
-                        if !item.detail.isEmpty {
-                            Text(item.detail).font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(2)
+                achievementButton("\(game.id) \(item.id)") {
+                    HStack(spacing: 12) {
+                        Picture(url: item.image, side: 128, blur: 8)
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name).font(.system(size: 13, weight: .medium))
+                            if !item.detail.isEmpty {
+                                Text(item.detail).font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(2)
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
                 }
             }
         }
         .frame(maxWidth: 640, alignment: .leading)
+    }
+
+    private func achievementButton(_ id: String?, @ViewBuilder _ label: () -> some View) -> some View {
+        let label = label()
+        return Button { model.open(.achievements(game: game.id, name: game.name, at: id)) } label: { label.contentShape(Rectangle()) }
+            .buttonStyle(.plain).help("See every achievement")
     }
 
     private func joined(_ names: [String]) -> String? { names.isEmpty ? nil : names.joined(separator: ", ") }
