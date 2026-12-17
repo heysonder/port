@@ -24,6 +24,8 @@ enum Snapshot {
         model.viewing = game
         model.showsMoreInfo = more
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SETUP"] != nil { model.setup.start() }
+        SetupView.previewsChoices = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_CHOICES"] != nil
+        WelcomeView.startsSignIn = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SIGNIN"] != nil
         if let preview {   // the page of a game that isn't installed
             Task { @MainActor in
                 await model.loadDiscover()

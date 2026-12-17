@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// First-run setup. Every step runs with its own windows hidden; this model is the only progress anyone sees.
 /// A step whose result is already on disk is skipped, so a failed setup picks up where it stopped.
@@ -74,14 +75,18 @@ final class SetupModel {
         isComplete = Step.allCases.allSatisfy(\.isDone)
     }
 
-    /// Setup was started from its screen, which stays until whoever is choosing settings there is ready to go on.
+    /// Setup was started from its screen, which stays a moment longer, for the bar to fill.
     var isOnScreen = false
 
     func start() {
         guard !isRunning else { return }
         isOnScreen = true
         failure = nil
-        Task { await run() }
+        Task {
+            await run()
+            if failure == nil { try? await Task.sleep(for: .seconds(1)) }
+            withAnimation(.easeOut(duration: 0.4)) { isOnScreen = false }
+        }
     }
 
     /// Runs every unfinished step in order. Returns once setup is complete or a step has failed.

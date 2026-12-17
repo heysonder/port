@@ -1,50 +1,68 @@
 import SwiftUI
 
-/// First run: one button, then one progress bar for the whole setup, with a few choices to make meanwhile.
+/// First run: a few choices, then one progress bar for the whole setup.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
+    @State private var isChoosing = Self.previewsChoices
+    /// For rendering that page without clicking.
+    @MainActor static var previewsChoices = false
 
     var body: some View {
         let setup = model.setup
-        let isDone = setup.isComplete && !setup.isRunning
-        Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. A few minutes, and nothing else pops up.", isQuiet: setup.isOnScreen) {
-            if setup.isRunning || isDone {
-                VStack(alignment: .leading, spacing: 10) {
-                    let shown = isDone ? 1 : setup.shown
-                    GeometryReader { geometry in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.raised)
-                            Capsule().fill(.white).frame(width: max(4, geometry.size.width * shown))
-                        }
+        Group {
+            if setup.isOnScreen { progress }
+            else if setup.failure != nil { failed }
+            else if isChoosing { choices }
+            else { start }
+        }
+        .transition(.opacity)
+    }
+
+    private var start: some View {
+        Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.") {
+            Button("Set Up") { withAnimation(.easeOut(duration: 0.3)) { isChoosing = true } }.buttonStyle(SolidButton())
+        }
+    }
+
+    private var choices: some View {
+        Opening(title: "Make it yours.", detail: "You can change all of this later in Settings.", isQuiet: true) {
+            SetupChoices()
+            HStack(spacing: 10) {
+                Button("Install") { withAnimation(.easeOut(duration: 0.3)) { model.setup.start() } }.buttonStyle(SolidButton())
+                Button("Back") { withAnimation(.easeOut(duration: 0.3)) { isChoosing = false } }.buttonStyle(QuietButton(large: true))
+            }
+        }
+    }
+
+    private var progress: some View {
+        let setup = model.setup, shown = setup.isComplete && !setup.isRunning ? 1 : setup.shown
+        return Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", isQuiet: true) {
+            VStack(alignment: .leading, spacing: 10) {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.raised)
+                        Capsule().fill(.white).frame(width: max(4, geometry.size.width * shown))
                     }
-                    .frame(height: 4)
-                    .animation(.linear(duration: 0.25), value: shown)
-                    HStack {
-                        Text(isDone ? "Ready" : setup.current?.title ?? "")
-                        Spacer()
-                        Text("\(Int(shown * 100))%").font(Theme.mono(12))
-                    }
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.dim)
                 }
-                SetupChoices()
-                Button("Continue") { withAnimation(.easeOut(duration: 0.3)) { setup.isOnScreen = false } }
-                    .buttonStyle(SolidButton()).disabled(!isDone)
-            } else {
-                HStack(spacing: 14) {
-                    Button(setup.failure == nil ? "Set Up" : "Try Again") { setup.start() }
-                        .buttonStyle(SolidButton())
-                    if setup.failure != nil {
-                        Button("Show Log") { model.reveal(Paths.logs.appendingPathComponent("setup.log")) }
-                            .buttonStyle(QuietButton())
-                    }
+                .frame(height: 4)
+                .animation(.linear(duration: 0.25), value: shown)
+                HStack {
+                    Text(shown == 1 ? "Ready" : setup.current?.title ?? "")
+                    Spacer()
+                    Text("\(Int(shown * 100))%").font(Theme.mono(12))
                 }
-                if let failure = setup.failure {
-                    Text(failure)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Color.red.opacity(0.9))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.dim)
+            }
+        }
+    }
+
+    private var failed: some View {
+        Opening(title: "Setup\ndidn't finish.", detail: "Trying again carries on from where it stopped.", isQuiet: true) {
+            Text(model.setup.failure ?? "").font(.system(size: 12.5)).foregroundStyle(Color.red.opacity(0.9)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button("Try Again") { model.setup.start() }.buttonStyle(SolidButton())
+                Button("Show Log") { model.reveal(Paths.logs.appendingPathComponent("setup.log")) }.buttonStyle(QuietButton(large: true))
             }
         }
     }
@@ -56,29 +74,33 @@ private struct SetupChoices: View {
 
     var body: some View {
         @Bindable var model = model
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Make it yours while you wait").font(.system(size: 15, weight: .semibold))
+        VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 14) {
-                ForEach(LibraryStyle.allCases, id: \.self) { style in
+                ForEach([LibraryStyle.sidebar, .grid], id: \.self) { style in
                     let isChosen = model.settings.libraryStyle == style
                     Button { model.settings.libraryStyle = style } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             LibrarySketch(style: style)
                                 .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(isChosen ? 0.95 : 0.12), lineWidth: isChosen ? 2 : 1) }
-                            Text(style.title).font(.system(size: 12.5, weight: isChosen ? .semibold : .regular)).foregroundStyle(.white.opacity(isChosen ? 1 : 0.6))
+                            HStack(spacing: 7) {
+                                Text(style.title).font(.system(size: 12.5, weight: isChosen ? .semibold : .regular)).foregroundStyle(.white.opacity(isChosen ? 1 : 0.6))
+                                if style == .sidebar {
+                                    Text("Recommended").font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                                        .padding(.horizontal, 7).padding(.vertical, 2).background(.white.opacity(0.12), in: Capsule())
+                                }
+                            }
+                            .frame(height: 18)
                         }
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
                 }
             }
-            HStack(spacing: 7) {
+            HStack(spacing: 14) {
                 ForEach(AppIcon.allCases, id: \.self) { icon in
                     let isChosen = model.settings.appIcon == icon
                     Button { model.settings.appIcon = icon } label: {
-                        Group { if let image = icon.image { Image(nsImage: image).resizable() } else { Theme.raised } }
-                            .frame(width: 34, height: 34).padding(3)
-                            .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(isChosen ? .white : .clear, lineWidth: 2) }
+                        IconTile(icon: icon, side: 34, isChosen: isChosen)
                     }
                     .buttonStyle(.plain).help(icon.title).accessibilityLabel("\(icon.title) icon").accessibilityAddTraits(isChosen ? .isSelected : [])
                 }

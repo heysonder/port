@@ -173,15 +173,7 @@ private struct IconSettings: View {
                         let isChosen = model.settings.appIcon == icon
                         Button { model.settings.appIcon = icon } label: {
                             VStack(spacing: 6) {
-                                Group {
-                                    if let image = icon.image { Image(nsImage: image).resizable() } else { Theme.raised }
-                                }
-                                .frame(width: 64, height: 64)
-                                .padding(4)
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 19, style: .continuous)
-                                        .strokeBorder(isChosen ? Color.accentColor : .clear, lineWidth: 3)
-                                }
+                                IconTile(icon: icon, side: 64, isChosen: isChosen)
                                 Text(icon.title).font(.system(size: 11, weight: isChosen ? .semibold : .regular))
                                     .foregroundStyle(isChosen ? .primary : .secondary)
                             }
