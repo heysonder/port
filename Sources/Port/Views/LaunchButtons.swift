@@ -11,11 +11,13 @@ struct LaunchButtons: View {
     private var state: AppModel.GameState? { model.states[game.id] }
 
     var body: some View {
-        let progress: String? = if case .starting(let message) = state { message } else if state == nil { game.downloadStatus } else { nil }
+        let progress: String? = if case .starting(let message) = state { message } else if state == .quitting { "Quitting…" } else if state == nil { game.downloadStatus } else { nil }
+        let stops = state != nil && state != .quitting && progress != nil
         Button {
             switch state {
             case .playing: model.play(game)
             case .stuck: model.restart(game)
+            case .quitting: break
             case .starting: if Date().timeIntervalSince(launchedAt) > 1 { model.end(game) }   // not for a double click on Play
             case nil:
                 guard game.isInstalled else { return }
@@ -24,13 +26,15 @@ struct LaunchButtons: View {
             }
         } label: {
             BusyLabel(text: progress ?? (state == .playing ? "Return to Game" : state == .stuck ? "Try Again" : "Play"),
-                      isBusy: progress != nil, stops: state != nil && progress != nil, color: accent.text)
+                      isBusy: progress != nil, stops: stops, color: accent.text)
         }
         .buttonStyle(SolidButton(accent: accent))
         .animation(.snappy(duration: 0.3), value: state)
-        .help(state != nil && progress != nil ? "Click to cancel" : "")
+        .help(stops ? "Click to cancel" : "")
         if state == .playing || state == .stuck {
             Button("Quit Game") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
+        } else if state == .quitting, model.slowToQuit.contains(game.id) {   // it isn't getting there by itself
+            Button("Force Quit") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
         }
         if state == .stuck { Text("It got stuck while starting.").font(.system(size: 13)).foregroundStyle(Theme.dim) }
     }

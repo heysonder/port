@@ -37,14 +37,15 @@ enum FullScreen: String, Codable, CaseIterable {
     case wholeScreen
     /// The same, but below the notch: the game is told that the screen starts where the notch ends.
     case belowNotch
-    /// No space: a window on top of everything else on the desktop.
+    /// As in Port 1.1: a window on top of everything else on the desktop, drawn by the window code of that version
+    /// (`Paths.classic`), so none of what came after it runs.
     case desktop
 
     var title: String {
         switch self {
         case .wholeScreen: "Fill Screen"
         case .belowNotch: "Black Bar at Notch"
-        case .desktop: "Stay on Desktop"
+        case .desktop: "Classic"
         }
     }
 

@@ -77,7 +77,15 @@ struct GameCard: View {
     }
 
     @ViewBuilder private var overlay: some View {
-        if case .starting(let message) = state {
+        if state == .quitting {
+            ZStack {
+                Color.black.opacity(0.62)
+                VStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Quitting…").font(.system(size: 12, weight: .medium))
+                }
+            }
+        } else if case .starting(let message) = state {
             ZStack {
                 Color.black.opacity(0.62)
                 VStack(spacing: 10) {

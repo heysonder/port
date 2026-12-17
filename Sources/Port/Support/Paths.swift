@@ -32,6 +32,9 @@ enum Paths {
     static var wine: URL { wineRoot.appendingPathComponent("bin/wine") }
     static var wineserver: URL { wineRoot.appendingPathComponent("bin/wineserver") }
     static var d3dmetal: URL { engine.appendingPathComponent("d3dmetal") }
+    /// The window code of Port 1.1, file for file as it was published. The Classic full-screen choice runs it in
+    /// place of the engine's own.
+    static var classic: URL { engine.appendingPathComponent("classic") }
     /// A second, newer D3DMetal, used only by the games listed in `d3dmetal4Games`. Not every engine has one.
     static var d3dmetal4: URL { engine.appendingPathComponent("d3dmetal-4") }
     /// Install folders of the games that use it, one to a line. The engine reads it as a game starts.
