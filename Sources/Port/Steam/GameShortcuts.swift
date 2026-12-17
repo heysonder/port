@@ -31,6 +31,8 @@ enum GameShortcuts {
             let name = fileName(for: game)
             wanted[wanted[name] == nil ? name : "\(name) (\(game.id))"] = game
         }
+        // A running game takes the identity of its shortcut, so that the Games app counts it as played.
+        try? games.map { "\($0.folder.lastPathComponent)\t\($0.id)\n" }.joined().write(to: Paths.gameIDs, atomically: true, encoding: .utf8)
         for app in existing() where wanted[app.deletingPathExtension().lastPathComponent] == nil {
             try? FileManager.default.removeItem(at: app)
         }

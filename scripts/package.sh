@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Wraps Port in a disk image: the app, a shortcut to Applications, and a short note.
-#   scripts/package.sh path/to/Port.app     a notarized app exported from Xcode's Organizer (see README.md)
+#   scripts/package.sh path/to/Port.app     a notarized app exported from Xcode's Organizer (see docs/RELEASING.md)
 #   scripts/package.sh                      builds one here instead, signed ad hoc; another Mac has to be told to open it
 # The result is build/Port.dmg.
 set -euo pipefail

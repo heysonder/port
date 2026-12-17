@@ -16,7 +16,7 @@ struct LaunchButtons: View {
             switch state {
             case .playing: model.play(game)
             case .stuck: model.restart(game)
-            case .starting: if Date().timeIntervalSince(launchedAt) > 1 { model.quit(game) }   // not for a double click on Play
+            case .starting: if Date().timeIntervalSince(launchedAt) > 1 { model.end(game) }   // not for a double click on Play
             case nil:
                 guard game.isInstalled else { return }
                 launchedAt = Date()
@@ -30,7 +30,7 @@ struct LaunchButtons: View {
         .animation(.snappy(duration: 0.3), value: state)
         .help(state != nil && progress != nil ? "Click to cancel" : "")
         if state == .playing || state == .stuck {
-            Button("Quit Game") { model.quit(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
+            Button("Quit Game") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
         }
         if state == .stuck { Text("It got stuck while starting.").font(.system(size: 13)).foregroundStyle(Theme.dim) }
     }

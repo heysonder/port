@@ -95,7 +95,7 @@ struct GameMenu: View {
 
     var body: some View {
         if model.states[game.id] != nil {
-            Button("Quit Game") { model.quit(game) }
+            Button("Quit Game") { model.end(game) }
         } else {
             Button("Play") { model.play(game) }.disabled(!game.isInstalled)
         }

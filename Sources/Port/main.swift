@@ -11,14 +11,24 @@ struct PortApp: App {
                 .preferredColorScheme(.dark)
         }
         .windowToolbarStyle(.unified)
+        .defaultSize(width: 1040, height: 680)
         .commands {
-            CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { model.isShowingSettings = true }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .disabled(model.needsSetup)
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    Task {
+                        await model.updater.check()
+                        if let update = model.updater.available { model.open(.update(update)) } else { model.updater.tellLastCheck() }
+                    }
+                }
+                .disabled(model.updater.isChecking)
             }
         }
-        .defaultSize(width: 1040, height: 680)
+
+        SwiftUI.Settings {
+            SettingsView()
+                .environment(model)
+                .preferredColorScheme(.dark)
+        }
     }
 }
 
@@ -27,10 +37,23 @@ let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
     let game = arguments.firstIndex(of: "--game").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil }
     MainActor.assumeIsolated { Snapshot.render(to: arguments[index + 1], demo: arguments.contains("--demo"), install: arguments.contains("--install"),
-                    preview: arguments.firstIndex(of: "--preview").flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil }, game: game, more: arguments.contains("--more")) }
+                    preview: arguments.firstIndex(of: "--preview").flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil }, game: game, more: arguments.contains("--more"),
+                    settings: arguments.firstIndex(of: "--settings").flatMap { arguments.indices.contains($0 + 1) ? SettingsView.Pane(rawValue: arguments[$0 + 1]) : nil },
+                    post: arguments.firstIndex(of: "--post").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }) }
     exit(0)
 }
 if arguments.contains("--setup") {
     exit(MainActor.assumeIsolated { SetupRehearsal.run() })
+}
+if arguments.contains("--update") {   // what Update and Reopen does, for rehearsing a release; see scripts/release.sh
+    let updater = MainActor.assumeIsolated { Updater() }
+    Task { @MainActor in
+        await updater.check()
+        print(updater.lastCheck ?? "")
+        if let update = updater.available { await updater.install(update) }
+        if case .failed(let problem) = updater.stage { print(problem) }
+        exit(updater.stage == .idle ? 0 : 1)   // a finished install has already quit
+    }
+    RunLoop.main.run()
 }
 PortApp.main()

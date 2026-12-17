@@ -19,7 +19,7 @@ enum Paths {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             url = support.appendingPathComponent("Port", isDirectory: true)
         }
-        for folder in ["Engine", "Cache/Artwork", "Logs"] {
+        for folder in ["Engine", "Cache/Artwork", "Logs", "Sessions"] {
             try? FileManager.default.createDirectory(at: url.appendingPathComponent(folder), withIntermediateDirectories: true)
         }
         return url
@@ -70,6 +70,18 @@ enum Paths {
     /// The install folders of the games that run DLSS on MetalFX, one to a line. The engine reads it as a game starts.
     static var metalFX: URL { home.appendingPathComponent("MetalFX.txt") }
 
+    /// The app id of each game, by install folder, which a game's identity in macOS is made from as it starts.
+    static var gameIDs: URL { home.appendingPathComponent("GameIDs.txt") }
+
+    /// How each game ran, a line for every minute played, which its rating comes from.
+    static var sessions: URL { home.appendingPathComponent("Sessions") }
+
+    /// Loaded beside every program the engine runs: gives games their identity and records freezes (engine/companion).
+    static var companion: URL? { Bundle.main.url(forResource: "companion", withExtension: "dylib") }
+
     /// The engine packed inside the app, for a Mac that doesn't have one installed yet.
     static var bundledEngine: URL? { Bundle.main.url(forResource: "Engine", withExtension: "aar") }
+    /// Which engine that is, and which one is installed.
+    static var bundledEngineVersion: URL? { Bundle.main.url(forResource: "EngineVersion", withExtension: "txt") }
+    static var engineVersion: URL { engine.appendingPathComponent("version.txt") }
 }

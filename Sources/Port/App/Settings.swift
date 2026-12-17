@@ -47,6 +47,12 @@ struct Settings: Codable, Equatable {
     var keepSteamInBackground = true
     /// A small FPS readout in the top-left corner of games.
     var frameRateCounter = false
+    /// Note in the log what a game was doing each time it froze.
+    var recordsFreezes = false
+    /// What Home shows under your games.
+    var showsThisWeek = true
+    var showsAchievements = true
+    var showsNews = true
     /// Motion blur the engine adds to games.
     var motionBlur = MotionBlur.off
     /// Show the game being played as your Discord status.
@@ -58,6 +64,10 @@ struct Settings: Codable, Equatable {
     var smoothScrolling = true
     /// Give each game a small app of its own, which puts it in the Games app and Spotlight.
     var showInGamesApp = true
+    /// Look on GitHub now and then for a newer Port.
+    var checksForUpdates = true
+    /// How you rated games yourself, by app id. Goes before what Port measured.
+    var ratings: [Int: PlayRating] = [:]
     /// Which app icon Port wears.
     var appIcon = AppIcon.portHole
 
@@ -68,12 +78,18 @@ struct Settings: Codable, Equatable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         keepSteamInBackground = (try? values.decode(Bool.self, forKey: .keepSteamInBackground)) ?? true
         frameRateCounter = (try? values.decode(Bool.self, forKey: .frameRateCounter)) ?? false
+        recordsFreezes = (try? values.decode(Bool.self, forKey: .recordsFreezes)) ?? frameRateCounter   // once one setting
+        showsThisWeek = (try? values.decode(Bool.self, forKey: .showsThisWeek)) ?? true
+        showsAchievements = (try? values.decode(Bool.self, forKey: .showsAchievements)) ?? true
+        showsNews = (try? values.decode(Bool.self, forKey: .showsNews)) ?? true
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
         libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .grid
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
+        checksForUpdates = (try? values.decode(Bool.self, forKey: .checksForUpdates)) ?? true
+        ratings = (try? values.decode([Int: PlayRating].self, forKey: .ratings)) ?? [:]
         appIcon = (try? values.decode(AppIcon.self, forKey: .appIcon)) ?? .portHole
     }
 

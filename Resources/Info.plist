@@ -22,6 +22,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.games</string>
+	<!-- Port itself isn't played. Without this, macOS has Game Mode standing by whenever Port is open; Port turns it on for the games. -->
+	<key>LSSupportsGameMode</key>
+	<false/>
+	<!-- Updates have to be signed with the other half of this key; see scripts/release.sh. -->
+	<key>PortUpdateKey</key>
+	<string>zuGS4+uTDC4yvSnDxZn2N+FrBxIpE1dr3Pi+m8x9ikE=</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHighResolutionCapable</key>

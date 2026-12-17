@@ -41,21 +41,3 @@ struct QuietButton: ButtonStyle {
             .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.08), in: Capsule())
     }
 }
-
-/// A switch with a title and a line explaining what it does.
-struct SettingToggle: View {
-    let title: String
-    let detail: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13))
-                Text(detail).font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .toggleStyle(.switch).controlSize(.small)
-    }
-}

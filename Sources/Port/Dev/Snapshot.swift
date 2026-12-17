@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// `Port --snapshot out.png [--demo] [--game <app id> [--more]]` renders the window's content to an image, for checking the interface
-/// without clicking through it. The toolbar belongs to the real window and is not part of the picture.
+/// `Port --snapshot out.png [--demo] [--game <app id> [--more]] [--settings <pane>] [--post <app id>]` renders the window's content to an image, for checking the interface
+/// without clicking through it. `PORT_SNAPSHOT_WIDTH` and `PORT_SNAPSHOT_HEIGHT` change its size. The toolbar belongs to the real window and is not part of the picture.
 @MainActor
 enum Snapshot {
     private static let demo: [Game] = [
@@ -17,9 +17,9 @@ enum Snapshot {
              bytesToDownload: flags == 4 ? 0 : size, bytesDownloaded: downloaded)
     }
 
-    static func render(to path: String, demo useDemo: Bool, install: Bool = false, preview: Int? = nil, game: Int? = nil, more: Bool = false) {
+    static func render(to path: String, demo useDemo: Bool, install: Bool = false, preview: Int? = nil, game: Int? = nil, more: Bool = false, settings: SettingsView.Pane? = nil, post: String? = nil) {
         _ = NSApplication.shared
-        let size = NSSize(width: 1040, height: more ? 1500 : 680)
+        let size = settings != nil ? NSSize(width: SettingsView.width, height: 620) : NSSize(width: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WIDTH"].flatMap(Double.init) ?? 1040, height: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_HEIGHT"].flatMap(Double.init) ?? (more ? 1500 : 680))
         let model = AppModel(demo: useDemo ? demo : nil)
         model.viewing = game
         model.showsMoreInfo = more
@@ -29,7 +29,19 @@ enum Snapshot {
                 model.previewing = await Store.games([preview], filtered: false).first
             }
         }
-        let base = install || preview != nil ? AnyView(DiscoverView()) : AnyView(RootView())
+        var news: News?, all: [News] = []
+        if let post {   // "<app id>" for its newest, "<app id>/<post id>", or "<app id>/all" for the list
+            let parts = post.split(separator: "/")
+            Task { @MainActor in
+                let found = await News.posts(of: Int(parts[0]) ?? 0)
+                all = found
+                news = parts.count > 1 && parts[1] != "all" ? found.first { $0.id == parts[1] } : found.first
+            }
+            for _ in 0..<40 where news == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.25)) }
+        }
+        if let news { model.panel = .news(post!.hasSuffix("/all") ? Reading(game: news.game, name: "Game", posts: all) : Reading(game: news.game, name: nil, post: news)) }
+        if let game, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ACHIEVEMENTS"] != nil { model.panel = .achievements(game: game, name: "Game", at: nil) }
+        let base = news != nil ? AnyView(RootView()) : settings != nil ? AnyView(settings!.content.formStyle(.grouped).background(Color(white: 0.12))) : install || preview != nil ? AnyView(DiscoverView()) : AnyView(RootView())
         let root = base.environment(model).frame(width: size.width, height: size.height).preferredColorScheme(.dark)
         let host = NSHostingView(rootView: root)
         host.frame = NSRect(origin: .zero, size: size)
@@ -37,7 +49,7 @@ enum Snapshot {
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(more ? 9 : useDemo || game != nil ? 4 : 1))   // long enough for poster art to arrive
+        RunLoop.main.run(until: Date().addingTimeInterval(more ? 9 : useDemo || game != nil || post != nil ? 4 : 1))   // long enough for poster art to arrive
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
         try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

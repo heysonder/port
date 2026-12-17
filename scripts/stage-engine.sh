@@ -1,0 +1,20 @@
+#!/bin/zsh
+# Copies the installed engine to build/engine as it goes into a release, and names its version.
+#   scripts/stage-engine.sh <version>      for example 26.3.0-1: the CrossOver source it is built from, then a count
+# Raise the count whenever the engine changes: Port replaces an installed engine whose version differs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+VERSION=${1:?usage: scripts/stage-engine.sh <version>}
+FROM="$HOME/Library/Application Support/Port/Engine"; TO=build/engine
+rm -rf "$TO"; mkdir -p "$TO"
+# Only these two. d3dmetal-4, if there is one, is a beta and not ours to hand out.
+cp -R "$FROM/wine" "$FROM/d3dmetal" "$TO/"
+# Anything built since it was installed, so that the engine is what engine/patches builds.
+if [[ -f engine/work/build/dlls/ntdll/i386-windows/ntdll.dll ]]; then
+  cp engine/work/build/dlls/ntdll/i386-windows/ntdll.dll "$TO/wine/lib/wine/i386-windows/ntdll.dll"
+  /opt/homebrew/opt/mingw-w64/bin/i686-w64-mingw32-strip --strip-debug "$TO/wine/lib/wine/i386-windows/ntdll.dll"
+fi
+python3 engine/hide-paths.py "$TO" "$PWD"
+codesign --verify "$TO/d3dmetal/external/D3DMetal.framework" || { echo "D3DMetal isn't as Apple signed it" >&2; exit 1; }
+echo "$VERSION" > "$TO/version.txt"
+echo "Staged engine $VERSION ($(du -sh "$TO" | cut -f1))"

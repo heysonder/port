@@ -6,7 +6,6 @@ struct RootView: View {
     private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !model.needsSetup && !model.games.isEmpty }
 
     var body: some View {
-        @Bindable var model = model
         Group {
             if model.needsSetup {
                 SetupView()
@@ -22,10 +21,11 @@ struct RootView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .bottomBar { if !usesSidebar { StatusBar() } }
+        .overlay { if let panel = model.panel { PanelView(panel: panel).transition(.opacity) } }
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
         .toolbar {
-            if model.viewedGame != nil, !usesSidebar, !model.isDiscovering {
+            if model.viewedGame != nil, !usesSidebar, !model.isDiscovering, model.panel == nil {
                 ToolbarItem(placement: .navigation) {
                     Button { model.viewing = nil } label: { Label("Library", systemImage: "chevron.left") }
                         .help("Back to your games")
@@ -34,15 +34,18 @@ struct RootView: View {
             }
             if !model.needsSetup {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    if let update = model.updater.available {
+                        Button { model.open(.update(update)) } label: { Label("Update Port", systemImage: "arrow.down.circle.fill") }
+                            .help("Port \(update.version) is out")
+                    }
                     if !usesSidebar {   // there it is at the top of the list
                         Button { model.isDiscovering.toggle() } label: { Label("Discover", systemImage: "plus") }
                             .help("Find a game to install")
                     }
                     Button { model.openSteam() } label: { Label("Open Steam", systemImage: "macwindow") }
                         .help("Open Steam")
-                    Button { model.isShowingSettings = true } label: { Label("Settings", systemImage: "slider.horizontal.3") }
+                    SettingsLink { Label("Settings", systemImage: "gearshape") }
                         .help("Settings")
-                        .popover(isPresented: $model.isShowingSettings, arrowEdge: .bottom) { SettingsView() }
                 }
             }
         }
@@ -53,6 +56,12 @@ struct RootView: View {
             while !Task.isCancelled {
                 await model.refresh()
                 try? await Task.sleep(for: .seconds(model.isBusy ? 1 : 3))
+            }
+        }
+        .task(id: model.settings.checksForUpdates) {
+            while model.settings.checksForUpdates, !Task.isCancelled {
+                await model.updater.check()
+                try? await Task.sleep(for: .seconds(6 * 3600))
             }
         }
         .onOpenURL { model.open($0) }
