@@ -38,6 +38,23 @@ enum GameIcon {
         return small?.makeImage()
     }
 
+    /// The same parts as files for Icon Composer, which does the shadows and light itself: pictures the size of the whole
+    /// tile, front one first, and the color behind them.
+    static func parts(_ art: CGImage) -> (layers: [CGImage], background: Tone?)? {
+        guard let picture = Pixels(art, longest: 512) else { return nil }
+        let room = CGRect(x: 0, y: 0, width: full, height: full)
+        if art.width != art.height || picture.reachesCorners {
+            if let (background, front) = picture.peeled() {
+                return (front.layers().reversed().compactMap { $0.image.flatMap { smoothed($0, in: fitted(art, room, filling: true)) } }, background)
+            }
+            let whole = canvas(full)
+            whole?.draw(art, in: fitted(art, room, filling: true))
+            return whole?.makeImage().map { ([$0], nil) }
+        }
+        let inner = fitted(art, room.insetBy(dx: 114, dy: 114), filling: false)
+        return (picture.layers().reversed().compactMap { $0.image.flatMap { smoothed($0, in: inner) } }, nil)
+    }
+
     // MARK: Drawing
 
     private static func canvas(_ side: Int) -> CGContext? {
