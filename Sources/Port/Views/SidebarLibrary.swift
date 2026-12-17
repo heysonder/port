@@ -25,15 +25,15 @@ struct SidebarLibrary: View {
             List(selection: selection) {
                 Label("Home", systemImage: "house").padding(.vertical, 4).tag(Place.home)
                 Label("Discover", systemImage: "sparkles").padding(.vertical, 4).tag(Place.discover)
-                Section("Games") {
+                if !model.games.isEmpty { Section("Games") {
                     ForEach(model.games) { game in
                         SidebarRow(game: game, state: model.states[game.id])
                             .tag(Place.game(game.id))
                             .contextMenu { GameMenu(game: game, showsPageItem: false) { uninstalling = game } }
                     }
-                }
+                } }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar() }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !model.games.isEmpty || model.engineIsRunning { StatusBar() } }
             .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
         } detail: {
             Group {
@@ -41,6 +41,8 @@ struct SidebarLibrary: View {
                     DiscoverView()
                 } else if let game = model.viewedGame {
                     GamePage(game: game, startsExpanded: model.showsMoreInfo).id(game.id)
+                } else if model.games.isEmpty {
+                    WelcomeView()
                 } else {
                     HomeView()
                 }

@@ -3,7 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
-    private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !model.needsSetup && !model.games.isEmpty }
+    private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !model.needsSetup }
 
     var body: some View {
         Group {
@@ -20,10 +20,11 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .bottomBar { if !usesSidebar { StatusBar() } }
+        .bottomBar { if !usesSidebar, !model.needsSetup, !model.games.isEmpty || model.engineIsRunning { StatusBar() } }
         .overlay { if let panel = model.panel { PanelView(panel: panel).transition(.opacity) } }
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
+        .navigationTitle(model.needsSetup ? "" : "Port")
         .toolbar {
             if model.viewedGame != nil, !usesSidebar, !model.isDiscovering, model.panel == nil {
                 ToolbarItem(placement: .navigation) {
@@ -32,6 +33,7 @@ struct RootView: View {
                         .keyboardShortcut(.cancelAction)
                 }
             }
+            if model.needsSetup { EmptyBar() }
             if !model.needsSetup {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let update = model.updater.available {
@@ -70,6 +72,18 @@ struct RootView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(model.error ?? "")
+        }
+    }
+}
+
+/// A window with nothing in its toolbar gets the short title bar and tight corners of older Macs. This takes up the
+/// place of a button without showing one.
+private struct EmptyBar: ToolbarContent {
+    var body: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 28, height: 28).accessibilityHidden(true) }.sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .primaryAction) { Color.clear.frame(width: 28, height: 28).accessibilityHidden(true) }
         }
     }
 }

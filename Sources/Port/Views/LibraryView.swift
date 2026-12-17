@@ -8,18 +8,7 @@ struct LibraryView: View {
 
     var body: some View {
         if model.games.isEmpty {
-            VStack(spacing: 14) {
-                Text("Nothing installed yet")
-                    .font(.system(size: 22, weight: .semibold))
-                Text("Sign in to Steam and install a game.\nIt shows up here when it's ready.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.dim)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-                Button(Steam.hasSignedIn ? "Find a Game" : "Open Steam") { if Steam.hasSignedIn { model.isDiscovering = true } else { model.openSteam() } }
-                    .buttonStyle(SolidButton())
-                    .padding(.top, 6)
-            }
+            WelcomeView()
         } else {
             ScrollView {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {

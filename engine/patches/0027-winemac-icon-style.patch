@@ -1,0 +1,51 @@
+--- a/dlls/winemac.drv/cocoa_icon_utils.m
++++ b/dlls/winemac.drv/cocoa_icon_utils.m
+@@ -43,6 +43,19 @@
+     double  cover;      /* how much of the whole picture is drawn on, 0 to 1 */
+ };
+ 
++/* Port: how the person likes app icons (System Settings > Appearance). macOS redraws the icons of apps to match, but a
++   picture a running program hands the Dock it shows as it comes, so that has to be drawn the right way here. */
++enum port_icon_style { PORT_ICONS_LIGHT, PORT_ICONS_DARK, PORT_ICONS_GREY };
++static enum port_icon_style port_icon_style(void)
++{
++    NSDictionary *global = [NSUserDefaults.standardUserDefaults persistentDomainForName:NSGlobalDomain];
++    NSString *theme = global[@"AppleIconAppearanceTheme"];
++    if (![theme isKindOfClass:NSString.class]) return PORT_ICONS_LIGHT;  /* the default, or a macOS without the choice */
++    if ([theme hasPrefix:@"Clear"] || [theme hasPrefix:@"Tinted"]) return PORT_ICONS_GREY;
++    if ([theme hasSuffix:@"Dark"]) return PORT_ICONS_DARK;
++    return [theme hasSuffix:@"Automatic"] && [global[@"AppleInterfaceStyle"] isEqual:@"Dark"] ? PORT_ICONS_DARK : PORT_ICONS_LIGHT;
++}
++
+ enum { PORT_LOOK = 128 };  /* the small copy is this many pixels square */
+ 
+ /* The colour of the first solid pixels met walking in from one side (0 top, 1 bottom, 2 left, 3 right) along
+@@ -210,8 +223,15 @@
+     if (![self port_measure:icon look:&look])
+         return nil;
+ 
+-    if (look.rim)
++    enum port_icon_style style = port_icon_style();
++    if (style != PORT_ICONS_LIGHT)  /* as macOS draws them: near black, or a shade lighter under artwork that is itself dark */
+     {
++        CGFloat lift = look.light < 0.25 && !look.rim ? 0.16 : 0;
++        top = [NSColor colorWithSRGBRed:0.19 + lift green:0.19 + lift blue:0.20 + lift alpha:1];
++        bottom = [NSColor colorWithSRGBRed:0.08 + lift green:0.08 + lift blue:0.09 + lift alpha:1];
++    }
++    else if (look.rim)
++    {
+         top = [NSColor colorWithSRGBRed:look.top[0] green:look.top[1] blue:look.top[2] alpha:1];
+         bottom = [NSColor colorWithSRGBRed:look.bottom[0] green:look.bottom[1] blue:look.bottom[2] alpha:1];
+     }
+@@ -263,6 +283,11 @@
+             fraction:1.0
+       respectFlipped:YES
+                hints:@{ NSImageHintInterpolation: @(NSImageInterpolationHigh) }];
++    if (style == PORT_ICONS_GREY)  /* clear and tinted icons have no colours of their own */
++    {
++        [[NSColor grayColor] set];
++        NSRectFillUsingOperation(shape, NSCompositingOperationSaturation);
++    }
+     [NSGraphicsContext restoreGraphicsState];
+ 
+     [result unlockFocus];
