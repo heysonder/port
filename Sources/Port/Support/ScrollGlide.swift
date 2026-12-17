@@ -15,13 +15,12 @@ final class ScrollGlide: NSObject {
     private var target = NSPoint.zero, place = NSPoint.zero, speed = CGVector.zero
     private var lastFrame = 0.0
 
-    /// Moves what is under the pointer along one direction. False when nothing there scrolls that way.
-    func move(_ view: NSView, by delta: NSPoint) -> Bool {
-        guard let scroll = Self.scrollView(around: view, sideways: delta.x != 0) else { return delta == .zero }
+    /// Moves what is under the pointer along one direction, if anything there scrolls that way.
+    func move(_ view: NSView, by delta: NSPoint) {
+        guard delta != .zero, let scroll = Self.scrollView(around: view, sideways: delta.x != 0) else { return }
         if scroll !== scrollView || link == nil { begin(scroll) }
         let isFlipped = scroll.documentView?.isFlipped ?? true
         target = clamped(NSPoint(x: target.x - delta.x, y: target.y + (isFlipped ? -delta.y : delta.y)), in: scroll)
-        return true
     }
 
     /// Fingers have come down on the trackpad, which catches a page that is still moving.
@@ -80,7 +79,9 @@ final class ScrollGlide: NSObject {
         var next: NSView? = view
         while let view = next {
             if let scroll = view as? NSScrollView, let page = scroll.documentView {
-                let room = scroll.contentView.bounds.size
+                var room = scroll.contentView.bounds.size
+                room.width -= scroll.contentInsets.left + scroll.contentInsets.right   // a toolbar covers part of it
+                room.height -= scroll.contentInsets.top + scroll.contentInsets.bottom
                 if sideways ? page.frame.width > room.width + 1 : page.frame.height > room.height + 1 { return scroll }
             }
             next = view.superview

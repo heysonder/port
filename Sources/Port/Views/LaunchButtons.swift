@@ -1,0 +1,66 @@
+import SwiftUI
+
+/// One button for the whole launch: Play becomes what is happening, in the same place and color, and stops it when
+/// clicked; then it becomes Return to Game.
+struct LaunchButtons: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+    let accent: GameAccent
+    @State private var launchedAt = Date.distantPast
+
+    private var state: AppModel.GameState? { model.states[game.id] }
+
+    var body: some View {
+        let progress: String? = if case .starting(let message) = state { message } else if state == nil { game.downloadStatus } else { nil }
+        Button {
+            switch state {
+            case .playing: model.play(game)
+            case .stuck: model.restart(game)
+            case .starting: if Date().timeIntervalSince(launchedAt) > 1 { model.quit(game) }   // not for a double click on Play
+            case nil:
+                guard game.isInstalled else { return }
+                launchedAt = Date()
+                model.play(game)
+            }
+        } label: {
+            BusyLabel(text: progress ?? (state == .playing ? "Return to Game" : state == .stuck ? "Try Again" : "Play"),
+                      isBusy: progress != nil, stops: state != nil && progress != nil, color: accent.text)
+        }
+        .buttonStyle(SolidButton(accent: accent))
+        .animation(.snappy(duration: 0.3), value: state)
+        .help(state != nil && progress != nil ? "Click to cancel" : "")
+        if state == .playing || state == .stuck {
+            Button("Quit Game") { model.quit(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
+        }
+        if state == .stuck { Text("It got stuck while starting.").font(.system(size: 13)).foregroundStyle(Theme.dim) }
+    }
+}
+
+/// A button's words, with a ring turning beside them while something is under way.
+struct BusyLabel: View {
+    let text: String
+    let isBusy: Bool
+    /// Clicking it stops what is under way.
+    var stops = false
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isBusy {
+                TimelineView(.animation) { timeline in
+                    Circle().trim(from: 0, to: 0.7)
+                        .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360))
+                }
+                .frame(width: 12, height: 12)
+                .transition(.scale.combined(with: .opacity))
+            }
+            Text(text).monospacedDigit().contentTransition(.interpolate).lineLimit(1)
+            if stops {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(color.opacity(0.6))
+                    .accessibilityLabel("Cancel").transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: text)
+    }
+}

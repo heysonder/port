@@ -1,22 +1,18 @@
 import SwiftUI
 
-/// The library as a list down the side, with the chosen game's page beside it.
+/// The library as a list down the side, with Home, Discover or the chosen game's page beside it.
 struct SidebarLibrary: View {
     @Environment(AppModel.self) private var model
     @State private var uninstalling: Game?
 
-    /// There is always a game showing: the one chosen, else one that is running, else the first.
-    private var shown: Game? {
-        model.viewedGame ?? model.games.first { model.states[$0.id] != nil } ?? model.games.first
-    }
-
-    private enum Place: Hashable { case discover, game(Int) }
+    private enum Place: Hashable { case home, discover, game(Int) }
 
     private var selection: Binding<Place?> {
         Binding {
-            model.isDiscovering ? .discover : shown.map { .game($0.id) }
+            model.isDiscovering ? .discover : model.viewedGame.map { .game($0.id) } ?? .home
         } set: { place in
             switch place {
+            case .home: (model.viewing, model.isDiscovering) = (nil, false)
             case .discover: (model.previewing, model.isDiscovering) = (nil, true)
             case .game(let id): model.viewing = id
             case nil: break
@@ -27,6 +23,7 @@ struct SidebarLibrary: View {
     var body: some View {
         NavigationSplitView {
             List(selection: selection) {
+                Label("Home", systemImage: "house").padding(.vertical, 4).tag(Place.home)
                 Label("Discover", systemImage: "sparkles").padding(.vertical, 4).tag(Place.discover)
                 Section("Games") {
                     ForEach(model.games) { game in
@@ -40,7 +37,13 @@ struct SidebarLibrary: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
         } detail: {
             Group {
-                if model.isDiscovering { DiscoverView() } else if let shown { GamePage(game: shown, startsExpanded: model.showsMoreInfo).id(shown.id) }
+                if model.isDiscovering {
+                    DiscoverView()
+                } else if let game = model.viewedGame {
+                    GamePage(game: game, startsExpanded: model.showsMoreInfo).id(game.id)
+                } else {
+                    HomeView()
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background.ignoresSafeArea())
