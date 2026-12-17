@@ -1,0 +1,29 @@
+--- a/dlls/winemac.drv/cocoa_window.m	2026-12-17 17:30:53
++++ b/dlls/winemac.drv/cocoa_window.m	2026-12-17 17:30:53
+@@ -1009,6 +1009,26 @@
+     {
+         self.layer.contentsScale = mode ? 2.0 : 1.0;
+         [super setRetinaMode:mode];
++    }
++
++    /* Port: the graphics layer asks this view for its frame, from its own thread, when a game wants a picture
++     * "the size of the window", and takes the answer as pixels. On a Retina screen the frame is in points, half
++     * of that, so the game drew into a picture a quarter of the size it believed and only its top left corner
++     * showed. AppKit asks on the main thread and gets the true frame. */
++    - (NSRect) frame
++    {
++        NSRect frame = [super frame];
++
++        if (![NSThread isMainThread])
++        {
++            CGFloat scale = self.layer.contentsScale;
++            if (scale > 1)
++            {
++                frame.size.width *= scale;
++                frame.size.height *= scale;
++            }
++        }
++        return frame;
+     }
+ 
+     - (CALayer*) makeBackingLayer
