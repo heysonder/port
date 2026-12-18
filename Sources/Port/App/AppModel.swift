@@ -369,7 +369,7 @@ final class AppModel {
         shortcutWork = Task.detached(priority: .utility) { [weak self] in
             await previous?.value   // one at a time, in order
             GameShortcuts.noteIDs(of: installed)
-            if IconStore.refresh(installed.map(\.id), portIcon: portIcon) { await MainActor.run { self?.iconsMade += 1 } }
+            if IconStore.refresh(installed.map(\.id), portIcon: portIcon), let self { await MainActor.run { self.iconsMade += 1 } }
             GameShortcuts.sync(shown)
         }
     }

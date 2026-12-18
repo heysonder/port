@@ -17,11 +17,14 @@ final class ScrollAxis {
     static func start() {
         guard shared.monitor == nil else { return }
         shared.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-            MainActor.assumeIsolated {
-                guard let window = event.window else { return event }
+            // AppKit calls this on the main thread and the event never leaves it.
+            nonisolated(unsafe) let event = event
+            let taken = MainActor.assumeIsolated {
+                guard let window = event.window else { return false }
                 ScrollPace.shared.scrolled(in: window)
-                return shared.handle(event, at: event.locationInWindow, in: window) ? nil : event
+                return shared.handle(event, at: event.locationInWindow, in: window)
             }
+            return taken ? nil : event
         }
     }
 
