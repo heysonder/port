@@ -34,6 +34,20 @@ struct PortApp: App {
 
 // Developer entry points; a normal launch falls through to the app.
 let arguments = CommandLine.arguments
+if let index = arguments.firstIndex(of: "--uninstall"), index + 1 < arguments.count {
+    // `Port --uninstall list|keep|all`: what uninstalling would remove, or does it. Deleting needs PORT_HOME, so that
+    // this can only ever be rehearsed on a folder made for it.
+    let keeps = arguments[index + 1] != "all"
+    print("layout: \(Paths.installedEngine.lastPathComponent)")
+    Uninstall.targets(keepingGames: keeps).forEach { print($0.path) }
+    if arguments[index + 1] != "list" {
+        guard ProcessInfo.processInfo.environment["PORT_HOME"] != nil else { print("Set PORT_HOME to rehearse a deletion."); exit(1) }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached { let left = await Uninstall.run(keepingGames: keeps); print("left: \(left.map(\.path))"); done.signal() }
+        done.wait()
+    }
+    exit(0)
+}
 if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
     let game = arguments.firstIndex(of: "--game").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil }
     MainActor.assumeIsolated { Snapshot.render(to: arguments[index + 1], demo: arguments.contains("--demo"), install: arguments.contains("--install"),

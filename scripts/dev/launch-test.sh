@@ -9,7 +9,7 @@
 set -u
 cd "$(dirname "$0")/../.."
 ID=$1 EXE=$2 COUNT=$3 CHANNELS=${4:-}
-P="${PORT_HOME:-$HOME/Library/Application Support/Port}"; R="$P/Engine/wine"; D="$P/Engine/d3dmetal"
+P="${PORT_HOME:-$HOME/Library/Application Support/Port}"; E="$P/Iridium"; [[ -d $E ]] || E="$P/Engine"; R="$E/wine"; D="$E/d3dmetal"
 OUT="$PWD/build/dev/launch-test/$(date +%m%d-%H%M)"; mkdir -p "$OUT"
 export WINEPREFIX="$P/Cellar" WINEMSYNC=1 MVK_CONFIG_LOG_LEVEL=0 WINEDEBUG="-all${CHANNELS:+,$CHANNELS}"
 export WINEDLLOVERRIDES="winemenubuilder.exe=d;vulkan-1=b" WINEDLLPATH="$D/wine" PORT_METALFX_FILE="$P/MetalFX.txt"

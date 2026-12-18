@@ -7,7 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION=${1:?usage: scripts/stage-engine.sh <version>}
 [[ $VERSION =~ '^[0-9]{2}\.[0-9]+$' ]] || { echo "The engine's version is the year and a count, like 26.4" >&2; exit 1; }
-FROM="$HOME/Library/Application Support/Port/Engine"; TO=build/engine
+FROM="$HOME/Library/Application Support/Port/Iridium"; [[ -d $FROM ]] || FROM="$HOME/Library/Application Support/Port/Engine"   # as 1.2 and earlier named it
+TO=build/engine
 rm -rf "$TO"; mkdir -p "$TO"
 # Only these two. d3dmetal-4, if there is one, is a beta and not ours to hand out.
 cp -R "$FROM/wine" "$FROM/d3dmetal" "$TO/"

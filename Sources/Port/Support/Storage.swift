@@ -43,9 +43,9 @@ struct Storage: Equatable {
             let shaders = ["d3dm", "sh.cmf.port.engine"].map(caches.appendingPathComponent)
             add("Shaders", "Graphics code built for your Mac, so games don't build it again", .shaders, shaders[0], shaders.reduce(0) { $0 + size($1) })
         }
-        let backups = Paths.home.appendingPathComponent("Engine.previous")
+        let backups = Paths.engineBackups
         add("Backups", "Earlier versions of Port and its engine", .backups, backups, size(backups, onlyItsOwn: true))
-        add("Port", "The app, its pictures and its logs", .other, Bundle.main.bundleURL, size(Bundle.main.bundleURL) + size(Paths.cache) + size(Paths.logs))
+        add("Port", "The app, its pictures and its logs", .other, Bundle.main.bundleURL, size(Bundle.main.bundleURL) + size(Paths.pictures) + size(Paths.logs))
         return Storage(disk: volume.volumeName ?? "This Mac", total: Int64(total), free: free, parts: parts.sorted { $0.bytes > $1.bytes })
     }
 

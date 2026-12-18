@@ -224,7 +224,7 @@ final class SetupModel {
 /// the lot, and no command-line quoting to get wrong (reg.exe mishandles the empty values used below).
 enum WindowsSettings {
     private static func importRegistry(_ sections: String) async throws {
-        let file = Paths.cache.appendingPathComponent("settings.reg")
+        let file = Paths.scratch.appendingPathComponent("settings.reg")
         try ("REGEDIT4\n\n" + sections + "\n").write(to: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: file) }
         try await Engine.wine(["regedit", "/S", file.path])
@@ -292,7 +292,7 @@ enum Cellar {
         func version(_ file: URL?) -> String? { file.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard let archive = Paths.bundledEngine, let new = version(Paths.bundledEngineVersion), version(Paths.engineVersion) != new,
               FileManager.default.isExecutableFile(atPath: Paths.wine.path) else { return }   // setup installs the first one
-        let files = FileManager.default, fresh = Paths.home.appendingPathComponent("Engine.new"), old = Paths.home.appendingPathComponent("Engine.old")
+        let files = FileManager.default, fresh = Paths.engine.appendingPathExtension("new"), old = Paths.engine.appendingPathExtension("old")
         try? files.removeItem(at: fresh)
         try? files.createDirectory(at: fresh, withIntermediateDirectories: true)
         do {

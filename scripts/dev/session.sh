@@ -1,7 +1,7 @@
 # Source this for a shell set up the way Port runs the engine, plus helpers for driving the test game:
 #   source scripts/dev/session.sh
 # Honors PORT_HOME like the app does. Defines start_game, wi (Windows-side input), shot, gp, stop_all, stop_game, steam_up.
-P="${PORT_HOME:-$HOME/Library/Application Support/Port}"; R="$P/Engine/wine"; D="$P/Engine/d3dmetal"
+P="${PORT_HOME:-$HOME/Library/Application Support/Port}"; E="$P/Iridium"; [[ -d $E ]] || E="$P/Engine"; R="$E/wine"; D="$E/d3dmetal"
 DEV="${0:A:h:h:h}/build/dev"; [[ -d $DEV ]] || DEV="$PWD/build/dev"
 export WINEPREFIX="$P/Cellar" WINEDEBUG=-all WINEMSYNC=1 MVK_CONFIG_LOG_LEVEL=0 WINEDLLOVERRIDES="winemenubuilder.exe=d;mscoree,mshtml="
 export WINEDLLPATH="$D/wine" CX_APPLEGPTK_LIBD3DSHARED_PATH="$D/external/libd3dshared.dylib"
