@@ -114,6 +114,13 @@ enum Engine {
             }.map(\.pid)
         }
 
+        /// Steam's browser helpers when Steam itself is gone. One of them can keep running after Steam quits.
+        var strandedHelpers: [Int32] {
+            let commands = programs.map { ($0.pid, $0.command.lowercased()) }
+            guard !commands.contains(where: { $0.1.hasPrefix("steam.exe") || $0.1.contains("\\steam.exe") }) else { return [] }
+            return commands.filter { $0.1.contains("\\steamwebhelper.exe") }.map(\.0)
+        }
+
         /// Processes started from a game's install folder.
         func processes(of game: Game) -> [Int32] {
             guard let folder = game.windowsFolder?.lowercased() else { return [] }

@@ -1,18 +1,21 @@
 --- a/dlls/kernelbase/process.c
 +++ b/dlls/kernelbase/process.c
-@@ -545,6 +545,32 @@
+@@ -545,6 +545,35 @@
          app_name = name;
      }
  
-+    /* Port: Steam's web helper (Chromium) can't run its sandbox or composite on the GPU under Wine on macOS;
-+     * its window stays black. Start its browser process with the sandbox off and software compositing,
-+     * keeping SwiftShader for WebGL only. Crashpad and already-configured child processes are left alone. */
-+    /* Rockstar's launcher has the same kind of helper with the same problem: its window is there but blank. */
++    /* Port: Steam's web helper (Chromium) can't run its sandbox under Wine on macOS, and a GPU process of its own
++     * crashes at once. Start its browser process with the sandbox off and the GPU work inside that process, where
++     * it draws through Direct3D 11. Crashpad and already-configured child processes are left alone. */
++    /* Rockstar's launcher has the same kind of helper. It runs on Wine's own Direct3D, where the GPU leaves its
++     * window blank, so it composites in software and keeps SwiftShader for WebGL only. */
 +    if (tidy_cmdline && (wcsstr( tidy_cmdline, L"steamwebhelper.exe" ) || wcsstr( tidy_cmdline, L"SocialClubHelper.exe" ))
 +        && !wcsstr( tidy_cmdline, L"--type=" ) && !wcsstr( tidy_cmdline, L"--no-sandbox" ))
 +    {
-+        static const WCHAR extra[] = L" --no-sandbox --in-process-gpu --disable-gpu --disable-d3d11"
-+                                     L" --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader-webgl";
++        static const WCHAR software[] = L" --no-sandbox --in-process-gpu --disable-gpu --disable-d3d11"
++                                        L" --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader-webgl";
++        static const WCHAR gpu[] = L" --no-sandbox --in-process-gpu";
++        const WCHAR *extra = wcsstr( tidy_cmdline, L"steamwebhelper.exe" ) ? gpu : software;
 +        WCHAR override[1024];
 +        /* PORT_STEAM_CEF_ARGS replaces the default flags, for testing other combinations. */
 +        DWORD override_len = GetEnvironmentVariableW( L"PORT_STEAM_CEF_ARGS", override, ARRAY_SIZE(override) );
