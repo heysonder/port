@@ -1,65 +1,64 @@
 <!doctype html>
 <!-- The first picture in the README's "How it works". Render with a headless Chromium, transparent background:
-     chrome --headless --screenshot=how-it-works.png --window-size=1040,832 --force-device-scale-factor=2 --default-background-color=00000000 how-it-works.html -->
+     chrome --headless --screenshot=how-it-works.png --window-size=1040,846 --force-device-scale-factor=2 --default-background-color=00000000 how-it-works.html -->
 <meta charset="utf-8">
 <title>How Port runs a Windows game</title>
 <style>
-  :root { --ground:#0b0b0c; --text:#f2f1ee; --soft:#98979a; --cream:#efe3c6; --blue:#a9c7e8;
-          --zone:#15130f; --engine:#201d16; --intel:#3a3122; --mac:#1b2a3b; --plain:#202022 }
+  /* One colour each: Port is the app's cream, Rosetta amber, Iridium violet, Apple's own parts blue, the game plain. */
+  :root { --ground:#0b0b0c; --text:#f2f1ee; --cream:#efe3c6; --amber:#f0a652; --violet:#aaa4ff; --blue:#8fbcf0;
+          --rosetta:#1c150c; --iridium:#1d1b33; --wine:#322e5c; --mac:#17293d; --game:#2a2a2d; --line:#6a696e }
   * { box-sizing:border-box; margin:0 }
   html, body { background:transparent }
-  body { width:1040px; height:832px; font:15px/1.35 -apple-system, "SF Pro Text", system-ui, sans-serif; color:var(--text); -webkit-font-smoothing:antialiased }
-  .window { position:relative; width:1040px; height:832px; border-radius:26px; overflow:hidden; background:var(--ground) }
-  .window::before { content:""; position:absolute; inset:0; background:radial-gradient(620px 300px at 50% -10%, rgba(239,227,198,.07), transparent 70%) }
+  body { width:1040px; height:846px; font:15px/1.35 -apple-system, "SF Pro Text", system-ui, sans-serif; color:var(--text); -webkit-font-smoothing:antialiased }
+  .window { position:relative; width:1040px; height:846px; border-radius:26px; overflow:hidden; background:var(--ground) }
   .window > * { position:absolute }
   h1 { left:44px; top:40px; font:700 30px/1.1 -apple-system, "SF Pro Display", system-ui, sans-serif; letter-spacing:-.02em }
-  .key { right:44px; top:50px; display:flex; gap:20px; color:var(--soft); font-size:13.5px }
-  .key i { display:inline-block; width:11px; height:11px; border-radius:4px; margin-right:8px; vertical-align:-1px }
   .zone { border-radius:26px }
-  .zone .name { position:absolute; font-size:17px; font-weight:700 }
-  .zone .name span { display:block; font-size:13.5px; font-weight:400; color:var(--soft); margin-top:2px }
+  .name { position:absolute; font-size:18px; font-weight:700 }
+  .name span { display:block; font-size:14px; font-weight:400; margin-top:3px; color:var(--text); opacity:.78 }
   .box { border-radius:16px; height:68px; display:flex; flex-direction:column; align-items:center; justify-content:center }
   .box b { font-size:19px; font-weight:650; letter-spacing:-.01em }
   .box span { font-size:14px; margin-top:1px }
-  .intel { background:var(--intel) } .intel b { color:var(--cream) } .intel span { color:#c9bb98 }
-  .mac { background:var(--mac) } .mac b { color:#d7e6f6 } .mac span { color:#8fb0d2 }
-  .plain { background:var(--plain) } .plain span { color:var(--soft) }
-  .note { font-size:13.5px; color:var(--soft); white-space:nowrap }
+  .port { background:var(--cream) } .port b { color:#1a1711 } .port span { color:#5a5140 }
+  .game { background:var(--game) } .game span { color:#b9b8bc }
+  .wine { background:var(--wine) } .wine b { color:#e4e2ff } .wine span { color:#b5b0f2 }
+  .mac { background:var(--mac) } .mac b { color:#dbeafb } .mac span { color:var(--blue) }
+  .tag { transform:translate(-50%,-50%); background:var(--ground); color:var(--text); font-size:13px; font-weight:550; padding:4px 12px; border-radius:99px; white-space:nowrap; box-shadow:inset 0 0 0 1.5px var(--line) }
   svg { left:0; top:0 }
-  svg path { fill:none; stroke:#5d5c60; stroke-width:2; stroke-linejoin:round }
+  svg path { fill:none; stroke:var(--line); stroke-width:2; stroke-linejoin:round }
 </style>
 <div class="window">
   <h1>How Port runs a Windows game</h1>
-  <div class="key"><span><i style="background:#8a7648"></i>Intel code</span><span><i style="background:#4a6f96"></i>Made for your Mac</span></div>
 
-  <div class="box mac" style="left:360px; top:104px; width:320px"><b>Port</b><span>The Mac app you open</span></div>
-  <div class="note" style="left:534px; top:186px">starts Steam, which starts your game</div>
+  <div class="box port" style="left:360px; top:104px; width:320px"><b>Port</b><span>The Mac app you open</span></div>
 
-  <div class="zone" style="left:60px; top:222px; width:920px; height:376px; background:var(--zone)">
-    <div class="name" style="left:28px; top:24px">Rosetta<span>Everything in here is Intel code.<br>Rosetta translates it for your<br>Mac's chip while it runs.</span></div>
+  <div class="zone" style="left:60px; top:222px; width:920px; height:376px; background:var(--rosetta)">
+    <div class="name" style="left:28px; top:24px; color:var(--amber)">Rosetta<span>Everything in here is Intel code.<br>Rosetta translates it for your<br>Mac's chip while it runs.</span></div>
   </div>
-  <div class="box intel" style="left:360px; top:250px; width:320px"><b>Your game</b><span>The same files a PC runs, unchanged</span></div>
+  <div class="box game" style="left:360px; top:250px; width:320px"><b>Your game</b><span>The same files a PC runs, unchanged</span></div>
 
-  <div class="zone" style="left:92px; top:386px; width:856px; height:184px; background:var(--engine)">
-    <div class="name" style="left:0; right:0; top:20px; text-align:center">Iridium<span>Port's engine</span></div>
+  <div class="zone" style="left:92px; top:386px; width:856px; height:184px; background:var(--iridium)">
+    <div class="name" style="left:0; right:0; top:20px; text-align:center; color:var(--violet)">Iridium<span>Port's engine</span></div>
   </div>
-  <div class="box intel" style="left:120px; top:474px; width:340px"><b>Wine</b><span>Stands in for Windows</span></div>
-  <div class="box intel" style="left:580px; top:474px; width:340px"><b>D3DMetal</b><span>Stands in for Direct3D · by Apple</span></div>
-  <div class="note" style="left:304px; top:352px">Windows calls</div>
-  <div class="note" style="left:648px; top:352px">Direct3D calls</div>
+  <div class="box wine" style="left:120px; top:474px; width:340px"><b>Wine</b><span>Stands in for Windows</span></div>
+  <div class="box wine" style="left:580px; top:474px; width:340px"><b>D3DMetal</b><span>Stands in for Direct3D · by Apple</span></div>
 
-  <div class="note" style="left:304px; top:606px">windows, sound, input, files</div>
-  <div class="note" style="left:764px; top:606px">drawing, in Metal</div>
-  <div class="box mac" style="left:120px; top:642px; width:800px"><b>macOS and Metal</b><span>The real system and the real graphics</span></div>
-  <div class="box plain" style="left:360px; top:736px; width:320px"><b>Your Mac</b><span>Screen, speakers, chip</span></div>
+  <div class="box mac" style="left:120px; top:662px; width:800px"><b>macOS and Metal</b><span>The real system and the real graphics</span></div>
+  <div class="box mac" style="left:360px; top:754px; width:320px"><b>Your Mac</b><span>Screen, speakers, chip</span></div>
 
-  <svg width="1040" height="832" viewBox="0 0 1040 832">
-    <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 L9 5 L1 9 Z" style="fill:#5d5c60; stroke:none"/></marker></defs>
+  <svg width="1040" height="846" viewBox="0 0 1040 846">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1 L9 5 L1 9 Z" style="fill:#6a696e; stroke:none"/></marker></defs>
     <path d="M520 172 V246" marker-end="url(#a)"/>
     <path d="M470 318 V346 Q470 354 462 354 H298 Q290 354 290 362 V470" marker-end="url(#a)"/>
     <path d="M570 318 V346 Q570 354 578 354 H742 Q750 354 750 362 V470" marker-end="url(#a)"/>
-    <path d="M290 542 V638" marker-end="url(#a)"/>
-    <path d="M750 542 V638" marker-end="url(#a)"/>
-    <path d="M520 710 V732" marker-end="url(#a)"/>
+    <path d="M290 542 V658" marker-end="url(#a)"/>
+    <path d="M750 542 V658" marker-end="url(#a)"/>
+    <path d="M520 730 V750" marker-end="url(#a)"/>
   </svg>
+
+  <div class="tag" style="left:520px; top:198px">starts Steam, which starts your game</div>
+  <div class="tag" style="left:380px; top:354px; background:var(--rosetta)">Windows calls</div>
+  <div class="tag" style="left:660px; top:354px; background:var(--rosetta)">Direct3D calls</div>
+  <div class="tag" style="left:290px; top:628px">windows, sound, input, files</div>
+  <div class="tag" style="left:750px; top:628px">drawing, in Metal</div>
 </div>
