@@ -253,7 +253,6 @@ static void *watch(void *unused)
     double began = lastReport, lastTally = began; unsigned tallied = 0, stops = 0;
     for (;;)
     {
-        usleep(8000);
         double last = atomic_load(&lastFrame), t = now();
         if (t - lastTally > 15000)
         {
@@ -270,7 +269,9 @@ static void *watch(void *unused)
             reads = r; protects = p;
             lastFrames = n; freezes = 0; cost = 0; lastReport = t;
         }
-        if (!last || t - last < FREEZE_MS) continue;
+        // Asleep until the newest frame would be late: about 25 wake-ups a second while frames come, where a
+        // fixed 8 ms was 125, and a freeze is noticed the moment it becomes one.
+        if (!last || t - last < FREEZE_MS) { usleep((useconds_t)((last ? FREEZE_MS - (t - last) : FREEZE_MS) * 1000) + 500); continue; }
         if (detailed) lookAround(&before, false);
         cost += now() - t;
         while (atomic_load(&lastFrame) == last && now() - last < 5000) usleep(4000);

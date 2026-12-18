@@ -127,19 +127,29 @@ enum Engine {
             return start.count == 3 && start.first!.isASCII && start.first!.isLetter && start.dropFirst() == ":\\"
         }
 
+        /// The program a command runs, lowercased: "c:\\…\\steamwebhelper.exe" without what was passed to it. A
+        /// helper's arguments name steam.exe too, so the whole command can't say which of the two it is.
+        static func program(of command: String) -> String {
+            let command = command.lowercased()
+            return command.range(of: ".exe").map { String(command[..<$0.upperBound]) } ?? command
+        }
+
+        private static func isSteamItself(_ command: String) -> Bool {
+            let program = program(of: command)
+            return program == "steam.exe" || program.hasSuffix("\\steam.exe")
+        }
+
+        private static func isSteamHelper(_ command: String) -> Bool { program(of: command).hasSuffix("\\steamwebhelper.exe") }
+
         /// Steam's client and its browser helpers.
         var steam: [Int32] {
-            programs.filter {
-                let command = $0.command.lowercased()
-                return command.hasPrefix("steam.exe") || command.contains("\\steam.exe") || command.contains("\\steamwebhelper.exe")
-            }.map(\.pid)
+            programs.filter { Self.isSteamItself($0.command) || Self.isSteamHelper($0.command) }.map(\.pid)
         }
 
         /// Steam's browser helpers when Steam itself is gone. One of them can keep running after Steam quits.
         var strandedHelpers: [Int32] {
-            let commands = programs.map { ($0.pid, $0.command.lowercased()) }
-            guard !commands.contains(where: { $0.1.hasPrefix("steam.exe") || $0.1.contains("\\steam.exe") }) else { return [] }
-            return commands.filter { $0.1.contains("\\steamwebhelper.exe") }.map(\.0)
+            guard !programs.contains(where: { Self.isSteamItself($0.command) }) else { return [] }
+            return programs.filter { Self.isSteamHelper($0.command) }.map(\.pid)
         }
 
         /// Processes started from a game's install folder.
@@ -155,8 +165,20 @@ enum Engine {
         }
     }
 
+    private static let recent = NSLock()
+    nonisolated(unsafe) private static var recentLook: (at: Date, snapshot: Snapshot)?
+
     /// One `ps` call's view of the engine.
-    static func snapshot() -> Snapshot {
+    /// - Parameter age: a look this many seconds old or newer will do. Several things watch a game start at once;
+    ///   with this they share one `ps` where each ran its own, several times a second.
+    static func snapshot(noOlderThan age: TimeInterval = 0) -> Snapshot {
+        if age > 0, let look = recent.withLock({ recentLook }), Date().timeIntervalSince(look.at) < age { return look.snapshot }
+        let result = look()
+        recent.withLock { recentLook = (Date(), result) }
+        return result
+    }
+
+    private static func look() -> Snapshot {
         var result = Snapshot()
         let engine = Paths.wineRoot.path
         for line in Shell.output("/bin/ps", ["-axo", "pid=,command="]).split(separator: "\n") {
