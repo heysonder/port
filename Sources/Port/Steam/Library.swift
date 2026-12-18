@@ -38,11 +38,37 @@ struct Game: Identifiable, Hashable {
     /// start up differently on an NVIDIA GPU, so a game is added here once it has been tried.
     var usesMetalFX: Bool { [1422450].contains(id) }
 
-    /// The install folder as Windows sees it, with a trailing backslash: "C:\Program Files (x86)\Steam\…\".
-    var windowsFolder: String? {
-        let root = Paths.drive.path
-        guard folder.path.hasPrefix(root) else { return nil }
-        return "C:" + folder.path.dropFirst(root.count).replacingOccurrences(of: "/", with: "\\") + "\\"
+    /// The install folder as Windows may see it, each with a trailing backslash: "C:\Program Files (x86)\Steam\…\".
+    /// A library on another disk is reached through a drive letter of its own, or through Z:, which is the whole Mac,
+    /// so there can be more than one spelling.
+    var windowsFolders: [String] {
+        let path = folder.path
+        return Drives.all.compactMap { drive in
+            guard path == drive.root || path.hasPrefix(drive.root == "/" ? "/" : drive.root + "/") else { return nil }
+            let rest = drive.root == "/" ? Substring(path) : path.dropFirst(drive.root.count)
+            return drive.letter + rest.replacingOccurrences(of: "/", with: "\\") + "\\"
+        }
+    }
+}
+
+/// The cellar's drive letters and the Mac folders they stand for.
+enum Drives {
+    private static let lock = NSLock()
+    private static var cached: (at: Date, drives: [(letter: String, root: String)])?
+
+    /// Read from the cellar's `dosdevices`, and again every few seconds: Steam can be given a new library at any time.
+    static var all: [(letter: String, root: String)] {
+        lock.lock(); defer { lock.unlock() }
+        if let cached, Date().timeIntervalSince(cached.at) < 10 { return cached.drives }
+        var drives = [(letter: "C:", root: Paths.drive.path)]
+        let folder = Paths.cellar.appendingPathComponent("dosdevices")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.count == 2 && name.hasSuffix(":") {
+            let root = folder.appendingPathComponent(name).resolvingSymlinksInPath().standardizedFileURL.path
+            let letter = name.uppercased()
+            if !drives.contains(where: { $0.letter == letter && $0.root == root }) { drives.append((letter, root)) }
+        }
+        cached = (Date(), drives)
+        return drives
     }
 }
 

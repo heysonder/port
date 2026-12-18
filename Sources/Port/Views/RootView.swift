@@ -1,6 +1,26 @@
 import SwiftUI
 
 struct RootView: View {
+    private var questionTitle: String {
+        switch model.question {
+        case .restart(let game, let open): "Close \(open.formatted(.list(type: .and))) to play \(game.name)?"
+        case .stop(let open): "Stop Steam and close \(open.formatted(.list(type: .and)))?"
+        case nil: ""
+        }
+    }
+
+    private var questionMessage: String {
+        switch model.question {
+        case .restart(let game, _): "A setting changed since Steam started, so Steam has to be restarted before \(game.name) can start. Whatever is open is closed right away, without saving."
+        case .stop: "It is closed right away, without saving. To let it save, quit it from inside the game first."
+        case nil: ""
+        }
+    }
+
+    private var questionButton: String {
+        if case .restart = model.question { "Close and Play" } else { "Stop Steam" }
+    }
+
     @Environment(AppModel.self) private var model
     /// Setup and uninstalling take the whole window, with nothing of the library around them.
     private var isBare: Bool { model.needsSetup || model.uninstall != nil }
@@ -61,8 +81,14 @@ struct RootView: View {
             model.settings.appIcon.apply()   // the Dock forgets a chosen icon between launches
             while !Task.isCancelled {
                 await model.refresh()
-                try? await Task.sleep(for: .seconds(model.isBusy ? 1 : 3))
+                // Each look lists every process on the Mac and reads Steam's records. Often while something is
+                // starting or Port is in front; seldom while a game has the Mac, or nothing is running at all.
+                let pause = model.isBusy ? 1 : NSApp.isActive ? 3 : model.engineIsRunning ? 6 : 15
+                try? await Task.sleep(for: .seconds(pause))
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.refresh() }   // so coming back to Port never shows a stale window
         }
         .task(id: model.settings.checksForUpdates) {
             while model.settings.checksForUpdates, !Task.isCancelled {
@@ -72,6 +98,12 @@ struct RootView: View {
         }
         .onOpenURL { model.open($0) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in model.portWillQuit() }
+        .confirmationDialog(questionTitle, isPresented: Binding(get: { model.question != nil }, set: { if !$0 { model.question = nil } })) {
+            Button(questionButton, role: .destructive) { model.confirm() }
+            Button("Cancel", role: .cancel) { model.question = nil }
+        } message: {
+            Text(questionMessage)
+        }
         .alert("Something went wrong", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -125,7 +157,7 @@ struct StatusBar: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 if model.engineIsRunning {
-                    Button { model.stop() } label: {
+                    Button { model.askToStop() } label: {
                         Image(systemName: "stop.fill").font(.system(size: 8, weight: .bold))
                             .frame(width: 18, height: 18)
                             .background(Color.white.opacity(0.12), in: Circle())

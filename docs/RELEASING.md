@@ -6,6 +6,7 @@ Open `Port.xcodeproj` and run. From a terminal:
 
 ```
 engine/build.sh                # once: builds the engine from source and installs it (about ten minutes, 6 GB)
+engine/build.sh --fresh        # again from the download and engine/patches: for a release, or after the patches change
 scripts/build.sh --install     # Port.app into /Applications, signed ad hoc
 ```
 

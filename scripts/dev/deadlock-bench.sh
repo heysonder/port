@@ -8,7 +8,9 @@ set -u
 cd "$(dirname "$0")/../.."
 label=$1 LOAD=$2 TIME=$3; shift 3
 source scripts/dev/session.sh
-export WINEDLLOVERRIDES="winemenubuilder.exe=d;vulkan-1=b" PORT_METALFX_FILE="$P/MetalFX.txt" PORT_MOTION_BLUR_FILE="$P/MotionBlur.txt"
+# Where Port keeps the lists the engine reads: in Settings since 1.3, loose in the folder before.
+SET="$P/Settings"; [[ -d $SET ]] || SET="$P"
+export WINEDLLOVERRIDES="winemenubuilder.exe=d;vulkan-1=b" PORT_METALFX_FILE="$SET/MetalFX.txt" PORT_MOTION_BLUR_FILE="$SET/MotionBlur.txt"
 export PORT_WINE_DIRECT3D_FOR="launcher.exe;socialclubhelper.exe" PORT_GPU="${PORT_GPU:-0x2882;Apple M5 Pro (NVIDIA GeForce RTX 4060)}"
 export SteamAppId=1422450 SteamGameId=1422450
 while (( $# )) && [[ $1 != -- ]]; do export "$1"; shift; done; (( $# )) && shift

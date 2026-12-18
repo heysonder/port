@@ -101,6 +101,16 @@ final class AppModel {
     private var windowGone: [Int: Date] = [:]
     /// Games that have been quitting for long enough to offer ending them outright.
     private(set) var slowToQuit: Set<Int> = []
+    /// Games that were asked to quit and kept their window, and when. For a while after, Quit ends them outright.
+    private var stayedOpen: [Int: Date] = [:]
+
+    /// Something that would close a game that is open, waiting for a yes.
+    enum Question: Equatable {
+        /// Starting this game means restarting Steam, which closes the others.
+        case restart(for: Game, closing: [String])
+        case stop(closing: [String])
+    }
+    var question: Question?
     private var quitWatch: Task<Void, Never>?
     private var steamHider: Task<Void, Never>?
 
@@ -253,6 +263,7 @@ final class AppModel {
                 quitAsked[id] = nil
                 windowGone[id] = nil
                 slowToQuit.remove(id)
+                stayedOpen[id] = nil
                 guard let started = launchStarted[id] else { states[id] = nil; continue }
                 if steamIsUp, handedToSteam[id] != nil { sawSteam.insert(id) }
                 if sawSteam.contains(id), !snapshot.isRunning {   // Steam was closed, and the launch went with it
@@ -290,7 +301,7 @@ final class AppModel {
                 launchStarted[id] = nil
                 if hasWindow { windowGone[id] = nil } else if windowGone[id] == nil { windowGone[id] = now }
                 // A game that was asked and still has its window after a while has said no, or is asking first.
-                if let asked = quitAsked[id], hasWindow, now.timeIntervalSince(asked) > 8 { quitAsked[id] = nil }
+                if let asked = quitAsked[id], hasWindow, now.timeIntervalSince(asked) > 8 { quitAsked[id] = nil; stayedOpen[id] = now }
                 let since = [quitAsked[id], windowGone[id].flatMap { now.timeIntervalSince($0) > 1.5 ? $0 : nil }].compactMap { $0 }.min()
                 states[id] = since == nil ? .playing : .quitting
                 if let since, now.timeIntervalSince(since) > 10 { slowToQuit.insert(id) } else { slowToQuit.remove(id) }
@@ -391,8 +402,15 @@ final class AppModel {
         play(game)
     }
 
-    func play(_ game: Game) {
+    /// - Parameter closingOthers: the person has agreed that the games that are open get closed for this one.
+    func play(_ game: Game, closingOthers: Bool = false) {
         if states[game.id] == .quitting { return }
+        // Two games can be open at once. But when Steam has to be restarted first, because a setting changed since
+        // it started, every open game goes with it, and that is for the person to decide.
+        if !closingOthers, states[game.id] == nil, engineIsRunning, !sessionIsCurrent {
+            let open = openGames(except: game.id)
+            if !open.isEmpty { question = .restart(for: game, closing: open); return }
+        }
         quitAsked[game.id] = nil
         if states[game.id] == .playing {   // already running: bring it forward instead of starting a second copy
             let processes = Set(Engine.snapshot().processes(of: game))
@@ -490,15 +508,54 @@ final class AppModel {
         }
     }
 
-    /// Ends a running game outright, for when it has frozen or Cmd+Q doesn't reach it. It shows as quitting until
-    /// its processes are gone.
+    /// Quits a running game. The first time it is asked to close, as Command-Q in the game asks, so that it can
+    /// save. A game that is already quitting, or that was asked a moment ago and is still there, has frozen or
+    /// isn't listening, and is ended outright.
     func quit(_ game: Game) {
+        guard states[game.id] == .playing, !wasAskedAndStayed(game.id) else { forceQuit(game); return }
+        quitAsked[game.id] = Date()
+        states[game.id] = .quitting
+        watchQuitting()
+        Task.detached(priority: .userInitiated) {
+            Engine.askToClose(Engine.snapshot().programs(of: game).map(\.command))
+        }
+    }
+
+    /// True for a minute after a game was asked to quit and kept its window.
+    func wasAskedAndStayed(_ id: Int) -> Bool {
+        stayedOpen[id].map { Date().timeIntervalSince($0) < 60 } ?? false
+    }
+
+    /// Ends a running game outright, without a chance to save. It shows as quitting until its processes are gone.
+    func forceQuit(_ game: Game) {
         let wasOpen = states[game.id] == .playing || states[game.id] == .quitting
         endNow(game)
+        stayedOpen[game.id] = nil
         guard wasOpen else { return }
         quitAsked[game.id] = Date()
         states[game.id] = .quitting
         watchQuitting()
+    }
+
+    /// The names of the games that are open, for asking before something closes them.
+    private func openGames(except id: Int? = nil) -> [String] {
+        games.filter { $0.id != id && (states[$0.id] == .playing || states[$0.id] == .quitting) }.map(\.name)
+    }
+
+    /// Stops Steam, asking first when that would close a game.
+    func askToStop() {
+        let open = openGames()
+        if open.isEmpty { stop() } else { question = .stop(closing: open) }
+    }
+
+    /// The person said yes to `question`.
+    func confirm() {
+        defer { question = nil }
+        switch question {
+        case .restart(let game, _): play(game, closingOthers: true)
+        case .stop: stop()
+        case nil: break
+        }
     }
 
     private func endNow(_ game: Game) {
@@ -664,8 +721,13 @@ final class AppModel {
         }
     }
 
-    /// Stops Steam and every game.
-    func stop() {
+    /// Stops Steam and every game, and calls off every launch that is still on its way.
+    /// - Parameter launch: a launch that is doing the stopping itself, and carries on afterwards.
+    func stop(keeping launch: Int? = nil) {
+        // A launch waiting for Steam would otherwise start Steam again a moment after it was stopped.
+        for (id, task) in launches where id != launch { task.cancel() }
+        launches = launches.filter { $0.key == launch }
+        handedToSteam.removeAll()
         steamIsOnlyForGames = false; steamCameWithGame = false
         steamStarted = nil
         idleSince = nil
@@ -799,7 +861,7 @@ final class AppModel {
 
     /// - Parameter launch: a game being launched, whose launch carries on once Steam has stopped.
     private func stopAndWait(keeping launch: Int? = nil) async {
-        stop()
+        stop(keeping: launch)
         if let launch {   // stopping drops every launch; this one is still under way
             launchStarted[launch] = Date()
             states[launch] = starting(launch, at: .steam)
