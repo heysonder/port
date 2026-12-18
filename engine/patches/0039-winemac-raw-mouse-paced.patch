@@ -1,0 +1,132 @@
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -171,6 +171,9 @@
+     WineWindow* window;             // where the movement goes; NULL when off
+     double restX, restY;            // fractions not sent yet
+     unsigned int cursorEvents;      // cursor movements since the mouse last reported
++    int heldX, heldY;               // whole counts waiting to be sent
++    double lastSent;                // when movement was last sent on
++    BOOL sendPlanned;               // a later send of what is held has been arranged
+     // For the log
+     unsigned int reports, events, fallbacks;
+     double counts, cursorCounts, moving, lastReport, lastLog;
+@@ -185,48 +188,83 @@
+     rawMouse.counts = rawMouse.cursorCounts = rawMouse.moving = 0;
+ }
+ 
++// Port: movement is sent on to the program at most once every RAW_MOUSE_PACE seconds. A fast mouse reports up to a
++// thousand times a second, and each event sent costs the program's window thread a wake-up and calls to the
++// server; several hundred of those a second took time from the frames themselves. What arrives in between is added
++// up, so no movement is lost, and whatever is held when the mouse stops is sent a moment later.
++#define RAW_MOUSE_PACE 0.004
++
++static void raw_mouse_send(double now)      // with the lock held; lets go of it
++{
++    WineWindow* window = [rawMouse.window retain];
++    int x = rawMouse.heldX, y = rawMouse.heldY;
++
++    rawMouse.heldX = rawMouse.heldY = 0;
++    rawMouse.lastSent = now;
++    os_unfair_lock_unlock(&rawMouse.lock);
++
++    if (window && (x || y))
++    {
++        macdrv_event* event = macdrv_create_event(MOUSE_MOVED_RELATIVE, window);
++        event->mouse_moved.x = x;
++        event->mouse_moved.y = y;
++        event->mouse_moved.time_ms = [[WineApplicationController sharedController] ticksForEventTime:now];
++        [window.queue postEvent:event];
++        macdrv_release_event(event);
++    }
++    [window release];
++}
++
+ static void raw_mouse_moved(float deltaX, float deltaY)
+ {
+     @autoreleasepool
+     {
+         double now = [[NSProcessInfo processInfo] systemUptime];
+-        WineWindow* window = nil;
+-        int x = 0, y = 0;
++        int x, y;
+ 
+         os_unfair_lock_lock(&rawMouse.lock);
+         rawMouse.cursorEvents = 0;
+-        if (rawMouse.window)
++        if (!rawMouse.window)
+         {
+-            rawMouse.restX += deltaX;
+-            rawMouse.restY -= deltaY;       // up is positive here
+-            x = rawMouse.restX;
+-            y = rawMouse.restY;
+-            rawMouse.restX -= x;
+-            rawMouse.restY -= y;
+-            window = [rawMouse.window retain];
++            os_unfair_lock_unlock(&rawMouse.lock);
++            return;
++        }
+ 
+-            rawMouse.reports++;
+-            rawMouse.counts += fabs(deltaX) + fabs(deltaY);
+-            if (now - rawMouse.lastReport < 0.1) rawMouse.moving += now - rawMouse.lastReport;
+-            rawMouse.lastReport = now;
+-            if (now - rawMouse.lastLog > 10)
+-            {
+-                raw_mouse_log();
+-                rawMouse.lastLog = now;
+-            }
++        rawMouse.restX += deltaX;
++        rawMouse.restY -= deltaY;       // up is positive here
++        x = rawMouse.restX;
++        y = rawMouse.restY;
++        rawMouse.restX -= x;
++        rawMouse.restY -= y;
++        rawMouse.heldX += x;
++        rawMouse.heldY += y;
++
++        rawMouse.reports++;
++        rawMouse.counts += fabs(deltaX) + fabs(deltaY);
++        if (now - rawMouse.lastReport < 0.1) rawMouse.moving += now - rawMouse.lastReport;
++        rawMouse.lastReport = now;
++        if (now - rawMouse.lastLog > 10)
++        {
++            raw_mouse_log();
++            rawMouse.lastLog = now;
+         }
+-        os_unfair_lock_unlock(&rawMouse.lock);
+ 
+-        if (x || y)
++        if (now - rawMouse.lastSent >= RAW_MOUSE_PACE)
++            raw_mouse_send(now);
++        else
+         {
+-            macdrv_event* event = macdrv_create_event(MOUSE_MOVED_RELATIVE, window);
+-            event->mouse_moved.x = x;
+-            event->mouse_moved.y = y;
+-            event->mouse_moved.time_ms = [[WineApplicationController sharedController] ticksForEventTime:now];
+-            [window.queue postEvent:event];
+-            macdrv_release_event(event);
++            if (!rawMouse.sendPlanned && (rawMouse.heldX || rawMouse.heldY))
++            {
++                rawMouse.sendPlanned = TRUE;
++                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((RAW_MOUSE_PACE - (now - rawMouse.lastSent)) * NSEC_PER_SEC)),
++                               dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
++                    os_unfair_lock_lock(&rawMouse.lock);
++                    rawMouse.sendPlanned = FALSE;
++                    raw_mouse_send([[NSProcessInfo processInfo] systemUptime]);
++                });
++            }
++            os_unfair_lock_unlock(&rawMouse.lock);
+         }
+-        [window release];
+     }
+ }
+ 
+@@ -1673,6 +1711,7 @@
+             [rawMouse.window autorelease];
+             rawMouse.window = [window retain];
+             rawMouse.restX = rawMouse.restY = 0;
++            rawMouse.heldX = rawMouse.heldY = 0;
+         }
+         if (changed && !window) raw_mouse_log();
+         if (changed && window)

@@ -24,6 +24,7 @@ final class AppModel {
             guard settings != oldValue else { return }
             settings.save()
             if settings.motionBlur != oldValue.motionBlur { settings.motionBlur.tellEngine() }
+            if settings.competitive != oldValue.competitive { settings.tellEngineAboutCompetitive() }
             if settings.appIcon != oldValue.appIcon { settings.appIcon.apply() }
             if settings.libraryStyle != oldValue.libraryStyle { viewing = nil }
             ScrollGlide.isOn = settings.smoothScrolling
@@ -889,6 +890,7 @@ final class AppModel {
             session.fullScreen = settings.fullScreen.rawValue
             session.liveSettings = true
             settings.motionBlur.tellEngine()
+            settings.tellEngineAboutCompetitive()
             Library.tellEngineAboutMetalFX(games)
             session.retina = drawsRetina
             awaitingSession = true

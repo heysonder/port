@@ -1,0 +1,66 @@
+--- a/dlls/winemac.drv/d3dmetal_objc.m
++++ b/dlls/winemac.drv/d3dmetal_objc.m
+@@ -306,6 +306,7 @@
+     BOOL _blurAskedOnly, _blurAsked;           /* what the layer's user last set framebufferOnly to */
+     BOOL _blurForced;                          /* framebufferOnly is off because of the blur, not because it was asked */
+     int _blurIdle;                             /* frames since the blur was switched off with its textures still held */
++    CFTimeInterval _presentChecked;            /* when it was last looked into whether to tell it */
+     CFTimeInterval _presentPosted;             /* when the window's thread was last told of a frame */
+ }
+ 
+@@ -511,8 +512,38 @@
+             [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+             [encoder endEncoding];
+         }
++    }
++
++    /* Port: competitive mode. A layer keeps three drawables by default, and a frame can wait behind two others
++     * before it is seen. With two there is one less to wait behind: less delay between hand and screen, at the
++     * price of the game waiting for a drawable more often. Port's setting is a file named competitive beside the
++     * motion blur's; PORT_COMPETITIVE=1 does the same. */
++    static BOOL port_competitive(void)
++    {
++        static BOOL on;
++        static dispatch_once_t once;
++        dispatch_once(&once, ^{
++            const char *setting = getenv("PORT_COMPETITIVE"), *blur = getenv("PORT_MOTION_BLUR_FILE");
++            if (setting) on = !strcmp(setting, "1");
++            else if (blur)
++                on = [[NSFileManager defaultManager] fileExistsAtPath:[[[NSString stringWithUTF8String:blur]
++                         stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"competitive"]];
++            if (on) fprintf(stderr, "port competitive: on, two drawables\n");
++        });
++        return on;
+     }
+ 
++    - (instancetype) init
++    {
++        if ((self = [super init]) && port_competitive()) [super setMaximumDrawableCount:2];
++        return self;
++    }
++
++    - (void) setMaximumDrawableCount:(NSUInteger)count
++    {
++        [super setMaximumDrawableCount:port_competitive() ? 2 : count];
++    }
++
+     /* Extend [CAMetalLayer nextDrawable] so client_surface_present() can be
+      * called for the corresponding client_surface.
+      */
+@@ -536,11 +567,14 @@
+             contentView = NSClassFromString(@"WineContentView");
+             wineWindow = NSClassFromString(@"WineWindow");
+         });
+-        if ([self.delegate isKindOfClass:metalView])
++        CFTimeInterval now = CACurrentMediaTime();
++        /* Looked into ten times a second, not for every frame: a view that has just been hidden waits a tenth of
++         * a second at most, and the frames in between pay for reading the clock and nothing else. */
++        if (now - _presentChecked > 0.1 && [self.delegate isKindOfClass:metalView])
+         {
+             NSView* view = (NSView *)self.delegate;
+             NSView* content = view.superview;
+-            CFTimeInterval now = CACurrentMediaTime();
++            _presentChecked = now;
+             if ((content.hidden || now - _presentPosted > 1.0) &&
+                 [content isKindOfClass:contentView] && [view.window isKindOfClass:wineWindow])
+             {

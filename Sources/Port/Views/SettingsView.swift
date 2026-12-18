@@ -274,6 +274,10 @@ private struct AdvancedSettings: View {
                 }
             }
             Section("Experiments") {
+                Toggle(isOn: $model.settings.competitive) {
+                    Text("Competitive mode")
+                    Text("Less delay between your hand and the screen, for a little less frame rate. Takes effect the next time a game starts.")
+                }
                 Picker(selection: $model.settings.motionBlur) {
                     ForEach(MotionBlur.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
