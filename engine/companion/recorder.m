@@ -117,7 +117,7 @@ static void watchFrames(void)
         note(DRAWABLE, start, 0);
         atomic_store(&frameThread, threadID());
         double end = now(), took = end - atomic_exchange(&lastFrame, end);
-        if (took < 5000) atomic_fetch_add(&paces[took < PACES / 4 ? (int)(took * 4) : PACES - 1], 1);
+        if (took >= 0 && took < 5000) atomic_fetch_add(&paces[took < PACES / 4 ? (int)(took * 4) : PACES - 1], 1);
         atomic_fetch_add(&frames, 1);
         return result;
     }));

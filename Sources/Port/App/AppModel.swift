@@ -76,6 +76,8 @@ final class AppModel {
     private var steamStarted: Date?
     private var launchStarted: [Int: Date] = [:]
     private var launches: [Int: Task<Void, Never>] = [:]
+    /// Counts presses of stop, so that a start still getting ready when one came can tell.
+    private var stopsAsked = 0
     /// Launches that were cancelled after Steam had been asked, until the game can no longer turn up.
     private var callingOff: [Int: Task<Void, Never>] = [:]
     /// How far a launch has got. It only ever moves forward, so the status never seems to go back a step
@@ -522,6 +524,11 @@ final class AppModel {
     }
 
     /// True for a minute after a game was asked to quit and kept its window.
+    /// What a button that ends this game does now, in its own words: `quit` asks once, then ends it outright.
+    func quitWording(for game: Game) -> String {
+        states[game.id] == .quitting || wasAskedAndStayed(game.id) ? "Force Quit" : "Quit Game"
+    }
+
     func wasAskedAndStayed(_ id: Int) -> Bool {
         stayedOpen[id].map { Date().timeIntervalSince($0) < 60 } ?? false
     }
@@ -749,6 +756,7 @@ final class AppModel {
     /// Puts every setting back to how Port comes.
     func resetSettings() {
         let (retina, ratings) = (settings.retina, settings.ratings)
+        stopsAsked += 1
         settings = Settings()
         settings.ratings = ratings   // an opinion, not a setting
         if retina != settings.retina { setRetina(settings.retina) }
@@ -864,7 +872,10 @@ final class AppModel {
         stop(keeping: launch)
         if let launch {   // stopping drops every launch; this one is still under way
             launchStarted[launch] = Date()
+            let stops = stopsAsked
             states[launch] = starting(launch, at: .steam)
+            // Getting ready can take a while. Called off or stopped meanwhile: Steam is not started after all.
+            guard !Task.isCancelled, stops == stopsAsked else { return }
         }
         steamIsStopping = true
         defer { steamIsStopping = false }
