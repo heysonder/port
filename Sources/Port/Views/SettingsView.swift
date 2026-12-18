@@ -241,35 +241,7 @@ private struct AdvancedSettings: View {
     var body: some View {
         @Bindable var model = model
         Form {
-            Section("Looking into problems") {
-                Toggle(isOn: $model.settings.recordsFreezes) {
-                    Text("Record freezes")
-                    Text("When a game freezes, the log notes what it was doing. Applies the next time you press Play.")
-                }
-                LabeledContent("Log") {
-                    Button("Show in Finder") { model.reveal(Paths.logs.appendingPathComponent("steam.log")) }
-                }
-                LabeledContent {
-                    Button("Show in Finder") { model.reveal(Paths.drive) }
-                } label: {
-                    Text("Windows files")
-                    Text("The C: drive that Steam and your games live on.")
-                }
-            }
-            Section {
-                Picker(selection: $model.settings.motionBlur) {
-                    ForEach(MotionBlur.allCases, id: \.self) { Text($0.title).tag($0) }
-                } label: {
-                    Text("Added motion blur")
-                    Text(blurDetail)
-                }
-                .pickerStyle(.segmented)
-            } header: {
-                Text("Experiments")
-            } footer: {
-                Text("For games without a motion blur setting of their own. Changes in a running game within a second.")
-            }
-            Section {
+            Section("Updates") {
                 LabeledContent {
                     if let update = model.updater.available {
                         Button("Get Port \(update.version)…") { model.open(.update(update)); openWindow(id: "main") }
@@ -278,20 +250,37 @@ private struct AdvancedSettings: View {
                     }
                 } label: {
                     Text("Port \(version)")
-                    if let last = model.updater.lastCheck { Text(last) }
-                }
-                if let engine = engineVersion {
-                    LabeledContent("Engine") { Text("Iridium \(engine)") }
+                    Text([engineVersion.map { "Iridium \($0) engine" }, model.updater.lastCheck].compactMap { $0 }.joined(separator: " · "))
                 }
                 Toggle(isOn: $model.settings.checksForUpdates) {
                     Text("Look for updates")
-                    Text("Port checks GitHub a few times a day and shows a button when there's a new version. Nothing installs until you click it.")
+                    Text("Nothing installs until you click.")
                 }
-                LabeledContent {
-                    Button("Reset…") { asksToReset = true }
+            }
+            Section("Looking into problems") {
+                Toggle(isOn: $model.settings.recordsFreezes) {
+                    Text("Record freezes")
+                    Text("The log notes what a game was doing when it froze.")
+                }
+                LabeledContent("Log") {
+                    Button("Show in Finder") { model.reveal(Paths.logs.appendingPathComponent("steam.log")) }
+                }
+                LabeledContent("Windows files") {
+                    Button("Show in Finder") { model.reveal(Paths.drive) }
+                }
+            }
+            Section("Experiments") {
+                Picker(selection: $model.settings.motionBlur) {
+                    ForEach(MotionBlur.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
-                    Text("Reset settings")
-                    Text("Your games and Steam account stay as they are.")
+                    Text("Added motion blur")
+                    Text(blurDetail)
+                }
+                .pickerStyle(.segmented)
+            }
+            Section {
+                LabeledContent("Reset settings") {
+                    Button("Reset…") { asksToReset = true }
                 }
             }
         }
