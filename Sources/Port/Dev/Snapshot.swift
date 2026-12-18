@@ -20,7 +20,8 @@ enum Snapshot {
     static func render(to path: String, demo useDemo: Bool, install: Bool = false, preview: Int? = nil, game: Int? = nil, more: Bool = false, settings: SettingsView.Pane? = nil, post: String? = nil) {
         _ = NSApplication.shared
         let size = settings != nil ? NSSize(width: SettingsView.width, height: 620) : NSSize(width: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WIDTH"].flatMap(Double.init) ?? 1040, height: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_HEIGHT"].flatMap(Double.init) ?? (more ? 1500 : 680))
-        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo : nil)
+        let uninstalls = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_UNINSTALL"] != nil   // its wall shows the real games' icons
+        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo : uninstalls ? Library.scan() : nil)
         model.viewing = game
         model.showsMoreInfo = more
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SETUP"] != nil { model.setup.start() }

@@ -83,7 +83,7 @@ enum Uninstall {
 
 /// The uninstall screens, from the choice to the goodbye.
 @MainActor @Observable final class UninstallFlow {
-    enum Phase { case choosing, running, done }
+    enum Phase: Equatable { case choosing, running, done }
     var phase = Phase.choosing
     var keepsGames = true
     /// Room taken by the cellar, and by everything else. Unknown until measured.

@@ -99,12 +99,20 @@ struct Achievement: Identifiable, Equatable, Sendable {
 }
 
 private extension Achievement {
+    /// Steam notes some pictures at an address only its own window can open ("steamloopback.host"), once it has
+    /// its own copy of them. The same file is on Steam's picture server under the same name.
+    static func picture(_ address: String, game: Int) -> URL? {
+        guard let url = URL(string: address) else { return nil }
+        guard url.host == "steamloopback.host" else { return url }
+        return URL(string: "https://shared.steamstatic.com/community_assets/images/apps/\(game)/\(url.lastPathComponent)")
+    }
+
     init?(_ item: [String: Any], game: Int) {
         guard let id = item["strID"] as? String, let name = item["strName"] as? String, !name.isEmpty else { return nil }
         let got = item["bAchieved"] as? Bool == true
         if !got, item["bHidden"] as? Bool == true { return nil }   // meant to be a surprise
         self.init(id: "\(game) \(id)", game: game, name: name, detail: item["strDescription"] as? String ?? "",
-                  image: (item["strImage"] as? String).flatMap(URL.init(string:)),
+                  image: (item["strImage"] as? String).flatMap { Self.picture($0, game: game) },
                   unlocked: got ? (item["rtUnlocked"] as? Double).map(Date.init(timeIntervalSince1970:)) : nil,
                   current: item["flCurrentProgress"] as? Double ?? 0, goal: item["flMaxProgress"] as? Double ?? 0, players: item["flAchieved"] as? Double ?? 0)
     }
