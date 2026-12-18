@@ -8,6 +8,11 @@ struct GameBanner: View {
     var remote: URL?
     /// A game that isn't installed, whose title comes from the store too.
     var isOffer = false
+    /// A card on a page of other things, as on Home: shorter, rounded, with room around it. The game's own page has
+    /// the banner edge to edge, and the two should not be taken for each other.
+    var isCard = false
+    /// A line under the title, on a card.
+    var caption: String?
     /// Told once the picture has been looked for.
     var found: (CGImage?) -> Void = { _ in }
 
@@ -19,11 +24,32 @@ struct GameBanner: View {
     @State private var hasLookedForArt = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let bannerHeight: CGFloat = 300
+    private var bannerHeight: CGFloat { isCard ? 210 : 300 }
 
     var body: some View {
+        if isCard { card } else { whole }
+    }
+
+    private var card: some View {
         picture
-            .overlay { reflection.offset(y: -Self.bannerHeight) }
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.2), .init(color: .black.opacity(0.82), location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 10) {
+                    title
+                    if let caption { Text(caption).font(.system(size: 13)).foregroundStyle(.white.opacity(0.7)) }
+                }
+                .padding(22)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .task(id: id) { await loadArt() }
+    }
+
+    private var whole: some View {
+        picture
+            .overlay { reflection.offset(y: -bannerHeight) }
             .overlay {
                 LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: Theme.background, location: 1)],
                                startPoint: .top, endPoint: .bottom)
@@ -77,7 +103,7 @@ struct GameBanner: View {
 
     private var picture: some View {
         Color.clear
-            .frame(height: Self.bannerHeight)
+            .frame(height: bannerHeight)
             .overlay {
                 if let banner {
                     Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill)
@@ -95,7 +121,7 @@ struct GameBanner: View {
     @ViewBuilder private var title: some View {
         if let logo {
             Image(decorative: logo, scale: 1).resizable().aspectRatio(contentMode: .fit)
-                .frame(maxWidth: 320, maxHeight: 120, alignment: .bottomLeading)
+                .frame(maxWidth: isCard ? 240 : 320, maxHeight: isCard ? 70 : 120, alignment: .bottomLeading)
                 .shadow(color: .black.opacity(0.5), radius: 12)
                 .blur(radius: bannerBlur / 3)
                 .accessibilityElement().accessibilityLabel(name)

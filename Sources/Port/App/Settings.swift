@@ -83,6 +83,8 @@ struct Settings: Codable, Equatable {
     var showsThisWeek = true
     var showsAchievements = true
     var showsNews = true
+    /// Home opens with the latest game's banner across the whole top, as it did up to 1.4, where now it is a card.
+    var largeHomeBanner = false
     /// Motion blur the engine adds to games.
     var motionBlur = MotionBlur.off
     /// Show the game being played as your Discord status.
@@ -115,6 +117,7 @@ struct Settings: Codable, Equatable {
         showsThisWeek = (try? values.decode(Bool.self, forKey: .showsThisWeek)) ?? true
         showsAchievements = (try? values.decode(Bool.self, forKey: .showsAchievements)) ?? true
         showsNews = (try? values.decode(Bool.self, forKey: .showsNews)) ?? true
+        largeHomeBanner = (try? values.decode(Bool.self, forKey: .largeHomeBanner)) ?? false
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
