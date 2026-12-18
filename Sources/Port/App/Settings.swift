@@ -88,7 +88,7 @@ struct Settings: Codable, Equatable {
     /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
     var retina = true
     /// Where games that fill the screen go.
-    var fullScreen = FullScreen.desktop
+    var fullScreen = FullScreen.belowNotch
     var libraryStyle = LibraryStyle.sidebar
     /// Ease Port's own pages along between the trackpad's reports.
     var smoothScrolling = true
@@ -115,7 +115,7 @@ struct Settings: Codable, Equatable {
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
-        fullScreen = (try? values.decode(FullScreen.self, forKey: .fullScreen)) ?? .desktop
+        fullScreen = (try? values.decode(FullScreen.self, forKey: .fullScreen)) ?? .belowNotch
         libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .sidebar
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
