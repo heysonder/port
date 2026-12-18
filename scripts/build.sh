@@ -20,6 +20,12 @@ if ! xcodebuild -project Port.xcodeproj -scheme Port -configuration Release -der
   echo "The build failed. Full log: build/xcodebuild.log" >&2
   exit 1
 fi
+# An engine packed by an earlier --with-engine build stays in Xcode's folder. Left in an ordinary build it is taken
+# for this app's own, and Port puts it in place of the installed one, however old it is.
+if [[ $ENGINE == 0 ]]; then
+  rm -f build/xcode/Build/Products/Release/Port.app/Contents/Resources/Engine.aar \
+        build/xcode/Build/Products/Release/Port.app/Contents/Resources/EngineVersion.txt
+fi
 rm -rf build/Port.app
 cp -R build/xcode/Build/Products/Release/Port.app build/Port.app
 echo "Built build/Port.app ($(du -sh build/Port.app | cut -f1))"

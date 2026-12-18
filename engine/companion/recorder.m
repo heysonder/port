@@ -5,6 +5,7 @@
 // looks at what each thread has been doing. It never pauses a thread.
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <libproc.h>
@@ -104,6 +105,50 @@ static _Atomic unsigned frames;
 #define PACES 400
 static _Atomic unsigned paces[PACES];   // how many frames took how long, in quarters of a millisecond
 
+// MARK: When frames reach the screen
+//
+// The time between calls for the next drawable says how fast the game is drawing. What is seen is when each frame
+// is put on the screen, which macOS reports for every drawable. With the recorder on, those times are gathered
+// and the log gets a line a minute: the usual gap between frames, and the gaps the slowest few had.
+//
+// Asking macOS for those times is not free of effect: in Deadlock it held the game to the display's 120 a second
+// where it had been drawing 135. So it is done only when asked for (a file named pace-shown beside Port's other
+// settings), and the line a minute is otherwise made from the gaps between frames drawn.
+static bool detailed, askShown;
+static _Atomic double lastShown;
+static _Atomic unsigned shown[PACES], dropped, drawn[PACES];
+
+static void watchShown(void *drawable)
+{
+    static SEL add, when;
+    if (!add) { when = sel_registerName("presentedTime"); add = sel_registerName("addPresentedHandler:"); }
+    ((void (*)(id, SEL, void (^)(id)))objc_msgSend)((id)drawable, add, ^(id presented) {
+        double at = ((double (*)(id, SEL))objc_msgSend)(presented, when) * 1000;
+        if (at <= 0) { atomic_fetch_add(&dropped, 1); return; }    // never shown
+        double gap = at - atomic_exchange(&lastShown, at);
+        if (gap > 0 && gap < 5000) atomic_fetch_add(&shown[gap < PACES / 4 ? (int)(gap * 4) : PACES - 1], 1);
+    });
+}
+
+/// The gap, in ms, that the given share of the frames kept within.
+static double within(const unsigned *counts, unsigned all, double share)
+{
+    unsigned seen = 0;
+    for (int i = 0; i < PACES; i++) if ((seen += counts[i]) >= all * share) return (i + 0.5) / 4;
+    return PACES / 4;
+}
+
+static void reportPace(_Atomic unsigned *from, const char *what, unsigned lost)
+{
+    unsigned counts[PACES], all = 0;
+    for (int i = 0; i < PACES; i++) all += counts[i] = atomic_exchange(&from[i], 0);
+    if (all < 100) return;
+    double mid = within(counts, all, 0.5);
+    fprintf(stderr, "port pace: %u frames %s, usual gap %.2f ms (%.0f fps); 95%% within %.2f ms, 99%% within %.2f, 99.9%% within %.2f; over 25 ms: %u; not shown: %u\n",
+            all, what, mid, 1000 / mid, within(counts, all, 0.95), within(counts, all, 0.99), within(counts, all, 0.999),
+            ({ unsigned n = 0; for (int i = 100; i < PACES; i++) n += counts[i]; n; }), lost);
+}
+
 static void watchFrames(void)
 {
     Class layer = objc_getClass("CAMetalLayer");
@@ -114,10 +159,16 @@ static void watchFrames(void)
     method_setImplementation(method, imp_implementationWithBlock(^void *(void *self) {
         double start = now();
         void *result = original(self, selector);
+        if (askShown && result) watchShown(result);
         note(DRAWABLE, start, 0);
         atomic_store(&frameThread, threadID());
         double end = now(), took = end - atomic_exchange(&lastFrame, end);
-        if (took >= 0 && took < 5000) atomic_fetch_add(&paces[took < PACES / 4 ? (int)(took * 4) : PACES - 1], 1);
+        if (took >= 0 && took < 5000)
+        {
+            int pace = took < PACES / 4 ? (int)(took * 4) : PACES - 1;
+            atomic_fetch_add(&paces[pace], 1);
+            if (detailed) atomic_fetch_add(&drawn[pace], 1);
+        }
         atomic_fetch_add(&frames, 1);
         return result;
     }));
@@ -217,7 +268,7 @@ static void report(const struct look *before, const struct look *after, double f
 #undef ADD
 }
 
-static bool detailed;          // PORT_RECORD_FREEZES: time calls and say in the log what each freeze was
+// detailed, above, is PORT_RECORD_FREEZES: time calls and say in the log what each freeze was
 static char tallyFile[1024];   // PORT_SESSIONS/<app id>.txt: a line every 15 seconds, which Port rates the game by
 
 /// The frame rate that all but the slowest hundredth of the frames since the last time kept up.
@@ -267,6 +318,8 @@ static void *watch(void *unused)
             static unsigned reads, protects; unsigned r = atomic_load(&count[READ]), p = atomic_load(&count[PROTECT]);
             if (detailed && n != lastFrames) fprintf(stderr, "port freeze: timed %u file reads and %u memory protection calls\n", r - reads, p - protects);
             reads = r; protects = p;
+            if (detailed) reportPace(drawn, "drawn", 0);
+            if (askShown) reportPace(shown, "shown", atomic_exchange(&dropped, 0));
             lastFrames = n; freezes = 0; cost = 0; lastReport = t;
         }
         // Asleep until the newest frame would be late: about 25 wake-ups a second while frames come, where a
@@ -299,6 +352,12 @@ void startRecorder(int game)
     const char *sessions = getenv("PORT_SESSIONS");
     if (sessions) snprintf(tallyFile, sizeof(tallyFile), "%s/%d.txt", sessions, game);
     detailed = getenv("PORT_RECORD_FREEZES") != NULL;
+    const char *blur = getenv("PORT_MOTION_BLUR_FILE"), *slash = blur ? strrchr(blur, '/') : NULL;
+    if (detailed && slash)
+    {
+        char file[1024]; snprintf(file, sizeof(file), "%.*s/pace-shown", (int)(slash - blur), blur);
+        askShown = access(file, F_OK) == 0;
+    }
     if (!sessions && !detailed) return;
     mach_timebase_info_data_t base; mach_timebase_info(&base);
     toMs = (double)base.numer / base.denom / 1e6;
