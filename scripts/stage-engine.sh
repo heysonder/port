@@ -13,6 +13,10 @@ rm -rf "$TO"; mkdir -p "$TO"
 # Only these two. d3dmetal-4, if there is one, is a beta and not ours to hand out.
 cp -R "$FROM/wine" "$FROM/d3dmetal" "$TO/"
 # Anything built since it was installed, so that the engine is what engine/patches builds.
+if [[ -f engine/work/build/dlls/ntdll/x86_64-windows/ntdll.dll ]]; then
+  cp engine/work/build/dlls/ntdll/x86_64-windows/ntdll.dll "$TO/wine/lib/wine/x86_64-windows/ntdll.dll"
+  /opt/homebrew/opt/mingw-w64/bin/x86_64-w64-mingw32-strip --strip-debug "$TO/wine/lib/wine/x86_64-windows/ntdll.dll"
+fi
 if [[ -f engine/work/build/dlls/ntdll/i386-windows/ntdll.dll ]]; then
   cp engine/work/build/dlls/ntdll/i386-windows/ntdll.dll "$TO/wine/lib/wine/i386-windows/ntdll.dll"
   /opt/homebrew/opt/mingw-w64/bin/i686-w64-mingw32-strip --strip-debug "$TO/wine/lib/wine/i386-windows/ntdll.dll"
