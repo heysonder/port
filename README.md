@@ -2,11 +2,12 @@
 
 Play Windows Steam games on your Mac.
 
-> **Port is in beta.** It works well for the games it has been tried with, but expect rough edges: some games won't
-> start, some settings will change, and an update may occasionally break something that worked. If it does, please
-> [open an issue](https://github.com/heysonder/port/issues).
+![beta](https://img.shields.io/badge/status-beta-orange) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue) ![AI was used](https://img.shields.io/badge/AI-was%20used-8A2BE2)
 
 ![Port's Home page](docs/images/home.png)
+
+> **Port is in beta.** It works well for the games it has been tried with, but some games won't start and an update
+> may break something that worked. If one does, please [open an issue](https://github.com/heysonder/port/issues).
 
 ## Install
 
@@ -44,25 +45,22 @@ Port has no accounts and no tracking. You sign in on Steam's own window, so Port
 ## How it works
 
 A Windows game expects Windows, an Intel processor and Direct3D. A Mac has none of the three, so Port puts a
-translator in front of each, and then stays out of the way.
+translator in front of each.
 
-| The game asks for | What answers | |
-|---|---|---|
-| Windows | **Wine** | Carries out each Windows request with its macOS equivalent. Nothing is emulated and Windows itself is never installed. |
-| Direct3D 11 and 12 | **D3DMetal** | Apple's translator from the Game Porting Toolkit turns the game's drawing into Metal, the Mac's own graphics. |
-| An Intel processor | **Rosetta** | macOS translates the game's Intel code for Apple silicon as it runs. |
-| Steam | **Steam for Windows** | The real thing, running inside Wine and kept out of sight. |
+| The game asks for | What answers |
+|---|---|
+| Windows | **Wine** carries out each Windows request with its macOS equivalent. Nothing is emulated, and Windows is never installed. |
+| Direct3D | **D3DMetal**, from Apple's Game Porting Toolkit, turns the game's drawing into Metal. |
+| An Intel processor | **Rosetta** translates the game's Intel code for Apple silicon as it runs. |
+| Steam | **Steam for Windows**, the real thing, running inside Wine and kept out of sight. |
 
-Together the first three are Port's engine, called Iridium. It is built from the Wine source CodeWeavers publishes
-for CrossOver, with about thirty changes of Port's own in [`engine/patches`](engine/patches): raw mouse input, sound
-that doesn't crackle, Command-Q that lets a game save, a proper Dock icon for each game, full-screen games that behave
-like Mac apps, and fixes for particular games.
+Wine and D3DMetal together are Port's engine, Iridium. The app itself is Swift: it sets the engine up, reads your
+library, and has Steam install and start games without showing its window.
 
-The app you see is written in Swift. It sets the engine up the first time, reads your library from Steam's own files,
-asks Steam to install and start games without showing its window, and keeps a record of how each one ran.
-
-Everything lives in `~/Library/Application Support/Port`, and Settings > Advanced > Uninstall Port removes all of it.
-The longer version, with the reason for every patch, is in [docs/ENGINEERING.md](docs/ENGINEERING.md).
+- **[How each layer works](docs/ENGINEERING.md)**: the game, Wine, D3DMetal, Rosetta and the app, one at a time.
+- **[The engine's patches](docs/PATCHES.md)**: all 31 changes Port makes to Wine, and why. Wine doesn't accept
+  AI-written code, so Port reports what it finds upstream instead of sending patches.
+- **[Building and releasing](docs/RELEASING.md)**
 
 ## Credits
 
@@ -78,18 +76,6 @@ Port is a small layer on a great deal of other people's work. Thank you to:
 
 If your work is in Port and isn't named here, that's a mistake: please open an issue and it will be fixed.
 
-## Made with AI
-
-![Made with AI](https://img.shields.io/badge/made%20with-AI-8A2BE2)
-
-Port was built with a lot of help from AI. Much of its code was written by AI, working from one person's design and
-direction, and tested by playing real games on a real Mac. You deserve to know that before you run it. The source is
-all here to read, and if you find something wrong or careless, please say so: it will be taken seriously and fixed.
-
-## More
-
-[Engineering notes](docs/ENGINEERING.md) · [Glossary](docs/GLOSSARY.md) · [Building a release](docs/RELEASING.md) · [Third-party notices](Sources/Port/Licenses/Third-Party%20Notices.txt)
-
 ## License
 
 Port is open source, under the [GNU Affero General Public License, version 3](LICENSE). You may use it, change it and
@@ -100,4 +86,4 @@ Two things the license doesn't cover: the name "Port" and its icon, which a chan
 own; and D3DMetal inside the released app, which is Apple's and may only be passed on non-commercially, under
 [Apple's license](Sources/Port/Licenses/Apple%20Game%20Porting%20Toolkit%20License.pdf).
 
-Port is free, and isn't made or endorsed by Valve, Apple, CodeWeavers or the Wine project.
+AI was used in making Port. It is free, and isn't made or endorsed by Valve, Apple, CodeWeavers or the Wine project.
