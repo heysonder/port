@@ -68,6 +68,8 @@ final class AppModel {
     private var steamIsOnlyForGames = false
     private var didWarmUp = false
     private var idleSince: Date?
+    /// Set while Port is being uninstalled. Nothing else runs then: it would put files back.
+    var uninstall: UninstallFlow?
     private var strandedSince: Date?
     private var warmUp: Task<Void, Never>?
     /// When this Port started Steam. A Steam that is still coming up can lose a launch it is handed.
@@ -150,7 +152,7 @@ final class AppModel {
     // MARK: Keeping up with what is on disk and what is running
 
     func refresh() async {
-        guard !isDemo else { return }
+        guard !isDemo, uninstall == nil else { return }
         setup.refresh()
         guard setup.isComplete else { return }
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
@@ -339,7 +341,7 @@ final class AppModel {
     /// open, something is downloading, or Steam was opened by hand.
     func portWillQuit() {
         let busy = !states.isEmpty || games.contains { $0.isUpdating || !$0.isInstalled }
-        if steamIsOnlyForGames, engineIsRunning, !busy { Engine.stopEverything() }
+        if steamIsOnlyForGames, engineIsRunning, !busy, uninstall == nil { Engine.stopEverything() }
         GameMode.set(false)   // nothing would turn it off later; a game left open gets it back when Port is opened again
     }
 

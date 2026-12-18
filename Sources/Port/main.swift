@@ -39,12 +39,12 @@ if let index = arguments.firstIndex(of: "--uninstall"), index + 1 < arguments.co
     // this can only ever be rehearsed on a folder made for it.
     let keeps = arguments[index + 1] != "all"
     print("layout: \(Paths.installedEngine.lastPathComponent)")
-    Uninstall.targets(keepingGames: keeps).forEach { print($0.path) }
+    Uninstall.steps(keepingGames: keeps).forEach { step in print(step.title); step.places.forEach { print("   \($0.path)") } }
     if arguments[index + 1] != "list" {
         guard ProcessInfo.processInfo.environment["PORT_HOME"] != nil else { print("Set PORT_HOME to rehearse a deletion."); exit(1) }
-        let done = DispatchSemaphore(value: 0)
-        Task.detached { let left = await Uninstall.run(keepingGames: keeps); print("left: \(left.map(\.path))"); done.signal() }
-        done.wait()
+        nonisolated(unsafe) var isDone = false
+        Task.detached { let left = await Uninstall.run(keepingGames: keeps) { step, fraction in print("\(Int(fraction * 100))% \(step)") }; print("left: \(left.map(\.path))"); isDone = true }
+        while !isDone { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
     }
     exit(0)
 }

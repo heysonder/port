@@ -2,12 +2,16 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    /// Setup and uninstalling take the whole window, with nothing of the library around them.
+    private var isBare: Bool { model.needsSetup || model.uninstall != nil }
 
-    private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !model.needsSetup }
+    private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !isBare }
 
     var body: some View {
         Group {
-            if model.needsSetup {
+            if let flow = model.uninstall {
+                UninstallView(flow: flow)
+            } else if model.needsSetup {
                 SetupView()
             } else if usesSidebar {
                 SidebarLibrary()
@@ -20,11 +24,11 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .bottomBar { if !usesSidebar, !model.needsSetup, !model.games.isEmpty || model.engineIsRunning { StatusBar() } }
+        .bottomBar { if !usesSidebar, !isBare, !model.games.isEmpty || model.engineIsRunning { StatusBar() } }
         .overlay { if let panel = model.panel { PanelView(panel: panel).transition(.opacity) } }
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
-        .navigationTitle(model.needsSetup ? "" : "Port")
+        .navigationTitle(isBare ? "" : "Port")
         .toolbar {
             if model.viewedGame != nil, !usesSidebar, !model.isDiscovering, model.panel == nil {
                 ToolbarItem(placement: .navigation) {
@@ -33,8 +37,8 @@ struct RootView: View {
                         .keyboardShortcut(.cancelAction)
                 }
             }
-            if model.needsSetup { EmptyBar() }
-            if !model.needsSetup {
+            if isBare { EmptyBar() }
+            if !isBare {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let update = model.updater.available {
                         Button { model.open(.update(update)) } label: { Label("Update Port", systemImage: "arrow.down.circle.fill") }

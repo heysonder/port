@@ -220,16 +220,6 @@ private struct AdvancedSettings: View {
     @Environment(AppModel.self) private var model
     @State private var asksToReset = false
     @Environment(\.openWindow) private var openWindow
-    @State private var asksToUninstall = false
-    @State private var isUninstalling = false
-
-    private func uninstall(keepingGames: Bool) {
-        isUninstalling = true
-        Task {
-            await Uninstall.run(keepingGames: keepingGames)
-            NSApp.terminate(nil)
-        }
-    }
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
@@ -293,18 +283,12 @@ private struct AdvancedSettings: View {
                     Button("Reset…") { asksToReset = true }
                 }
                 LabeledContent {
-                    Button("Uninstall…") { asksToUninstall = true }.disabled(isUninstalling)
+                    Button("Uninstall…") { model.uninstall = UninstallFlow(); openWindow(id: "main") }.disabled(model.uninstall != nil)
                 } label: {
                     Text("Uninstall Port")
                     Text("Removes Port and every file it put on this Mac.")
                 }
             }
-        }
-        .confirmationDialog("Uninstall Port?", isPresented: $asksToUninstall) {
-            Button("Remove Port, Keep Games and Saves", role: .destructive) { uninstall(keepingGames: true) }
-            Button("Remove Everything", role: .destructive) { uninstall(keepingGames: false) }
-        } message: {
-            Text("Port quits, and its engine, settings, artwork, logs, shaders and game shortcuts are deleted. Remove Everything also deletes Steam, every installed game and what the games saved on this Mac. This can't be undone.")
         }
         .confirmationDialog("Reset all of Port's settings?", isPresented: $asksToReset) {
             Button("Reset Settings", role: .destructive) { model.resetSettings() }
