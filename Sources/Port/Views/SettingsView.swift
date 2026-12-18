@@ -225,6 +225,11 @@ private struct AdvancedSettings: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
     }
 
+    /// The installed engine's version. The engine is called Iridium.
+    private var engineVersion: String? {
+        (try? String(contentsOf: Paths.engineVersion, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var blurDetail: String {
         switch model.settings.motionBlur {
         case .off: "Port adds no blur. A game's own motion blur setting still works."
@@ -274,6 +279,9 @@ private struct AdvancedSettings: View {
                 } label: {
                     Text("Port \(version)")
                     if let last = model.updater.lastCheck { Text(last) }
+                }
+                if let engine = engineVersion {
+                    LabeledContent("Engine") { Text("Iridium \(engine)") }
                 }
                 Toggle(isOn: $model.settings.checksForUpdates) {
                     Text("Look for updates")
