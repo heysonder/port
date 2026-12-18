@@ -7,3 +7,6 @@ xcuserdata/
 build.noindex/
 build
 .backup-*/
+docs/GLOSSARY.md
+docs/LATER.md
+docs/how-port-works.html

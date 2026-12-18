@@ -1,6 +1,117 @@
 # How Port works
 
-What everything is called is in [GLOSSARY.md](GLOSSARY.md); how to build and release it is in [RELEASING.md](RELEASING.md).
+A Windows game expects three things a Mac doesn't have: Windows, an Intel processor and Direct3D. Port puts a
+translator in front of each. This page goes through the layers one at a time, from the game down to the Mac, and then
+through the app that runs them. Every change Port makes to Wine is in [PATCHES.md](PATCHES.md); building and releasing
+is in [RELEASING.md](RELEASING.md).
+
+```
+  Port (the app)  ── starts ──▶  the game, and Steam for Windows   ┐
+                                 Wine        Windows  → macOS      ├─ Intel code, translated by Rosetta
+                                 D3DMetal    Direct3D → Metal      ┘
+                                 macOS and Metal
+                                 Apple silicon
+```
+
+## 1. The game, and Steam
+
+Nothing about the game is changed. Port downloads the same files a PC gets, through the real Steam for Windows, and
+runs the game's own `.exe`. Steam is there because games expect it: it checks that you own the game, keeps it up to
+date, and answers the game's questions about friends, achievements and cloud saves.
+
+Steam is two kinds of program. `steam.exe` does the work, and `steamwebhelper.exe`, a copy of Chromium, draws every
+window Steam has. Port keeps both out of sight unless you ask for Steam's window.
+
+## 2. Wine: Windows, without Windows
+
+Wine is not an emulator. A Windows program is a file of Intel instructions that, every so often, asks Windows for
+something: open this file, make a window, play this sound. Wine loads the program into memory as Windows would and
+answers those requests itself.
+
+- **Two halves.** Each Windows library in Wine (`kernel32.dll`, `user32.dll`, hundreds more) has a Windows half that
+  the game calls, and a Unix half that does the work with macOS. `ntdll` sits at the bottom and is the door between
+  the two.
+- **The loader.** `wine` is the Mac program that starts first, sets up memory the way Windows lays it out, and hands
+  over to the game. Every Windows program is one Mac process running this loader.
+- **`wineserver`.** One background process plays the part of the Windows kernel for everything the programs share:
+  which windows exist, who holds which lock, the registry. Locks between threads are the busiest of these, so the
+  engine uses msync, CrossOver's way of doing them with macOS's own primitives instead of asking the server each time.
+- **The Mac driver.** `winemac.drv` turns Windows windows into Mac windows and Mac mouse and keyboard events into
+  Windows ones. `winecoreaudio.drv` does the same for sound. Most of Port's patches are in these two, because this is
+  where a game feels like a Mac app or doesn't: the Dock icon, Command-Q, full screen, the mouse.
+- **The cellar.** Wine keeps a folder that stands in for the Windows disk: a `drive_c` with `Program Files` and
+  `windows`, and the registry as text files. Port's is `Cellar/`, and Steam and every game are installed inside it.
+- **32-bit programs.** macOS runs no 32-bit code. Wine's WoW64 mode runs a 32-bit Windows program inside a 64-bit
+  process, which is how Steam's 32-bit parts work.
+
+The engine's Wine is version 11.0, from the source CodeWeavers publishes for CrossOver 26.3. Theirs is the Wine with
+the Mac fixes Steam needs.
+
+## 3. D3DMetal: Direct3D into Metal
+
+A game draws by calling Direct3D, Microsoft's graphics interface. A Mac's graphics chip is driven through Metal,
+Apple's. D3DMetal, from Apple's Game Porting Toolkit, sits between them.
+
+- **How it gets in.** D3DMetal ships its own `d3d11.dll`, `d3d12.dll` and `dxgi.dll`. Port points `WINEDLLPATH` at them
+  and patch 0002 makes Wine look there first, so a game that loads Direct3D gets Apple's instead of Wine's. The DLLs
+  are thin: the work is done by a Mac library behind them.
+- **Drawing.** Each Direct3D call (make this texture, draw these triangles with that shader) becomes the matching
+  Metal call. The game still thinks it is talking to an NVIDIA card on Windows; patches 0020, 0022 and 0023 are about
+  making those answers consistent.
+- **Shaders.** A game's shaders arrive compiled for Direct3D. The first time each one is used it is converted to a
+  Metal shader and compiled for the Mac's GPU, and macOS keeps the result. That is why a game can hitch the first time
+  something new appears on screen and not the second.
+- **MetalFX.** For games Port has tried it with, D3DMetal offers the game DLSS and runs it on MetalFX: the game draws
+  fewer pixels and the Mac fills in the rest.
+- **What it doesn't do.** Direct2D, which some launchers draw with (patch 0006 sends those to Wine's own Direct3D), and
+  Vulkan, which goes through MoltenVK instead.
+
+D3DMetal is Apple's, included unmodified under Apple's license. Port doesn't change it; where it falls short, the
+patches work around it from Wine's side.
+
+## 4. Rosetta: Intel into Apple silicon
+
+The game is Intel code, so everything loaded into its process has to be Intel code too. The engine's Wine and D3DMetal
+are therefore Intel builds, and the whole process runs under Rosetta, macOS's translator.
+
+Rosetta translates a program's instructions into Apple silicon instructions: ahead of time for what is on disk, and on
+the spot for code a program writes while it runs. The translated code runs directly on the processor. The cost is in
+the translating and in some instructions that have no cheap equivalent; the graphics work, which is most of a game's
+load, is done by the GPU and isn't affected.
+
+Apple is winding Rosetta down after macOS 27. First-time setup installs it if the Mac doesn't have it.
+
+## 5. macOS and the Mac
+
+Below that it is an ordinary Mac program: Metal draws the frames, Core Audio plays the sound, the Game Controller
+framework reads the mouse (patch 0025) and controllers. To macOS the game is a process called by the game's name, with
+its own Dock icon, in a full-screen space if it fills the screen.
+
+## 6. Port, the app
+
+The app is Swift and SwiftUI, and is the only part most people see.
+
+- **First-time setup** (`Setup`). Installs Rosetta if needed, unpacks the engine that ships inside the app, creates the
+  cellar, applies a few registry settings, then runs Steam's installer and its first update with every window hidden.
+  A step whose result is already on disk is skipped, so a failed setup picks up where it stopped.
+- **Starting things** (`Engine`, `Steam`). Everything is started the same way: the engine's `wine` with an environment
+  that names the cellar, turns on msync, and points at D3DMetal. A game is started by asking Steam for it:
+  `steam.exe -silent -applaunch <app id>`.
+- **The library** (`Library`, `Catalog`). Port reads Steam's own files in the cellar to know what is installed and
+  what the account owns. It never asks for your password; you sign in on Steam's window.
+- **Installing** (`Cellar.requestInstall`). See below: Port leaves Steam a note and Steam does the download.
+- **The pages** (`Store`, `News`, `Achievements`, `Artwork`). Descriptions, pictures and news come from Steam's public
+  store pages; achievements and play time from Steam's files.
+- **Updates** (`Updater`). Port asks GitHub for the latest release and checks its signature before installing it.
+
+## 7. The add-on beside each game
+
+`engine/companion` builds a small library that is loaded into each game's process as it starts
+(`DYLD_INSERT_LIBRARIES`). It changes nothing in the engine. It gives the game the identity the Games app knows it by,
+gives the Dock the icon Port made, hides the windows of what Port runs by itself during setup, and keeps the freeze
+log: while frames keep coming it only notes the time of each; when none comes for a while it writes down what each
+thread was doing. The play rating on a game's page comes from those frame times: the average, and the slowest
+hundredth, which is what makes a high average feel uneven.
 
 ## Where things are
 
@@ -20,7 +131,7 @@ engine/
   check.sh              looks for newer versions of what the engine is made from, and tries the patches on them
   hide-paths.py         takes the name of the build folder out of a release
   companion/            loaded beside each game: its identity in macOS, its play rating and the freeze log
-docs/GLOSSARY.md        what everything is called
+docs/                   this page, PATCHES.md (every engine patch) and RELEASING.md
 Port.xcodeproj/         the app target; its settings, Info.plist and entitlements live in Resources/
 scripts/
   release.sh            makes the files for a GitHub release, and signs the update
@@ -49,36 +160,6 @@ Installing a game the account already has never shows Steam. `Catalog` reads the
 needing an update. Steam reads those only as it starts, so Port restarts it, once no game is open. A free game the
 account doesn't have yet is added first, by starting Steam with `-silent +app_license_request <app ID>`; one that has to
 be bought opens the store in the browser.
-
-## The engine
-
-Wine 11.0 from CodeWeavers' published CrossOver 26.3 source, built for Intel and run under Rosetta, with Apple's
-D3DMetal (Game Porting Toolkit 3.0) for Direct3D 11 and 12. The patches, and why each exists:
-
-| Patch | Why |
-|---|---|
-| 0001 kernelbase | Steam's browser helper is started with its sandbox off and software compositing; otherwise its window is black. |
-| 0002 ntdll loader | `WINEDLLPATH` is searched before Wine's own folder, so D3DMetal replaces the built-in Direct3D. Every program runs from one loader, so macOS asks about network access once instead of for each program (0018 makes Steam and games the exception). |
-| 0003 winecoreaudio | Asking macOS for the microphone no longer waits forever; the loader declares microphone use. Without this a game hangs the first time it opens the mic. |
-| 0004 msync | Two leaks of wait-list entries in the sync layer, and the warning that printed on every wait once its pool ran out. |
-| 0005 winemac motion blur | Optional motion blur, drawn into each frame just before it is shown. `PORT_MOTION_BLUR=<ms>` turns it on and `PORT_MOTION_BLUR_MODE` picks `blend` (mix each frame with the ones before it) or `flow` (estimate how the picture moved and smear along it). `PORT_MOTION_BLUR_FILE` names a file saying the same (`off`, `blend 32`, `flow 16`) that the engine rereads twice a second, which is how Port's Motion blur setting changes it while a game runs. |
-| 0014 DirectX 12 Agility SDK | A game that ships its own DirectX 12 runtime (it exports `D3D12SDKVersion` and `D3D12SDKPath`) gets that folder's `D3D12Core.dll` loaded when `d3d12.dll` loads, as Windows does. D3DMetal's `d3d12.dll` leaves it out, and GTA V Enhanced then stops with `ERR_GFX_D3D_NOD3D12`. |
-| 0015 winemac keyboard layout | A program can activate the layout handle `GetKeyboardLayout` gave it. Windows' default handle has the language in both halves (`0x04090409`); the Mac driver listed the same layout as `0x00000409` and refused the first, and GTA V Enhanced retried that forever on its loading screen. |
-| 0016 winecoreaudio microphone | Opening a microphone asks macOS's audio service a question it does not answer while a permission prompt is unanswered or the screen is locked, and the program that asked hangs with it: Steam stalled while starting. The driver now asks on a separate thread, waits three seconds at most, and otherwise gives the program a microphone that records silence. A capture stream macOS never feeds also delivers silence instead of nothing. |
-| 0017 Direct3D 12 queue stubs | D3DMetal's command queue methods are native macOS code that `VirtualQuery` reports as free memory. Rockstar's Social Club overlay refuses to hook `ExecuteCommandLists` and `Signal` there ("Failed to hook DirectX12 DLL"), its interface never starts, and GTA V Enhanced waits on "Initializing" for ever. Before the overlay's renderer loads, those two table entries are pointed at stubs in Windows memory that jump to the native methods. |
-| 0018 Dock | Steam is one Dock icon called Steam, and a game is one called by its name, in the shape of a Mac icon. The Dock labels a program that is not an app with the name of the file it runs from, which was the loader, `wine`. Steam's helper (which owns Steam's windows) and anything under `steamapps/common/<Game>/` now run from a hard link to the loader named `Steam` or `<Game>`, kept in `port-dock-names` in the user's cache folder; the firewall may ask about each of those once. `PORT_NAMED_LOADER_LINKS=1` names every program this way. `steam.exe` shows its windows without a Dock icon, so Steam is not there twice. The helper is in the Dock only while Steam has a window on screen or minimized, so a Steam that Port runs in the background to start a game has no icon at all; macOS will not unhide an app that is out of the Dock for another app, so Port posts the distributed notification `PortShowSteam` and the helper unhides itself. The program's Windows icon is cut to a rounded square; one that is not a full square (Steam's is a disc) is set on a plate in its own colours. |
-| 0019 winecoreaudio playback | Sound crackled in Deadlock. A program that queues one 10 ms period at a time had less waiting than the 512 frames macOS took at once, and came up short about 17 times a second. The driver now keeps one more period in hand that the program is not told about, and has macOS take half a period at a time. `steam.log` says `port audio: ran dry` when playback still runs out. Sound played to the default device also follows the Mac when another output is picked; before, it stayed on the old one. |
-| 0020 ntdll per-game graphics | `PORT_METALFX_FILE` names a file of Steam install folders, one to a line. A program under `steamapps/common/<folder>` starts with `D3DM_ENABLE_METALFX=1`: D3DMetal shows it an NVIDIA GPU with DLSS and runs DLSS on MetalFX. `PORT_GPU` names the card to show it, the one closest to this Mac's GPU, because games pick their automatic settings by looking the card up and D3DMetal's own answer is an NVIDIA card with an AMD number. Read as each program starts, so Port can change the list without restarting Steam. `PORT_D3DMETAL4` and `PORT_D3DMETAL4_FILE` do the same for a second, newer D3DMetal in `Engine/d3dmetal-4`: listed games load it, everything else passes over it. Port lists the games that have been tried with it (`Game.usesMetalFX`), and their pages carry a MetalFX badge. |
-| 0021 winemac Command-Q | Wine quits a program only on Option-Command-Q, by ending it on the spot, and passes plain Command-Q to the program as a key press. Command-Q now asks the window to close, as Alt-F4 does, so a game can save; one whose window is still up five seconds later is ended. Option-Command-Q still ends it at once. |
-| 0022 driver version | D3DMetal's NvAPI always answers driver 560.88 or 561.09, from 2024, and Wine's device entry said 35.0.10.1000, which reads as NVIDIA driver 10.00, and its DXGI adapter answers `CheckInterfaceSupport` with -1. Deadlock warns that the driver is out of date. All three now say 999.99, as DXMT does; 616.41, which D3DMetal 4.0 beta 3 answers, was already too old for the game. |
-| 0023 Direct3D 9 answers | Source 2 games draw with Direct3D 11 but ask Direct3D 9 at startup which driver there is. Wine takes an NVIDIA card it doesn't know for a GeForce 6 and says 307.83, from 2012 (this, not 0022's answers, is the one behind Deadlock's driver warning). |
-| 0024 Steam (Port) | Port's Steam looked the same as Steam for Mac wherever macOS lists programs. It is now named "Steam (Port)" there and has Port's icon in the corner of its own. |
-| 0025 winemac raw mouse | Wine passes on the Mac cursor's movement: scaled by the tracking speed, doubled on a Retina screen, and about 120 updates a second however fast the mouse reports. While a game has the mouse to itself (cursor hidden and confined), movement now comes from the Game Controller framework: every report, in the mouse's own counts. Clicks and scrolling then carry no position, which would turn the view. A pointing device that doesn't report that way falls back to the cursor. `PORT_RAW_MOUSE=0` turns it off; `port mouse:` lines in the log count both. |
-| 0026 Port's own names | CrossOver's Wine calls the Windows user "crossover" and its loader `com.codeweavers.CrossOver.wineloader`. They are now "port" and `sh.cmf.port.engine`, so Port doesn't pass for CrossOver. Port renames the user's folder in an existing cellar (`Cellar.adoptUserName`) and copies the finished Metal shaders, which macOS keeps by that identifier. `CryptUnprotectData` uses the user name in its key, so it tries the old one when the new one doesn't fit; logins saved before still open. |
-| 0027 winemac icon style | The plate behind an icon that is not a full square was white whatever the icon style in System Settings > Appearance. macOS redraws the icons of apps to match that setting, but shows the picture a running program hands the Dock as it is. The plate is now dark for dark icons, and the whole icon is grey for clear and tinted ones. Read when the program starts. |
-
-Three registry settings are applied when the cellar is created (`WindowsSettings.applySteamDefaults`): Windows tray
-icons hidden, Steam's GPU web views off, and D3DMetal's stand-in GPU driver DLLs kept away from Steam's helper.
 
 ## Developer tools
 
