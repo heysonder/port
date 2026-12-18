@@ -31,7 +31,9 @@ enum Engine {
         env["MVK_CONFIG_LOG_LEVEL"] = "0"
         // vulkan-1=b: always Wine's own Vulkan loader. Game installers (Rockstar's, for one) replace it in the
         // cellar with the Windows one, which then loads overlay layers that crash the game on a Mac.
-        env["WINEDLLOVERRIDES"] = maintenance ? "winemenubuilder.exe=d;mscoree,mshtml=" : "winemenubuilder.exe=d;vulkan-1=b"
+        // winedbg.exe=d: a program that crashes just ends. Wine's debugger would open a "Program Error" box and a
+        // console for it, and a game's helper that crashes at every start (Aimlabs' web view) covers the game with them.
+        env["WINEDLLOVERRIDES"] = maintenance ? "winemenubuilder.exe=d;mscoree,mshtml=" : "winemenubuilder.exe=d;winedbg.exe=d;vulkan-1=b"
         // Wine looks here first, so D3DMetal's Direct3D replaces Wine's own.
         env["WINEDLLPATH"] = d3dmetal.appendingPathComponent("wine").path
         // Rockstar's launcher draws with Direct2D, which D3DMetal has no device for, so it fails to start.
