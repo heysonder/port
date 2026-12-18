@@ -25,14 +25,26 @@
              }
 --- a/dlls/ntdll/unix/msync.c
 +++ b/dlls/ntdll/unix/msync.c
-@@ -386,6 +386,11 @@
-                 if (refs < 0)
-                     __atomic_store_n( &obj->multiple_waiters, 0, __ATOMIC_SEQ_CST);
-             }
+@@ -377,15 +377,14 @@
+     {
+         if (check_shm_contention( objs_shm, alert_obj_shm, count, tid ))
+         {
+-            int i;
+-            for (i = 0; i < count; i++)
+-            {
+-                struct event *obj = (struct event *)objs_shm[i];
+-
+-                int refs = __atomic_sub_fetch( &obj->multiple_waiters, 1, __ATOMIC_SEQ_CST);
+-                if (refs < 0)
+-                    __atomic_store_n( &obj->multiple_waiters, 0, __ATOMIC_SEQ_CST);
+-            }
 +            /* Port: the registration is already on its way to the server, which adds this thread to the
 +             * wait list of every object that isn't signaled yet. Leaving without taking it back leaked
 +             * those entries until the server's pool ran dry. Messages are handled in order, so this
-+             * removal always lands after the registration. */
++             * removal always lands after the registration. It also takes this thread off each object's
++             * count of waiters, which is why the loop that did only that is gone: counted down twice, an
++             * object could show no waiters while another thread still slept on it, and a signal to it then
++             * woke nobody. */
 +            server_remove_wait( msgh_id, objs, objs_shm, alert_obj, alert_obj_shm, count );
              return STATUS_PENDING;
          }
