@@ -46,14 +46,14 @@ Port has no accounts and no tracking. You sign in on Steam's own window, so Port
 
 ![What happens when you press Play: the game, Wine and D3DMetal inside Rosetta, on top of your Mac](docs/images/how-it-works.png)
 
+**Port** is the Mac app you open: your library, installs and settings. **Iridium** is the engine inside it, which
+is Wine and D3DMetal together with Port's own fixes. Port installs Iridium the first time and keeps it up to date.
+
 The game thinks it is on a Windows PC. **Wine** answers what it asks of Windows, and Apple's **D3DMetal** answers what
 it asks of Direct3D. All three are written for Intel chips, so **Rosetta** rewrites their code for your Mac's chip
 while they run. Nothing is emulated, and Windows is never installed.
 
 ![What each one translates, with examples: Wine, D3DMetal and Rosetta](docs/images/how-it-translates.png)
-
-Wine and D3DMetal together are Port's engine, Iridium. The app itself is Swift: it sets the engine up, reads your
-library, and has Steam install and start games without showing its window.
 
 - **[How each layer works](docs/ENGINEERING.md)**: the game, Wine, D3DMetal, Rosetta and the app, one at a time.
 - **[The engine's patches](docs/PATCHES.md)**: all 31 changes Port makes to Wine, and why. Wine doesn't accept
