@@ -41,9 +41,11 @@ static _Atomic bool isOn;
 
 static uint64_t threadID(void) { uint64_t id = 0; pthread_threadid_np(NULL, &id); return id; }
 
-static void note(int kind, double start, size_t size)
+static void noteUntil(int kind, double start, double end, size_t size);
+static void note(int kind, double start, size_t size) { noteUntil(kind, start, now(), size); }
+
+static void noteUntil(int kind, double start, double end, size_t size)
 {
-    double end = now();
     atomic_fetch_add_explicit(&count[kind], 1, memory_order_relaxed);
     if (end - start < SLOW_MS) return;
     unsigned i = atomic_fetch_add_explicit(&ringNext, 1, memory_order_relaxed) % RING;
@@ -159,10 +161,15 @@ static void watchFrames(void)
     method_setImplementation(method, imp_implementationWithBlock(^void *(void *self) {
         double start = now();
         void *result = original(self, selector);
-        if (askShown && result) watchShown(result);
-        note(DRAWABLE, start, 0);
-        atomic_store(&frameThread, threadID());
-        double end = now(), took = end - atomic_exchange(&lastFrame, end);
+        double end = now();
+        if (detailed)   // who draws, and how long the wait was, matter only to the freeze reports
+        {
+            if (askShown && result) watchShown(result);
+            noteUntil(DRAWABLE, start, end, 0);
+            uint64_t thread = threadID();
+            if (atomic_load_explicit(&frameThread, memory_order_relaxed) != thread) atomic_store(&frameThread, thread);
+        }
+        double took = end - atomic_exchange_explicit(&lastFrame, end, memory_order_relaxed);
         if (took >= 0 && took < 5000)
         {
             int pace = took < PACES / 4 ? (int)(took * 4) : PACES - 1;

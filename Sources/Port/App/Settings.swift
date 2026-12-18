@@ -31,6 +31,15 @@ enum MotionBlur: String, Codable, CaseIterable {
     }
 }
 
+extension Settings {
+    /// The engine looks for a file named "competitive" beside the motion blur's when a game starts: with it there,
+    /// the game keeps two frames in hand, not three, and always has the raw mouse.
+    func tellEngineAboutCompetitive() {
+        let file = Paths.motionBlur.deletingLastPathComponent().appendingPathComponent("competitive")
+        if competitive { try? Data().write(to: file) } else { try? FileManager.default.removeItem(at: file) }
+    }
+}
+
 /// What a game that fills the screen gets.
 enum FullScreen: String, Codable, CaseIterable {
     /// A full-screen space of its own, over the whole display.
@@ -87,6 +96,8 @@ struct Settings: Codable, Equatable {
     var largeHomeBanner = false
     /// Motion blur the engine adds to games.
     var motionBlur = MotionBlur.off
+    /// Less delay between hand and screen, for a little less frame rate. See `tellEngineAboutCompetitive`.
+    var competitive = false
     /// Show the game being played as your Discord status.
     var showOnDiscord = true
     /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
@@ -119,6 +130,7 @@ struct Settings: Codable, Equatable {
         showsNews = (try? values.decode(Bool.self, forKey: .showsNews)) ?? true
         largeHomeBanner = (try? values.decode(Bool.self, forKey: .largeHomeBanner)) ?? false
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
+        competitive = (try? values.decode(Bool.self, forKey: .competitive)) ?? false
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
         fullScreen = (try? values.decode(FullScreen.self, forKey: .fullScreen)) ?? .belowNotch

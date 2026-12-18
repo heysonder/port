@@ -1,0 +1,153 @@
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -82,7 +82,6 @@
+     NSTimer*    cursorTimer;
+     NSCursor*   cursor;
+     BOOL        cursorIsCurrent;
+-    BOOL        cursorHidden;
+     BOOL        clientWantsCursorHidden;
+ 
+     NSTimeInterval lastSetCursorPositionTime;
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -116,6 +116,30 @@
+ /* Port: set while a program that is in the Dock only while it has a window is being put there. */
+ static BOOL port_dock_wanted;
+ 
++static NSCursor* WineTransparentCursor(void)
++{
++    static NSCursor* transparentCursor;
++    static dispatch_once_t once;
++
++    dispatch_once(&once, ^{
++        /* Port: an image with nothing in it is not drawn as nothing: macOS shows its arrow for it. So the image
++         * is given real pixels, every one of them clear. */
++        NSBitmapImageRep* pixels = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:16 pixelsHigh:16
++                                                                         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
++                                                                              isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
++                                                                           bytesPerRow:0 bitsPerPixel:0];
++        NSImage* image = [[NSImage alloc] initWithSize:NSMakeSize(16, 16)];
++        memset([pixels bitmapData], 0, [pixels bytesPerRow] * 16);
++        [image addRepresentation:pixels];
++        [pixels release];
++        transparentCursor = [[NSCursor alloc] initWithImage:image hotSpot:NSZeroPoint];
++        [image release];
++    });
++
++    return transparentCursor;
++}
++
++
+ @implementation WineApplication
+ 
+ @synthesize wineController;
+@@ -290,7 +314,15 @@
+         NSString** didConnect;
+         Class mice;
+ 
+-        if (setting && !strcmp(setting, "0")) return;
++        // Competitive mode always has the raw mouse, whatever else is set.
++        if (setting && !strcmp(setting, "0"))
++        {
++            const char *competitive = getenv("PORT_COMPETITIVE"), *blur = getenv("PORT_MOTION_BLUR_FILE");
++            BOOL forced = competitive ? !strcmp(competitive, "1")
++                        : blur && [[NSFileManager defaultManager] fileExistsAtPath:[[[NSString stringWithUTF8String:blur]
++                              stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"competitive"]];
++            if (!forced) return;
++        }
+         if (!(framework = dlopen("/System/Library/Frameworks/GameController.framework/GameController", RTLD_LAZY))) return;
+         if (!(mice = NSClassFromString(@"GCMouse")) || !(didConnect = dlsym(framework, "GCMouseDidConnectNotification"))) return;
+ 
+@@ -1363,22 +1395,18 @@
+     {
+         if (force || lastTargetWindow)
+         {
+-            if (clientWantsCursorHidden && !cursorHidden)
+-            {
+-                [NSCursor hide];
+-                cursorHidden = TRUE;
+-            }
++            NSCursor* desiredCursor = clientWantsCursorHidden ? WineTransparentCursor() : cursor;
++            BOOL cursorWasReset = desiredCursor && [NSCursor currentCursor] != desiredCursor;
+ 
+-            if (!cursorIsCurrent)
++            if (force || !cursorIsCurrent || cursorWasReset)
+             {
+-                [cursor set];
++                [desiredCursor set];
+                 cursorIsCurrent = TRUE;
+-            }
+ 
+-            if (!clientWantsCursorHidden && cursorHidden)
+-            {
+-                [NSCursor unhide];
+-                cursorHidden = FALSE;
++                if (clientWantsCursorHidden || [cursorFrames count])
++                    NSApp.presentationOptions |= NSApplicationPresentationDisableCursorLocationAssistance;
++                else
++                    NSApp.presentationOptions &= ~NSApplicationPresentationDisableCursorLocationAssistance;
+             }
+         }
+         else
+@@ -1387,11 +1415,7 @@
+             {
+                 [[NSCursor arrowCursor] set];
+                 cursorIsCurrent = FALSE;
+-            }
+-            if (cursorHidden)
+-            {
+-                [NSCursor unhide];
+-                cursorHidden = FALSE;
++                NSApp.presentationOptions &= ~NSApplicationPresentationDisableCursorLocationAssistance;
+             }
+         }
+     }
+@@ -1828,7 +1852,13 @@
+ 
+         [self updateRawMouse];
+         if (rawMouseActive && [self rawMouseCovers:anEvent])
++        {
++            // Port: nothing further down runs for this movement, the cursor's upkeep included, and AppKit puts
++            // its arrow back as the mouse moves. The clear cursor is set again whenever it has been replaced.
++            if (clientWantsCursorHidden && [NSCursor currentCursor] != WineTransparentCursor())
++                [WineTransparentCursor() set];
+             return;
++        }
+ 
+         if ([windowsBeingDragged count])
+             targetWindow = nil;
+@@ -2300,11 +2330,23 @@
+                  type == NSEventTypeOtherMouseDown || type == NSEventTypeOtherMouseUp)
+         {
+             [self handleMouseButton:anEvent];
++            // Port: AppKit puts its arrow back as it handles a click, after this returns. With the mouse still
++            // there is no movement to set the clear cursor again, so it is done once AppKit has finished.
++            if (clientWantsCursorHidden)
++                dispatch_async(dispatch_get_main_queue(), ^{
++                    if (clientWantsCursorHidden && [NSCursor currentCursor] != WineTransparentCursor())
++                        [WineTransparentCursor() set];
++                });
+             ret = mouseCaptureWindow && ![windowsBeingDragged count];
+         }
+         else if (type == NSEventTypeScrollWheel)
+         {
+             [self handleScrollWheel:anEvent];
++            if (clientWantsCursorHidden)
++                dispatch_async(dispatch_get_main_queue(), ^{
++                    if (clientWantsCursorHidden && [NSCursor currentCursor] != WineTransparentCursor())
++                        [WineTransparentCursor() set];
++                });
+             ret = mouseCaptureWindow != nil;
+         }
+         else if (type == NSEventTypeKeyDown)
+@@ -2853,6 +2895,10 @@
+         // movement deltas are invalidated.  Make sure the next mouse move event
+         // starts over from an absolute baseline.
+         forceNextMouseMoveAbsolute = TRUE;
++
++        // macOS may restore its cursor while another application is active.
++        // Reapply the cursor requested by the Windows application on activation.
++        [self updateCursor:TRUE];
+     }
+ 
+     - (void)applicationDidChangeScreenParameters:(NSNotification *)notification
