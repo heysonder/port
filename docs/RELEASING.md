@@ -14,18 +14,18 @@ every file under `Sources/Port` by itself.
 
 ## A release
 
-Pick the app's version (`1.1`) and the engine's (`26.3.0-1`: the CrossOver source it is built from, then a count).
+Pick the app's version (`1.1`) and the engine's (`26.4`: the year, then a count of that year's engines; Iridium 26.4 is the first with a number like this, after 26.3.0-3, and 2027 starts at 27.1).
 Raise the engine's count whenever the engine changes, because that is how an updated Port knows to replace it.
 
 **With a Developer ID** (needs the paid Apple Developer Program; opens without a warning):
 
-1. `scripts/stage-engine.sh 26.3.0-1`. The archive packs the engine this leaves in `build/engine`.
+1. `scripts/stage-engine.sh 26.4`. The archive packs the engine this leaves in `build/engine`.
 2. In Xcode, set the version under General, and your team under Signing & Capabilities.
 3. Product > Archive, then Distribute App > Direct Distribution. Xcode signs it, has Apple notarize it, and
    exports the app.
-4. `scripts/release.sh 1.1 26.3.0-1 path/to/Port.app`
+4. `scripts/release.sh 1.3 26.4 path/to/Port.app`
 
-**Without one:** `scripts/release.sh 1.1 26.3.0-1`. Whoever downloads it has to allow it once in System Settings >
+**Without one:** `scripts/release.sh 1.3 26.4`. Whoever downloads it has to allow it once in System Settings >
 Privacy & Security.
 
 Either way `build/release` then holds `Port.dmg` for people, and `Port.zip` with `Port.zip.sig` for Port itself.

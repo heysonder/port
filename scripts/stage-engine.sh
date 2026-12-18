@@ -1,10 +1,12 @@
 #!/bin/zsh
 # Copies the installed engine to build/engine as it goes into a release, and names its version.
-#   scripts/stage-engine.sh <version>      for example 26.3.0-1: the CrossOver source it is built from, then a count
+#   scripts/stage-engine.sh <version>      for example 26.4: the year, then a count of that year's engines
 # Raise the count whenever the engine changes: Port replaces an installed engine whose version differs.
+# Which CrossOver source the engine is built from is in docs/ENGINEERING.md, not in the number.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION=${1:?usage: scripts/stage-engine.sh <version>}
+[[ $VERSION =~ '^[0-9]{2}\.[0-9]+$' ]] || { echo "The engine's version is the year and a count, like 26.4" >&2; exit 1; }
 FROM="$HOME/Library/Application Support/Port/Engine"; TO=build/engine
 rm -rf "$TO"; mkdir -p "$TO"
 # Only these two. d3dmetal-4, if there is one, is a beta and not ours to hand out.
