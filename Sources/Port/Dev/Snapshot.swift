@@ -42,6 +42,9 @@ enum Snapshot {
             }
             for _ in 0..<40 where news == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.25)) }
         }
+        if let app = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_AGREEMENTS"].flatMap(Int.init) {   // a game's license panel
+            model.panel = .agreements(game: app, name: Library.scan().first { $0.id == app }?.name ?? "Game", list: Agreements.all(for: app))
+        }
         if let news { model.panel = .news(post!.hasSuffix("/all") ? Reading(game: news.game, name: "Game", posts: all) : Reading(game: news.game, name: nil, post: news)) }
         if let game, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ACHIEVEMENTS"] != nil { model.panel = .achievements(game: game, name: Library.scan().first { $0.id == game }?.name ?? "Game", at: nil) }
         if let file = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_UPDATE"], let notes = try? String(contentsOfFile: file, encoding: .utf8) {

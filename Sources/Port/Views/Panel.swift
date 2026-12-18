@@ -6,6 +6,8 @@ enum Panel: Equatable {
     /// A game's achievements, opened at one of them or at the top.
     case achievements(game: Int, name: String, at: String?)
     case update(Update)
+    /// What a game asks its player to accept before it starts.
+    case agreements(game: Int, name: String, list: [Agreement])
 }
 
 extension AppModel {
@@ -64,6 +66,7 @@ struct PanelView: View {
         case .news(let reading): NewsPanel(reading: reading)
         case .achievements(let game, let name, let id): AchievementsPanel(game: game, name: name, start: id)
         case .update(let update): UpdatePanel(update: update)
+        case .agreements(let game, let name, let list): AgreementPanel(game: game, name: name, list: list)
         }
     }
 }
