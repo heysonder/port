@@ -53,8 +53,6 @@ The game thinks it is on a Windows PC. **Wine** answers what it asks of Windows,
 it asks of Direct3D. All three are written for Intel chips, so **Rosetta** rewrites their code for your Mac's chip
 while they run. Nothing is emulated, and Windows is never installed.
 
-![What each one translates, with examples: Wine, D3DMetal and Rosetta](docs/images/how-it-translates.png)
-
 - **[How each layer works](docs/ENGINEERING.md)**: the game, Wine, D3DMetal, Rosetta and the app, one at a time.
 - **[The engine's patches](docs/PATCHES.md)**: all 31 changes Port makes to Wine, and why. Wine doesn't accept
   AI-written code, so Port reports what it finds upstream instead of sending patches.
