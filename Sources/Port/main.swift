@@ -42,6 +42,15 @@ if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.cou
                     post: arguments.firstIndex(of: "--post").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }) }
     exit(0)
 }
+if let index = arguments.firstIndex(of: "--agreements"), index + 1 < arguments.count, let app = Int(arguments[index + 1]) {
+    // What a game asks to be accepted, and which of it still is; with a file after it, accepts them in that copy of Steam's settings.
+    print("all:", Agreements.all(for: app).map { "\($0.id) v\($0.version) \($0.name) \($0.page?.absoluteString ?? "-")" })
+    print("pending:", Agreements.pending(for: app).map(\.id))
+    if index + 2 < arguments.count {
+        do { try Agreements.accept(Agreements.all(for: app), for: app, in: URL(fileURLWithPath: arguments[index + 2])); print("written") } catch { print("failed:", error) }
+    }
+    exit(0)
+}
 if arguments.contains("--setup") {
     exit(MainActor.assumeIsolated { SetupRehearsal.run() })
 }

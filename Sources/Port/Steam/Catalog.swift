@@ -32,6 +32,17 @@ struct Catalog {
         return Catalog(licensed: licensed, games: games.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })
     }
 
+    /// Everything Steam has cached about one app.
+    static func info(for id: Int) -> BinaryVDF.Table? {
+        let folder = Paths.steam.appendingPathComponent("appcache/appinfo")
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "vdf" {
+            guard let data = try? Data(contentsOf: file) else { continue }
+            if let found = apps(in: data).first(where: { $0.0 == id }) { return found.1 }
+        }
+        return nil
+    }
+
     private static func game(_ id: Int, _ info: BinaryVDF.Table) -> OwnedGame? {
         guard let common = info.table("common"), common.string("type")?.lowercased() == "game",
               let name = common.string("name")?.trimmingCharacters(in: .whitespaces), !name.isEmpty,

@@ -85,6 +85,8 @@ final class AppModel {
     private var sawSteam: Set<Int> = []
     /// Launches that are waiting for an answer in one of Steam's windows.
     private var asksInSteam: Set<Int> = []
+    /// License agreements just accepted in Port, to hand to Steam before it starts the game.
+    private var agreed: [Int: [Agreement]] = [:]
     /// Games whose launch had to restart Steam first, so the status says so.
     private var restartsSteam: Set<Int> = []
     /// True while the old Steam is on its way out, when its last processes shouldn't count as Steam being up.
@@ -157,6 +159,8 @@ final class AppModel {
         let found = keepingBrieflyMissing(scanned)
         if found != games {
             games = found
+            let ids = found.map(\.id)   // so that pressing Play doesn't have to wait for Steam's cache to be read
+            Task.detached(priority: .utility) { ids.forEach { _ = Agreements.all(for: $0) } }
             Library.tellEngineAboutMetalFX(found)
         }
         if engineIsRunning != snapshot.isRunning || !didTidy {   // tidy the cellar at launch and after each session
@@ -362,6 +366,14 @@ final class AppModel {
         }
     }
 
+    /// The answer from Port's own license panel: remembers it and starts the game.
+    func agree(to list: [Agreement], for id: Int) {
+        closePanel()
+        guard let game = games.first(where: { $0.id == id }) else { return }
+        agreed[id] = list
+        play(game)
+    }
+
     func play(_ game: Game) {
         if states[game.id] == .quitting { return }
         quitAsked[game.id] = nil
@@ -371,6 +383,13 @@ final class AppModel {
             return
         }
         guard launchStarted[game.id] == nil else { return }
+        // A game that asks for its license to be accepted: Port asks, in place of a window of Steam's. Steam only
+        // takes the answer while it isn't running, so with another game open the question is left to Steam.
+        let accepted = agreed.removeValue(forKey: game.id)
+        if accepted == nil, !isDemo, states.isEmpty {
+            let pending = Agreements.pending(for: game.id)
+            if !pending.isEmpty { open(.agreements(game: game.id, name: game.name, list: pending)); return }
+        }
         callingOff.removeValue(forKey: game.id)?.cancel()
         launchStarted[game.id] = Date()
         launchStep[game.id] = nil
@@ -379,13 +398,17 @@ final class AppModel {
         asksInSteam.remove(game.id)
         // Settings reach games through Steam's environment, so a Steam that Port didn't start with the
         // current ones has to be restarted first.
-        let restart = engineIsRunning && !sessionIsCurrent
+        let restart = engineIsRunning && (!sessionIsCurrent || accepted != nil)
         if restart { restartsSteam.insert(game.id) } else { restartsSteam.remove(game.id) }
         states[game.id] = starting(game.id, at: steamIsRunning && !restart ? .game : .steam)
         let quiet = settings.keepSteamInBackground && Steam.hasSignedIn
         launches[game.id] = Task {
             await warmUp?.value
             if restart, !Task.isCancelled { await stopAndWait(keeping: game.id) }
+            if let accepted, !Task.isCancelled, await Task.detached(operation: { !Engine.snapshot().isRunning }).value {
+                // If this doesn't take, Steam asks in its own window as it always has.
+                try? Agreements.accept(accepted, for: game.id)
+            }
             while !Task.isCancelled, let steamStarted, engineIsRunning, Date().timeIntervalSince(steamStarted) < 8 {
                 try? await Task.sleep(for: .milliseconds(200))
             }
