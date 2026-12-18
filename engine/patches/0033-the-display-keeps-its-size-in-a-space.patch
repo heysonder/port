@@ -1,0 +1,52 @@
+--- a/dlls/winemac.drv/cocoa_display.m	2026-12-17 18:36:17
++++ b/dlls/winemac.drv/cocoa_display.m	2026-12-17 18:36:17
+@@ -101,6 +101,21 @@
+     return height - lround(height * part);
+ }
+ 
++/* Port: whether games get a full-screen space of their own (PORT_FULLSCREEN_SPACE is 1 or 2). The Mac's display is
++ * then never switched to another size: a switch takes the whole display away from macOS, which a space cannot live
++ * with. The game froze in a corner of the screen with a tiny cursor, and Command-Q no longer reached it. */
++int port_uses_spaces(void)
++{
++    static int wanted = -1;
++
++    if (wanted < 0)
++    {
++        const char *setting = getenv("PORT_FULLSCREEN_SPACE");
++        wanted = setting && (setting[0] == '1' || setting[0] == '2');
++    }
++    return wanted;
++}
++
+ /* How much of the first screen, where coordinates start, is above what programs see. */
+ CGFloat port_screen_top(void)
+ {
+--- a/dlls/winemac.drv/display.c	2026-12-17 18:36:17
++++ b/dlls/winemac.drv/display.c	2026-12-17 18:36:17
+@@ -744,6 +744,9 @@
+         double refresh_rate = CGDisplayModeGetRefreshRate(display_mode);
+         if (!refresh_rate)
+             refresh_rate = 60;
++
++        /* Port: with a space of its own a game has the display's own size and no other (port_uses_spaces). */
++        if (port_uses_spaces() && !is_original) continue;
+ 
+         /* Port: below the notch. The other sizes with a notch have a 16:10 one next to them. */
+         if (port_screen_height(CGMainDisplayID(), width, height) != height)
+@@ -912,12 +915,15 @@
+                 devmodes[i].dmPelsHeight *= 2;
+             }
+         }
++        else if (port_uses_spaces()) devmodes[i].dmPelsWidth = 0;  /* Port: not offered, see below */
+     }
+     free_display_mode_descriptor(desc);
+ 
+     /* Port: below the notch, only the sizes that fit there, and the usual one only once. */
+     for (i = 0; i < count; i++)
+     {
++        /* With a space of its own a game is offered the display's own size and no other (port_uses_spaces). */
++        if (!devmodes[i].dmPelsWidth) continue;
+         if (i != original)
+         {
+             if (port_screen_height(display_id, devmodes[i].dmPelsWidth, devmodes[i].dmPelsHeight) != devmodes[i].dmPelsHeight) continue;
