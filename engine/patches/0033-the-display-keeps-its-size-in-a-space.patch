@@ -50,3 +50,8 @@
          if (i != original)
          {
              if (port_screen_height(display_id, devmodes[i].dmPelsWidth, devmodes[i].dmPelsHeight) != devmodes[i].dmPelsHeight) continue;
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -291,1 +291,2 @@
+ extern size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height);
++extern int port_uses_spaces(void);
