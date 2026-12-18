@@ -528,8 +528,8 @@ final class AppModel {
         states[game.id] == .quitting || wasAskedAndStayed(game.id) ? "Force Quit" : "Quit Game"
     }
 
-    func wasAskedAndStayed(_ id: Int) -> Bool {
     /// True for a minute after a game was asked to quit and kept its window.
+    func wasAskedAndStayed(_ id: Int) -> Bool {
         stayedOpen[id].map { Date().timeIntervalSince($0) < 60 } ?? false
     }
 
@@ -731,6 +731,7 @@ final class AppModel {
     /// Stops Steam and every game, and calls off every launch that is still on its way.
     /// - Parameter launch: a launch that is doing the stopping itself, and carries on afterwards.
     func stop(keeping launch: Int? = nil) {
+        stopsAsked += 1
         // A launch waiting for Steam would otherwise start Steam again a moment after it was stopped.
         for (id, task) in launches where id != launch { task.cancel() }
         launches = launches.filter { $0.key == launch }
@@ -756,7 +757,6 @@ final class AppModel {
     /// Puts every setting back to how Port comes.
     func resetSettings() {
         let (retina, ratings) = (settings.retina, settings.ratings)
-        stopsAsked += 1
         settings = Settings()
         settings.ratings = ratings   // an opinion, not a setting
         if retina != settings.retina { setRetina(settings.retina) }
@@ -847,7 +847,10 @@ final class AppModel {
     private func runSteam(_ arguments: [String]) async {
         let newSession = !engineIsRunning
         if newSession {
+            let stops = stopsAsked
             await prepareCellar()
+            // Getting ready can take a while. Called off or stopped meanwhile: Steam is not started after all.
+            guard !Task.isCancelled, stops == stopsAsked else { return }
             session.frameRateCounter = settings.frameRateCounter
             session.recordsFreezes = settings.recordsFreezes
             session.fullScreen = settings.fullScreen.rawValue
@@ -872,9 +875,6 @@ final class AppModel {
         stop(keeping: launch)
         if let launch {   // stopping drops every launch; this one is still under way
             launchStarted[launch] = Date()
-            let stops = stopsAsked
-            // Getting ready can take a while. Called off or stopped meanwhile: Steam is not started after all.
-            guard !Task.isCancelled, stops == stopsAsked else { return }
             states[launch] = starting(launch, at: .steam)
         }
         steamIsStopping = true
