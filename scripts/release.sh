@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Builds everything a GitHub release of Port needs, into build/release. It publishes nothing.
-#   scripts/release.sh <version> <engine version>              for example 1.1 26.3.0-1
+#   scripts/release.sh <version> <engine version>              for example 1.3 26.4
 #   scripts/release.sh <version> <engine version> <Port.app>   the same from an app notarized through Xcode (see docs/RELEASING.md)
 #
 #   Port.dmg        for people installing Port
