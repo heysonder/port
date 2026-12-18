@@ -1,17 +1,16 @@
 import Foundation
 
-/// Everything Port keeps on disk lives in one folder:
+/// Everything Port keeps on disk lives in one folder, apart from what `Uninstall` lists:
 ///
 ///     ~/Library/Application Support/Port/
-///         Engine/wine        the Wine build (bin, lib, share)
-///         Engine/d3dmetal    Apple's Direct3D-to-Metal layer
+///         Iridium/           the engine: wine (the Wine build) and d3dmetal (Apple's Direct3D-to-Metal layer)
 ///         Cellar/            where Steam and its games live: a Wine prefix, i.e. a private Windows environment
-///         Cache/             poster art and the Steam installer
-///         Logs/              setup.log and steam.log
-///         Settings.json
+///         Settings/          Settings.json, and the notes the engine reads (MetalFX.txt and the like)
+///         Artwork/           Covers, Details and Icons of the games
+///         Logs/              setup.log, steam.log and Sessions
 enum Paths {
-    /// `PORT_HOME` points Port at another folder, so a clean install can be rehearsed without touching the real one.
-    static let home: URL = {
+    /// The folder, and whether it is still laid out as Port 1.2 and earlier left it (`FolderLayout`).
+    private static let place: (home: URL, isOld: Bool) = {
         let url: URL
         if let override = ProcessInfo.processInfo.environment["PORT_HOME"], !override.isEmpty {
             url = URL(fileURLWithPath: override, isDirectory: true)
@@ -19,15 +18,24 @@ enum Paths {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             url = support.appendingPathComponent("Port", isDirectory: true)
         }
-        for folder in ["Engine", "Cache/Artwork", "Logs", "Sessions"] {
+        let isOld = !FolderLayout.bringUpToDate(url)
+        for folder in isOld ? ["Engine", "Cache/Artwork", "Logs", "Sessions"] : ["Iridium", "Artwork/Covers", "Logs/Sessions", "Settings"] {
             try? FileManager.default.createDirectory(at: url.appendingPathComponent(folder), withIntermediateDirectories: true)
         }
-        return url
+        return (url, isOld)
     }()
+
+    /// `PORT_HOME` points Port at another folder, so a clean install can be rehearsed without touching the real one.
+    static var home: URL { place.home }
+    private static func at(_ new: String, old: String) -> URL { home.appendingPathComponent(place.isOld ? old : new) }
 
     /// `PORT_ENGINE` points it at another engine, to try one with the games already here.
     static let engine: URL = ProcessInfo.processInfo.environment["PORT_ENGINE"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
-        ?? home.appendingPathComponent("Engine")
+        ?? installedEngine
+    /// Where an engine is installed, whichever one is in use.
+    static var installedEngine: URL { at("Iridium", old: "Engine") }
+    /// Earlier engines, kept by hand while trying new ones. Port never makes this folder.
+    static var engineBackups: URL { home.appendingPathComponent("Engine.previous") }
     static var wineRoot: URL { engine.appendingPathComponent("wine") }
     static var wine: URL { wineRoot.appendingPathComponent("bin/wine") }
     static var wineserver: URL { wineRoot.appendingPathComponent("bin/wineserver") }
@@ -38,7 +46,7 @@ enum Paths {
     /// A second, newer D3DMetal, used only by the games listed in `d3dmetal4Games`. Not every engine has one.
     static var d3dmetal4: URL { engine.appendingPathComponent("d3dmetal-4") }
     /// Install folders of the games that use it, one to a line. The engine reads it as a game starts.
-    static var d3dmetal4Games: URL { home.appendingPathComponent("D3DMetal4.txt") }
+    static var d3dmetal4Games: URL { at("Settings/D3DMetal4.txt", old: "D3DMetal4.txt") }
     /// Where the engine keeps the copies of its loader that Steam and games run from, each named for the Dock
     /// ("Steam", "Red Dead Redemption 2"). The Dock labels a program with the name of the file it runs from.
     static let dockNames: URL? = {
@@ -62,25 +70,32 @@ enum Paths {
     /// Records which engine build last refreshed the cellar.
     static var engineMarker: URL { cellar.appendingPathComponent(".port-engine") }
 
-    static var cache: URL { home.appendingPathComponent("Cache") }
-    static var artwork: URL { cache.appendingPathComponent("Artwork") }
+    /// Every picture of a game that Port keeps.
+    static var pictures: URL { at("Artwork", old: "Cache") }
+    static var artwork: URL { at("Artwork/Covers", old: "Cache/Artwork") }
     /// What the store says about each game, for its page.
-    static var details: URL { cache.appendingPathComponent("Details") }
-    static var steamInstaller: URL { cache.appendingPathComponent("SteamSetup.exe") }
+    static var details: URL { at("Artwork/Details", old: "Cache/Details") }
+    /// Files needed for a moment while setting up, which macOS clears away by itself.
+    static var scratch: URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sh.cmf.port.setup", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+    static var steamInstaller: URL { scratch.appendingPathComponent("SteamSetup.exe") }
     static var logs: URL { home.appendingPathComponent("Logs") }
-    static var settings: URL { home.appendingPathComponent("Settings.json") }
+    static var settings: URL { at("Settings/Settings.json", old: "Settings.json") }
     /// The motion blur the engine should apply, which it rereads while a game runs.
-    static var motionBlur: URL { home.appendingPathComponent("MotionBlur.txt") }
+    static var motionBlur: URL { at("Settings/MotionBlur.txt", old: "MotionBlur.txt") }
 
     /// The install folders of the games that run DLSS on MetalFX, one to a line. The engine reads it as a game starts.
-    static var metalFX: URL { home.appendingPathComponent("MetalFX.txt") }
+    static var metalFX: URL { at("Settings/MetalFX.txt", old: "MetalFX.txt") }
 
     /// The app id of each game, by install folder, which a game's identity in macOS is made from as it starts.
-    static var icons: URL { home.appendingPathComponent("Icons", isDirectory: true) }
-    static var gameIDs: URL { home.appendingPathComponent("GameIDs.txt") }
+    static var icons: URL { at("Artwork/Icons", old: "Icons") }
+    static var gameIDs: URL { at("Settings/GameIDs.txt", old: "GameIDs.txt") }
 
     /// How each game ran, a line for every minute played, which its rating comes from.
-    static var sessions: URL { home.appendingPathComponent("Sessions") }
+    static var sessions: URL { at("Logs/Sessions", old: "Sessions") }
 
     /// Loaded beside every program the engine runs: gives games their identity and records freezes (engine/companion).
     static var companion: URL? { Bundle.main.privateFrameworksURL.map { $0.appendingPathComponent("companion.dylib") }.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil } }

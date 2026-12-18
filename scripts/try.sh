@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/.."
 ENGINE=$PWD/engine/work/test-engine
 if pgrep -x Port >/dev/null; then echo "Quit Port first, then run this again."; exit 1; fi
-if pgrep -f 'Port/Engine/wine/bin/wineserver|port-dock-names/' >/dev/null; then
+if pgrep -f 'Port/(Engine|Iridium)/wine/bin/wineserver|port-dock-names/' >/dev/null; then
   echo "Port's Steam is still running. Open Port, stop Steam there, quit Port, then run this again."; exit 1
 fi
 [[ -x $ENGINE/wine/bin/wine && -d build/Port.app ]] || { echo "Build the app (scripts/build.sh) and the engine first."; exit 1; }

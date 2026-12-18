@@ -32,8 +32,11 @@ scripts/
   dev/                  measuring and driving a running game (see below)
 ```
 
-Everything Port stores is in `~/Library/Application Support/Port`: `Engine/` (Wine and D3DMetal), `Cellar/`
-(the Windows environment, with Steam and the games), `Cache/`, `Logs/` and `Settings.json`.
+Everything Port stores is in `~/Library/Application Support/Port`: `Iridium/` (the engine: Wine and D3DMetal),
+`Cellar/` (the Windows environment, with Steam and the games), `Settings/`, `Artwork/` and `Logs/`. A folder from
+Port 1.2 or earlier (`Engine/`, `Cache/`, `Icons/`, `Sessions/`, loose settings files) is renamed into this the first
+time a newer Port opens with nothing running (`FolderLayout`). What Port keeps anywhere else is listed in
+`Uninstall`, which Settings > Advanced > Uninstall Port removes along with the folder.
 
 With "Show games in the Games app" on, each installed game also gets a small app in `~/Applications/Port Games`
 (`GameShortcuts`), which is what the Games app and Spotlight list. `GameIcon` gives its icon depth: the Windows icon is taken apart into layers, stacked with shadows and lit edges. On a Mac with Xcode, `IconComposer` has those layers compiled into a true layered icon instead, which follows the icon style in System Settings. `IconStore`
