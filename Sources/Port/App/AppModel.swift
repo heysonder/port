@@ -437,7 +437,7 @@ final class AppModel {
             if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }   // this launch is what starts Steam
             handedToSteam[game.id] = Date()
             if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
-            await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments)
+            await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments + displayArguments(for: game))
             if quiet { keepSteamHidden(for: .seconds(40)) }
         }
     }
@@ -741,6 +741,37 @@ final class AppModel {
     /// display changes (at the next Play, since it takes a Steam restart).
     private var drawsRetina: Bool {
         settings.retina && (NSScreen.screens.first?.backingScaleFactor ?? 1) > 1
+    }
+
+    /// The size games are offered on the main display, in the numbers the engine uses: pixels with Retina
+    /// drawing, points without, and less the notch's strip in Black Bar at Notch. It follows the engine's own sum
+    /// (`port_screen_height` in cocoa_display.m).
+    private var offeredSize: (width: Int, height: Int)? {
+        guard let screen = NSScreen.screens.first else { return nil }
+        let scale = drawsRetina ? screen.backingScaleFactor : 1
+        let width = Int((screen.frame.width * scale).rounded())
+        var height = Int((screen.frame.height * scale).rounded())
+        let notch = screen.safeAreaInsets.top
+        if settings.fullScreen == .belowNotch, notch > 0, NSScreen.screens.count == 1 || NSScreen.screensHaveSeparateSpaces {
+            height -= Int((Double(height) * notch / screen.frame.height).rounded())
+        }
+        return (width, height)
+    }
+
+    /// A game keeps the size it last ran at, and many keep it when the display is another one: a game that saved
+    /// the MacBook's size then shows a corner of its picture on a smaller monitor, as it does on Windows. So when
+    /// the main display is not the size it was at this game's last start, the game is started with the new size,
+    /// in the words the common engines listen for (Source, Unity, Unreal, RAGE). A game takes the ones it knows
+    /// and saves the size itself. Nothing is passed while the display stays the same, so a size chosen in the
+    /// game's own settings is kept.
+    private func displayArguments(for game: Game) -> [String] {
+        guard let size = offeredSize else { return [] }
+        let key = "display.\(game.id)", now = "\(size.width)x\(size.height)"
+        let before = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set(now, forKey: key)
+        guard let before, before != now else { return [] }
+        let (w, h) = (String(size.width), String(size.height))
+        return ["-w", w, "-h", h, "-screen-width", w, "-screen-height", h, "-ResX=\(w)", "-ResY=\(h)", "-width", w, "-height", h]
     }
 
     private func runSteam(_ arguments: [String]) async {
