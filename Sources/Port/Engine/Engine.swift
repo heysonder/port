@@ -96,6 +96,21 @@ enum Engine {
         try? Shell.process(Paths.wineserver, ["-k"], environment: environment()).run()
     }
 
+    /// Asks programs to close, the way clicking a window's close button does, so that a game can save first.
+    /// Nothing is ended: a program may ask a question first, or take no notice.
+    /// - Parameter commands: each program's command, as a snapshot lists it.
+    static func askToClose(_ commands: [String]) {
+        var names: Set<String> = []
+        for command in commands {
+            guard let end = command.range(of: ".exe", options: .caseInsensitive) else { continue }
+            let path = command[..<end.upperBound]
+            names.insert(String(path[(path.lastIndex(of: "\\").map(path.index(after:)) ?? path.startIndex)...]))
+        }
+        for name in names {   // without /F, taskkill sends each of the program's windows a close message
+            try? Shell.process(Paths.wine, ["taskkill", "/IM", name], environment: environment()).run()
+        }
+    }
+
     // MARK: What is running
 
     struct Snapshot {
@@ -105,6 +120,12 @@ enum Engine {
         var programs: [(pid: Int32, command: String)] = []
 
         var isRunning: Bool { server != nil }
+
+        /// "C:\…", "z:\…": how a Windows program's command begins. Nothing else on a Mac starts this way.
+        static func startsWithDrive(_ command: String) -> Bool {
+            let start = command.prefix(3)
+            return start.count == 3 && start.first!.isASCII && start.first!.isLetter && start.dropFirst() == ":\\"
+        }
 
         /// Steam's client and its browser helpers.
         var steam: [Int32] {
@@ -122,9 +143,15 @@ enum Engine {
         }
 
         /// Processes started from a game's install folder.
-        func processes(of game: Game) -> [Int32] {
-            guard let folder = game.windowsFolder?.lowercased() else { return [] }
-            return programs.filter { $0.command.lowercased().hasPrefix(folder) }.map(\.pid)
+        func processes(of game: Game) -> [Int32] { programs(of: game).map(\.pid) }
+
+        func programs(of game: Game) -> [(pid: Int32, command: String)] {
+            let folders = game.windowsFolders.map { $0.lowercased() }
+            guard !folders.isEmpty else { return [] }
+            return programs.filter { program in
+                let command = program.command.lowercased()
+                return folders.contains { command.hasPrefix($0) }
+            }
         }
     }
 
@@ -140,7 +167,8 @@ enum Engine {
                 result.server = pid
             }
             // Steam's own process keeps the bare "steam.exe …" it was started with; everything else shows a full path.
-            if command.hasPrefix("C:\\") || command.lowercased().hasPrefix("steam.exe") {
+            // Any drive letter: a library on another disk runs from D: or Z:, not from C:.
+            if Snapshot.startsWithDrive(command) || command.lowercased().hasPrefix("steam.exe") {
                 result.programs.append((pid, command))
             }
         }

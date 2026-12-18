@@ -1,0 +1,63 @@
+--- a/dlls/winecoreaudio.drv/coreaudio.c	2026-12-18 02:26:13
++++ b/dlls/winecoreaudio.drv/coreaudio.c	2026-12-18 02:26:13
+@@ -638,14 +638,17 @@
+     open->unit = unit;
+     open->finished = TRUE;
+     if((abandoned = open->abandoned)) capture_opens_unanswered--;
++    /* Port: signalled while the lock is held. The waiter takes the lock before it frees `open`, so it cannot
++     * free it until this thread is done with it. Signalled after the lock, a waiter whose three seconds ran
++     * out at that very moment saw `finished`, freed `open`, and this thread then signalled freed memory. */
++    else dispatch_semaphore_signal(open->done);
+     os_unfair_lock_unlock(&capture_open_lock);
+ 
+     if(abandoned){
+         if(unit) AudioComponentInstanceDispose(unit);
+         dispatch_release(open->done);
+         free(open);
+-    }else
+-        dispatch_semaphore_signal(open->done);
++    }
+     return NULL;
+ }
+ 
+@@ -656,7 +659,7 @@
+     struct capture_open *open;
+     pthread_attr_t attr;
+     pthread_t thread;
+-    BOOL unanswered;
++    BOOL unanswered, late;
+ 
+     os_unfair_lock_lock(&capture_open_lock);
+     unanswered = capture_opens_unanswered != 0;
+@@ -677,19 +680,19 @@
+     }
+     pthread_attr_destroy(&attr);
+ 
+-    if(dispatch_semaphore_wait(open->done, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC))){
+-        os_unfair_lock_lock(&capture_open_lock);
+-        if(!open->finished){
+-            open->abandoned = TRUE;
+-            capture_opens_unanswered++;
+-            *silent = TRUE;
+-        }
+-        os_unfair_lock_unlock(&capture_open_lock);
+-        if(*silent){
+-            WARN("macOS is not answering for the microphone; this stream hears silence\n");
+-            return NULL;
+-        }
++    late = dispatch_semaphore_wait(open->done, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC)) != 0;
++    /* Port: the lock is taken whether or not the wait ran out, so that the thread has let go of `open`. */
++    os_unfair_lock_lock(&capture_open_lock);
++    if(late && !open->finished){
++        open->abandoned = TRUE;
++        capture_opens_unanswered++;
++        *silent = TRUE;
+     }
++    os_unfair_lock_unlock(&capture_open_lock);
++    if(*silent){
++        WARN("macOS is not answering for the microphone; this stream hears silence\n");
++        return NULL;
++    }
+ 
+     unit = open->unit;
+     dispatch_release(open->done);

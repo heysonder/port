@@ -54,7 +54,7 @@ it asks of Direct3D. All three are written for Intel chips, so **Rosetta** rewri
 while they run. Nothing is emulated, and Windows is never installed.
 
 - **[How each layer works](docs/ENGINEERING.md)**: the game, Wine, D3DMetal, Rosetta and the app, one at a time.
-- **[The engine's patches](docs/PATCHES.md)**: all 31 changes Port makes to Wine, and why. Wine doesn't accept
+- **[The engine's patches](docs/PATCHES.md)**: all 32 changes Port makes to Wine, and why. Wine doesn't accept
   AI-written code, so Port reports what it finds upstream instead of sending patches.
 - **[Building and releasing](docs/RELEASING.md)**
 

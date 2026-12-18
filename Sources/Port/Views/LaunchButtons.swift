@@ -25,16 +25,16 @@ struct LaunchButtons: View {
                 model.play(game)
             }
         } label: {
-            BusyLabel(text: progress ?? (state == .playing ? "Quit Game" : state == .stuck ? "Try Again" : "Play"),
+            BusyLabel(text: progress ?? (state == .playing ? (model.wasAskedAndStayed(game.id) ? "Force Quit" : "Quit Game") : state == .stuck ? "Try Again" : "Play"),
                       isBusy: progress != nil, stops: stops, color: accent.text)
         }
         .buttonStyle(SolidButton(accent: accent))
         .animation(.snappy(duration: 0.3), value: state)
         .help(stops ? "Click to cancel" : "")
         if state == .stuck {
-            Button("Quit Game") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
+            Button("Quit Game") { model.forceQuit(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
         } else if state == .quitting, model.slowToQuit.contains(game.id) {   // it isn't getting there by itself
-            Button("Force Quit") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
+            Button("Force Quit") { model.forceQuit(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
         }
         if state == .stuck { Text("It got stuck while starting.").font(.system(size: 13)).foregroundStyle(Theme.dim) }
     }

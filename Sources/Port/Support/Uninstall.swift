@@ -26,7 +26,7 @@ enum Uninstall {
         let engines = [Paths.installedEngine, Paths.engineBackups]
 
         var shortcuts: [URL] = [], engine = engines, own: [URL] = [Paths.scratch]
-        if !isRehearsal { shortcuts = [files.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Port Games")] }
+        if !isRehearsal { shortcuts = GameShortcuts.existing() }   // the apps Port made; the folder goes only if that empties it
         // The system's own cache folder for this user: shaders built for this Mac, and the engine under each game's name.
         if let caches { engine += (["port-dock-names", "d3dm"] + identities.dropFirst()).map(caches.appendingPathComponent) }
         own += inside.filter { $0 != Paths.cellar && !engines.contains($0) }
@@ -70,6 +70,7 @@ enum Uninstall {
             }.value
             try? await Task.sleep(for: .milliseconds(350))   // long enough to read what went
         }
+        if !isRehearsal { GameShortcuts.removeFolderIfEmpty() }
         return left
     }
 

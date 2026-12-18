@@ -1,11 +1,12 @@
 # The engine's patches
 
 Port's engine, Iridium, is Wine 11.0 as CodeWeavers publishes it for CrossOver 26.3, with the changes in
-[`engine/patches`](../engine/patches) on top. There are 31 of them, and one more for MoltenVK. This page says what each
-one is for. Numbers 0011 to 0013 were taken out and are not reused.
+[`engine/patches`](../engine/patches) on top. There are 32 of them, and one more for MoltenVK. This page says what each
+one is for. Numbers 0011 to 0013 and 0035 were taken out and are not reused.
 
 The patches are under Wine's license, [LGPL 2.1 or later](../engine/patches/LICENSE). `engine/build.sh` applies them in
-order, and `engine/check.sh` tries them on newer versions of Wine.
+order, and `engine/check.sh` tries them on newer versions of Wine. `engine/build.sh --fresh` builds from exactly
+these; without `--fresh` it builds the source folder it already has, and says so when that no longer matches.
 
 ## Giving back
 
@@ -53,6 +54,7 @@ None have been filed yet. Patches marked with a dash change how Port behaves and
 | **0003** Microphone permission never hangs | Asking macOS for the microphone no longer waits forever; the loader declares microphone use. Without this a game hangs the first time it opens the mic. | Wine, not yet |
 | **0016** Microphone never blocks | Opening a microphone asks macOS's audio service a question it does not answer while a permission prompt is unanswered or the screen is locked, and the program that asked hangs with it: Steam stalled while starting. The driver now asks on a separate thread, waits three seconds at most, and otherwise gives the program a microphone that records silence. A capture stream macOS never feeds also delivers silence instead of nothing. | Wine, not yet |
 | **0019** Sound follows the output, without crackle | Sound crackled in Deadlock. A program that queues one 10 ms period at a time had less waiting than the 512 frames macOS took at once, and came up short about 17 times a second. The driver now keeps one more period in hand that the program is not told about, and has macOS take half a period at a time. `steam.log` says `port audio: ran dry` when playback still runs out. Sound played to the default device also follows the Mac when another output is picked; before, it stayed on the old one. | Wine, not yet |
+| **0036** Microphone timeout race | A fault in 0016. When macOS answered at the very moment the three seconds ran out, the waiting program freed its note of the request while the asking thread was still about to use it, and the game could crash. The thread now finishes with the note before the lock is let go, and the waiter takes the lock before freeing it. | — |
 
 ## Mouse and keyboard
 

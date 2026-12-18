@@ -1,7 +1,12 @@
 #!/bin/zsh
 # Builds Port's engine from source.
 #
-#   engine/build.sh [output folder]      default: ~/Library/Application Support/Port/Engine
+#   engine/build.sh [--fresh] [output folder]      default: ~/Library/Application Support/Port/Engine
+#
+# The Wine source is unpacked and patched once, into engine/work/wine, and after that built as it is there, so
+# that it can be worked on in place. --fresh throws that folder and the build away and starts again from the
+# download and engine/patches: use it for a release, and whenever the patches have changed. Without it, the
+# script says so when the folder no longer matches the patches.
 #
 # What it builds: Wine 11.0 from the source CodeWeavers publishes for CrossOver 26.3 (the Wine with the Mac
 # fixes Steam needs), plus the patches in engine/patches, as a 64-bit Intel build that runs under Rosetta and
@@ -11,6 +16,7 @@
 # Everything it downloads and builds stays in engine/work (about 6 GB). A full build takes about ten minutes.
 set -euo pipefail
 cd "$(dirname "$0")"
+FRESH=0; [[ ${1:-} == --fresh ]] && { FRESH=1; shift; }
 HERE=$PWD; WORK=$HERE/work; OUT=${1:-$HOME/Library/Application Support/Port/Engine}
 export PATH="/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/mingw-w64/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 unset SDKROOT
@@ -33,6 +39,12 @@ fetch https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-s
 fetch https://github.com/Gcenx/game-porting-toolkit/releases/download/Game-Porting-Toolkit-3.0-3/game-porting-toolkit-3.0-3.tar.xz \
       d377683937340f914823dbb2e1252b329cbf834ff58907d0293db8cebf0e392e
 
+# What the patches are right now, as one number: their names and contents.
+PATCHES=$(cd "$HERE/patches" && shasum -a 256 *.patch | shasum -a 256 | cut -d' ' -f1)
+if (( FRESH )); then
+  echo "   starting again from the download and engine/patches"
+  rm -rf "$WORK/wine" "$WORK/build" "$WORK/dist"
+fi
 if [[ ! -d $WORK/wine ]]; then
   tar -xzf "$WORK/downloads/crossover-sources-26.3.0.tar.gz" -C "$WORK" sources/wine
   mv "$WORK/sources/wine" "$WORK/wine"; rmdir "$WORK/sources"
@@ -40,6 +52,10 @@ if [[ ! -d $WORK/wine ]]; then
     echo "   applying ${patch:t}"
     patch -d "$WORK/wine" -p1 --quiet < "$patch"
   done
+  echo "$PATCHES" > "$WORK/wine/.port-patches"
+elif [[ $(cat "$WORK/wine/.port-patches" 2>/dev/null) != $PATCHES ]]; then
+  echo "!! engine/work/wine was not made from the patches as they are now: it is built as it is." >&2
+  echo "!! What comes out may not be what engine/patches describes. For that, run: engine/build.sh --fresh" >&2
 fi
 
 if [[ ! -d $WORK/libs ]]; then

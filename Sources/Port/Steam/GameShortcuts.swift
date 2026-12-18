@@ -44,8 +44,17 @@ enum GameShortcuts {
         if games.isEmpty { rmdir(folder.path) }   // only goes if nothing else is in it
     }
 
+    /// Takes the folder away if nothing is left in it. Whatever someone else put there keeps it.
+    static func removeFolderIfEmpty() {
+        let files = FileManager.default
+        if (try? files.contentsOfDirectory(atPath: folder.path)) == [".DS_Store"] {   // Finder's own note about the folder
+            try? files.removeItem(at: folder.appendingPathComponent(".DS_Store"))
+        }
+        rmdir(folder.path)
+    }
+
     /// The shortcuts Port made. Anything else that is in the folder is left alone.
-    private static func existing() -> [URL] {
+    static func existing() -> [URL] {
         let apps = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return apps.filter { ($0.pathExtension == "app") && (info(of: $0)?["CFBundleIdentifier"] as? String)?.hasPrefix(identifier) == true }
     }
