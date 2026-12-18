@@ -81,22 +81,19 @@ struct GamePage: View {
     private var actions: some View {
         HStack(spacing: 10) {
             if let offer { self.offer(offer) } else { LaunchButtons(game: game, accent: accent) }
-            // The rest sits behind one button, so the row stays Play and, while playing, Quit.
-            Menu {
-                Button(showsMore ? "Less Info" : "More Info") {
-                    withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
-                }
-                if !posts.isEmpty {
-                    Button(posts.contains(where: \.isUpdate) ? "Updates" : "News") {
-                        model.open(.news(Reading(game: game.id, name: game.name, posts: posts)))
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 34, height: 34).background(Color.white.opacity(0.08), in: Circle()).contentShape(Circle())
+            Button(showsMore ? "Less Info" : "More Info") {
+                withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("More about the game, and what's new").accessibilityLabel("More")
+            .buttonStyle(QuietButton(large: true))
+            .help("How it plays, screenshots and features")
+            if !posts.isEmpty {
+                let hasUpdates = posts.contains(where: \.isUpdate)
+                Button(hasUpdates ? "Updates" : "News") {
+                    model.open(.news(Reading(game: game.id, name: game.name, posts: posts)))
+                }
+                .buttonStyle(QuietButton(large: true)).transition(.opacity)
+                .help(hasUpdates ? "What changed in the game, and other news from its makers" : "What its makers have posted")
+            }
             Spacer(minLength: 0)
         }
     }

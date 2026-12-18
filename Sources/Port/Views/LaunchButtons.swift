@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One button for the whole launch: Play becomes what is happening, in the same place and color, and stops it when
-/// clicked; then it becomes Return to Game.
+/// clicked; while the game is open it is Quit Game. Going back to the game is the Dock's and Command-Tab's job.
 struct LaunchButtons: View {
     @Environment(AppModel.self) private var model
     let game: Game
@@ -15,7 +15,7 @@ struct LaunchButtons: View {
         let stops = state != nil && state != .quitting && progress != nil
         Button {
             switch state {
-            case .playing: model.play(game)
+            case .playing: model.end(game)
             case .stuck: model.restart(game)
             case .quitting: break
             case .starting: if Date().timeIntervalSince(launchedAt) > 1 { model.end(game) }   // not for a double click on Play
@@ -25,13 +25,13 @@ struct LaunchButtons: View {
                 model.play(game)
             }
         } label: {
-            BusyLabel(text: progress ?? (state == .playing ? "Return to Game" : state == .stuck ? "Try Again" : "Play"),
+            BusyLabel(text: progress ?? (state == .playing ? "Quit Game" : state == .stuck ? "Try Again" : "Play"),
                       isBusy: progress != nil, stops: stops, color: accent.text)
         }
         .buttonStyle(SolidButton(accent: accent))
         .animation(.snappy(duration: 0.3), value: state)
         .help(stops ? "Click to cancel" : "")
-        if state == .playing || state == .stuck {
+        if state == .stuck {
             Button("Quit Game") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
         } else if state == .quitting, model.slowToQuit.contains(game.id) {   // it isn't getting there by itself
             Button("Force Quit") { model.end(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
