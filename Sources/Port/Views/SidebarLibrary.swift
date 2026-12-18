@@ -98,8 +98,10 @@ struct GameMenu: View {
     let uninstall: () -> Void
 
     var body: some View {
-        if model.states[game.id] != nil {
-            Button("Quit Game") { model.end(game) }
+        if case .starting = model.states[game.id] {
+            Button("Cancel") { model.end(game) }
+        } else if model.states[game.id] != nil {
+            Button(model.quitWording(for: game)) { model.end(game) }
         } else {
             Button("Play") { model.play(game) }.disabled(!game.isInstalled)
         }

@@ -26,6 +26,7 @@ struct LibraryView: View {
 }
 
 struct GameCard: View {
+    @Environment(AppModel.self) private var model
     let game: Game
     let state: AppModel.GameState?
     let play: () -> Void
@@ -54,7 +55,7 @@ struct GameCard: View {
             .overlay(alignment: .bottom) {
                 // A way out that doesn't depend on the game responding.
                 if isHovering, state != nil {
-                    Button("Quit Game", action: quit)
+                    Button({ if case .starting = state { "Cancel" } else { model.quitWording(for: game) } }(), action: quit)
                         .buttonStyle(QuietButton())
                         .padding(10)
                 }
