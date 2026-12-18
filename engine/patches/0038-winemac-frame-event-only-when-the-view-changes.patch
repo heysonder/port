@@ -1,0 +1,51 @@
+--- a/dlls/winemac.drv/d3dmetal_objc.m
++++ b/dlls/winemac.drv/d3dmetal_objc.m
+@@ -306,6 +306,7 @@
+     BOOL _blurAskedOnly, _blurAsked;           /* what the layer's user last set framebufferOnly to */
+     BOOL _blurForced;                          /* framebufferOnly is off because of the blur, not because it was asked */
+     int _blurIdle;                             /* frames since the blur was switched off with its textures still held */
++    CFTimeInterval _presentPosted;             /* when the window's thread was last told of a frame */
+ }
+ 
+     - (void) blurForget
+@@ -522,13 +523,28 @@
+          * That WineMetalView's parent is the client_surface->cocoa_view WineContentView, it has the
+          * client_surface set on it as an associated object.
+          */
+-        if ([self.delegate isKindOfClass:NSClassFromString(@"WineMetalView")])
++        /* Port: the event's only work, on the window's thread, is to make this surface's view the one its window
++         * shows and hide the one before it (macdrv_client_surface_present). Once the view is showing that is
++         * nothing at all, yet it was posted for every frame: an event allocated, the queue locked, and the
++         * window's thread woken, a hundred and more times a second. So it is posted while the view is hidden,
++         * which is when there is something to do, and once a second besides, in case anything else ever comes to
++         * lean on it. */
++        static Class metalView, contentView, wineWindow;
++        static dispatch_once_t once;
++        dispatch_once(&once, ^{
++            metalView = NSClassFromString(@"WineMetalView");
++            contentView = NSClassFromString(@"WineContentView");
++            wineWindow = NSClassFromString(@"WineWindow");
++        });
++        if ([self.delegate isKindOfClass:metalView])
+         {
+             NSView* view = (NSView *)self.delegate;
+-            if ([view.superview isKindOfClass:NSClassFromString(@"WineContentView")] &&
+-                [view.window    isKindOfClass:NSClassFromString(@"WineWindow")])
++            NSView* content = view.superview;
++            CFTimeInterval now = CACurrentMediaTime();
++            if ((content.hidden || now - _presentPosted > 1.0) &&
++                [content isKindOfClass:contentView] && [view.window isKindOfClass:wineWindow])
+             {
+-                void *client_surface = macdrv_get_view_d3dmetal_client_surface((macdrv_view)view.superview);
++                void *client_surface = macdrv_get_view_d3dmetal_client_surface((macdrv_view)content);
+                 if (client_surface)
+                 {
+                     macdrv_event* event;
+@@ -538,6 +554,7 @@
+                     WineEventQueue *queue = [(WineWindow*)view.window queue];
+                     [queue postEvent:event];
+                     macdrv_release_event(event);
++                    _presentPosted = now;
+                 }
+             }
+         }

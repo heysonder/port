@@ -1,7 +1,7 @@
 # The engine's patches
 
 Port's engine, Iridium, is Wine 11.0 as CodeWeavers publishes it for CrossOver 26.3, with the changes in
-[`engine/patches`](../engine/patches) on top. There are 33 of them, and one more for MoltenVK. This page says what each
+[`engine/patches`](../engine/patches) on top. There are 34 of them, and one more for MoltenVK. This page says what each
 one is for. Numbers 0011 to 0013 and 0035 were taken out and are not reused.
 
 The patches are under Wine's license, [LGPL 2.1 or later](../engine/patches/LICENSE). `engine/build.sh` applies them in
@@ -46,6 +46,7 @@ None have been filed yet. Patches marked with a dash change how Port behaves and
 | **0023** Direct3D 9 answers for modern games | Source 2 games draw with Direct3D 11 but ask Direct3D 9 at startup which driver there is. Wine takes an NVIDIA card it doesn't know for a GeForce 6 and says 307.83, from 2012 (this, not 0022's answers, is the one behind Deadlock's driver warning). | Wine, not yet |
 | **0032** Pictures the size of the window on Retina | On a Retina screen a game that asked for a picture "the size of the window" drew into one a quarter of the size and only its top left corner showed. The graphics layer asks the view for its frame from its own thread and takes the answer as pixels, where it is in points. Off the main thread the view now answers in pixels. | Wine, not yet |
 | **0005** Motion blur | Optional motion blur, drawn into each frame just before it is shown. `PORT_MOTION_BLUR=<ms>` turns it on and `PORT_MOTION_BLUR_MODE` picks `blend` (mix each frame with the ones before it) or `flow` (estimate how the picture moved and smear along it). `PORT_MOTION_BLUR_FILE` names a file saying the same (`off`, `blend 32`, `flow 16`) that the engine rereads twice a second, which is how Port's Motion blur setting changes it while a game runs. | — |
+| **0038** Frame event | For every frame, CrossOver's code told the window's thread that a frame was coming: an event made, a lock taken, a thread woken. All that thread does with it is show the game's view if another was showing, which after the first frame is nothing. It is now sent while the view is hidden, and once a second besides. | CodeWeavers, not yet |
 
 ## Sound
 
