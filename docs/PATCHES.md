@@ -1,7 +1,7 @@
 # The engine's patches
 
 Port's engine, Iridium, is Wine 11.0 as CodeWeavers publishes it for CrossOver 26.3, with the changes in
-[`engine/patches`](../engine/patches) on top. There are 32 of them, and one more for MoltenVK. This page says what each
+[`engine/patches`](../engine/patches) on top. There are 33 of them, and one more for MoltenVK. This page says what each
 one is for. Numbers 0011 to 0013 and 0035 were taken out and are not reused.
 
 The patches are under Wine's license, [LGPL 2.1 or later](../engine/patches/LICENSE). `engine/build.sh` applies them in
@@ -88,7 +88,8 @@ None have been filed yet. Patches marked with a dash change how Port behaves and
 
 | Patch | What it does, and why | Report to |
 |---|---|---|
-| **0004** msync leaks | Two leaks of wait-list entries in the sync layer, and the warning that printed on every wait once its pool ran out. | CodeWeavers, not yet |
+| **0004** msync leaks | Two leaks of wait-list entries in the sync layer, and the warning that printed on every wait once its pool ran out. Since 26.6 a thread that leaves a wait early is counted off its objects once; it was counted off twice, so a signal could find no waiter and wake nobody. | CodeWeavers, not yet |
+| **0037** Yield and sleep | `Sleep(0)` and `SwitchToThread()` used `sched_yield()`, which on a Mac also lowers the thread's priority for a while, and every timed sleep yielded first. Both are now as Wine 11.23 has them: `swtch()` to yield, `nanosleep` to sleep. Copied from Wine, so there is nothing to report. | – |
 | **0026** Port's own names | CrossOver's Wine calls the Windows user "crossover" and its loader `com.codeweavers.CrossOver.wineloader`. They are now "port" and `sh.cmf.port.engine`, so Port doesn't pass for CrossOver. Port renames the user's folder in an existing cellar (`Cellar.adoptUserName`) and copies the finished Metal shaders, which macOS keeps by that identifier. `CryptUnprotectData` uses the user name in its key, so it tries the old one when the new one doesn't fit; logins saved before still open. | — |
 
 ## MoltenVK
