@@ -164,6 +164,31 @@ final class AppModel {
     var needsSetup: Bool { !isDemo && (!setup.isComplete || setup.isOnScreen) }
     /// True while something is starting, so the window checks more often.
     var isBusy: Bool { !launchStarted.isEmpty || states.values.contains(.quitting) }
+    /// A game is being played and nothing else is going on. Port then leaves the Mac to the game: macOS says when
+    /// the game's processes end (`watchExits`), so there is no need to keep looking.
+    var isOnlyPlaying: Bool { !isBusy && !states.isEmpty && states.values.allSatisfy { $0 == .playing } }
+    private var exitWatchers: [Int32: DispatchSourceProcess] = [:]
+
+    /// Keeps one watcher on each process of the games being played. When one ends Port looks right away, and once
+    /// more a moment later, for what Steam does about it.
+    private func watchExits(_ snapshot: Engine.Snapshot) {
+        let playing = Set(games.filter { states[$0.id] == .playing }.flatMap { snapshot.processes(of: $0) })
+        for pid in exitWatchers.keys.filter({ !playing.contains($0) }) { exitWatchers.removeValue(forKey: pid)?.cancel() }
+        for pid in playing where exitWatchers[pid] == nil {
+            let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+            source.setEventHandler { [weak self] in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.exitWatchers.removeValue(forKey: pid)?.cancel()
+                    await self.refresh()
+                    try? await Task.sleep(for: .milliseconds(1500))
+                    await self.refresh()
+                }
+            }
+            exitWatchers[pid] = source
+            source.resume()
+        }
+    }
 
     // MARK: Keeping up with what is on disk and what is running
 
@@ -194,6 +219,7 @@ final class AppModel {
             awaitingSession = false
         }
         updateStates(snapshot, questions: questions, heard: heard)
+        watchExits(snapshot)
         GameMode.set(states.values.contains(.playing))
         updateDiscord()
         updateShortcuts()

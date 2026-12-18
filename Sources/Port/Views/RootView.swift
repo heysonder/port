@@ -82,8 +82,9 @@ struct RootView: View {
             while !Task.isCancelled {
                 await model.refresh()
                 // Each look lists every process on the Mac and reads Steam's records. Often while something is
-                // starting or Port is in front; seldom while a game has the Mac, or nothing is running at all.
-                let pause = model.isBusy ? 1 : NSApp.isActive ? 3 : model.engineIsRunning ? 6 : 15
+                // starting or Port is in front; seldom when nothing is running at all; and while a game is being
+                // played with Port behind it, once a minute: macOS tells Port the moment the game ends.
+                let pause = model.isBusy ? 1 : NSApp.isActive ? 3 : model.isOnlyPlaying ? 60 : model.engineIsRunning ? 6 : 15
                 try? await Task.sleep(for: .seconds(pause))
             }
         }
