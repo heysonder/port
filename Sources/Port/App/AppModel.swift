@@ -86,6 +86,9 @@ final class AppModel {
     private var launchStep: [Int: LaunchStep] = [:]
     /// When Steam was asked to start each game.
     private var handedToSteam: [Int: Date] = [:]
+    /// What a Steam that was already running was asked, for each launch, so that it can be asked again.
+    private var askedOfRunningSteam: [Int: [String]] = [:]
+    private var askedAgain: [Int: Int] = [:]
     /// Launches during which Steam has been up, so its absence means that it has closed and not that it is still coming.
     private var sawSteam: Set<Int> = []
     /// Launches that are waiting for an answer in one of Steam's windows.
@@ -168,8 +171,8 @@ final class AppModel {
         setup.refresh()
         guard setup.isComplete else { return }
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
-        let (scanned, snapshot, questions) = await Task.detached(priority: .utility) {
-            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed))
+        let (scanned, snapshot, questions, heard) = await Task.detached(priority: .utility) {
+            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed))
         }.value
         let found = keepingBrieflyMissing(scanned)
         if found != games {
@@ -189,7 +192,7 @@ final class AppModel {
             session.server = Int(pid)
             awaitingSession = false
         }
-        updateStates(snapshot, questions: questions)
+        updateStates(snapshot, questions: questions, heard: heard)
         GameMode.set(states.values.contains(.playing))
         updateDiscord()
         updateShortcuts()
@@ -252,7 +255,7 @@ final class AppModel {
     }
 
     /// Works out each game's state from its processes. It never ends a game; only `quit` does that.
-    private func updateStates(_ snapshot: Engine.Snapshot, questions: Set<Int>) {
+    private func updateStates(_ snapshot: Engine.Snapshot, questions: Set<Int>, heard: Set<Int>) {
         let steamIsUp = !snapshot.steam.isEmpty && !steamIsStopping
         let now = Date()
         for game in games {
@@ -272,6 +275,32 @@ final class AppModel {
                     launchStarted[id] = nil
                     states[id] = nil
                     continue
+                }
+                // A running Steam takes up a launch within a second or two. One that has said nothing for a while
+                // didn't hear: it is asked once more, and if that goes unheard too it is restarted with the launch.
+                if steamIsUp, let handed = handedToSteam[id], let arguments = askedOfRunningSteam[id], !heard.contains(id),
+                   !game.isUpdating, now.timeIntervalSince(handed) > 15 {
+                    let tries = askedAgain[id, default: 0]
+                    askedAgain[id] = tries + 1
+                    launchStarted[id] = now
+                    if tries == 0 {
+                        handedToSteam[id] = now
+                        Task { await runSteam(arguments) }
+                    } else {
+                        askedOfRunningSteam[id] = nil   // the Steam it goes to next is a new one
+                        sawSteam.remove(id)
+                        launches[id]?.cancel()
+                        launches[id] = Task {
+                            await stopAndWait(keeping: id)
+                            guard !Task.isCancelled else { return }
+                            steamIsOnlyForGames = arguments.contains("-silent"); steamCameWithGame = true
+                            handedToSteam[id] = Date()
+                            await runSteam(arguments)
+                            if arguments.contains("-silent") { keepSteamHidden(for: .seconds(40)) }
+                        }
+                        states[id] = .starting("Restarting Steam…")
+                        continue
+                    }
                 }
                 if questions.contains(id) {
                     // Steam won't go on until this is answered, so stop hiding it. Once is enough: it may be moved aside.
@@ -431,6 +460,8 @@ final class AppModel {
         launchStarted[game.id] = Date()
         launchStep[game.id] = nil
         handedToSteam[game.id] = nil
+        askedOfRunningSteam[game.id] = nil
+        askedAgain[game.id] = nil
         sawSteam.remove(game.id)
         asksInSteam.remove(game.id)
         // Settings reach games through Steam's environment, so a Steam that Port didn't start with the
@@ -455,9 +486,11 @@ final class AppModel {
                 return
             }
             if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }   // this launch is what starts Steam
+            let arguments = (quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments + displayArguments(for: game)
+            if engineIsRunning { askedOfRunningSteam[game.id] = arguments }
             handedToSteam[game.id] = Date()
             if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
-            await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments + displayArguments(for: game))
+            await runSteam(arguments)
             if quiet { keepSteamHidden(for: .seconds(40)) }
         }
     }
