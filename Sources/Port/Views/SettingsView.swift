@@ -69,6 +69,10 @@ private struct GeneralSettings: View {
             }
             if model.settings.libraryStyle == .sidebar {   // the grid has no Home
                 Section("Home") {
+                    Toggle(isOn: $model.settings.largeHomeBanner) {
+                        Text("Large banner")
+                        Text("The game you played last fills the top of Home, as it did before, where now it is a card.")
+                    }
                     Toggle(isOn: $model.settings.showsThisWeek) {
                         Text("This Week")
                         Text("How long you played each day.")

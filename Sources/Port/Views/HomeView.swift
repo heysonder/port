@@ -66,7 +66,12 @@ struct HomeView: View {
         }
     }
 
-    private func latest(_ game: Game) -> some View {
+    @ViewBuilder private func latest(_ game: Game) -> some View {
+        if model.settings.largeHomeBanner { banner(game) } else { card(game) }
+    }
+
+    /// How Home began up to 1.4: the banner edge to edge, as on the game's own page.
+    private func banner(_ game: Game) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             GameBanner(id: game.id, name: game.name) { banner in
                 Task { await GameAccent.fadeIn(for: game.id, orFrom: banner) { accent = $0 } }
@@ -80,6 +85,26 @@ struct HomeView: View {
             }
             .padding(.horizontal, 32).padding(.top, 18)
         }
+        .onAppear { if let known = GameAccent.known[game.id] { accent = known } }
+        .id(game.id)
+    }
+
+    private func card(_ game: Game) -> some View {
+        // A card under a heading of Home's own, so that this is plainly Home and not the game's page.
+        VStack(alignment: .leading, spacing: 14) {
+            title(model.states[game.id] == nil ? "Continue Playing" : "Now Playing")
+            GameBanner(id: game.id, name: game.name, isCard: true, caption: summary(game)) { banner in
+                Task { await GameAccent.fadeIn(for: game.id, orFrom: banner) { accent = $0 } }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                HStack(spacing: 10) {
+                    Button("Game Page") { model.viewing = game.id }.buttonStyle(QuietButton(large: true))
+                    LaunchButtons(game: game, accent: accent)
+                }
+                .padding(20)
+            }
+        }
+        .padding(.horizontal, 32).padding(.top, 22)
         .onAppear { if let known = GameAccent.known[game.id] { accent = known } }
         .id(game.id)
     }
