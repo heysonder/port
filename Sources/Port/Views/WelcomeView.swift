@@ -115,6 +115,8 @@ struct Opening<Actions: View>: View {
     let detail: String
     /// Turns the covers down, when there is something to watch instead.
     var isQuiet = false
+    /// Stands in for the covers, for a screen with a picture of its own.
+    var backdrop: AnyView?
     @ViewBuilder let actions: Actions
 
     var body: some View {
@@ -129,7 +131,10 @@ struct Opening<Actions: View>: View {
         .padding(.leading, 56).padding(.vertical, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(CenteredOrScrolling())
-        .background { ArtWall().opacity(isQuiet ? 0.3 : 0.9).animation(.easeInOut(duration: 1.2), value: isQuiet).ignoresSafeArea(edges: [.top, .bottom, .trailing]) }
+        .background {
+            if let backdrop { backdrop.ignoresSafeArea(edges: [.top, .bottom, .trailing]) }
+            else { ArtWall().opacity(isQuiet ? 0.3 : 0.9).animation(.easeInOut(duration: 1.2), value: isQuiet).ignoresSafeArea(edges: [.top, .bottom, .trailing]) }
+        }
         .toolbarBackground(.hidden, for: .windowToolbar)   // the covers go all the way up
     }
 }

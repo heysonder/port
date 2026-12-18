@@ -42,6 +42,13 @@ enum Snapshot {
             }
             for _ in 0..<40 where news == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.25)) }
         }
+        if let screen = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_UNINSTALL"] {   // choosing, all, running or done
+            let flow = UninstallFlow()
+            (flow.restSize, flow.gamesSize, flow.keepsGames) = (9_400_000_000, 149_000_000_000, screen != "all")
+            if screen == "running" { (flow.phase, flow.step, flow.fraction) = (.running, "Removing Iridium", 0.5) }
+            if screen == "done" { (flow.phase, flow.freed) = (.done, 9_400_000_000) }
+            model.uninstall = flow
+        }
         if let app = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_AGREEMENTS"].flatMap(Int.init) {   // a game's license panel
             model.panel = .agreements(game: app, name: Library.scan().first { $0.id == app }?.name ?? "Game", list: Agreements.all(for: app))
         }
