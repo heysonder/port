@@ -1,0 +1,91 @@
+<!doctype html>
+<!-- The first picture in the README's "How it works". Render with a headless Chromium, transparent background:
+     chrome --headless --screenshot=how-it-works.png --window-size=1040,688 --force-device-scale-factor=2 --default-background-color=00000000 how-it-works.html -->
+<meta charset="utf-8">
+<title>How Port runs a Windows game</title>
+<style>
+  :root { --ground:#0b0b0c; --card:#151516; --text:#f2f1ee; --soft:#98979a; --cream:#efe3c6;
+          --intel:#2b2720; --intel-up:#3a3429; --box:#1b1915; --mac:#17202a; --mac-up:#223040; --blue:#a9c7e8 }
+  * { box-sizing:border-box; margin:0 }
+  html, body { background:transparent }
+  body { width:1040px; height:688px; font:15px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif; color:var(--text); -webkit-font-smoothing:antialiased }
+  .window { position:relative; width:1040px; height:688px; border-radius:26px; overflow:hidden; background:var(--ground); padding:42px 44px }
+  .window::before { content:""; position:absolute; inset:0; background:radial-gradient(620px 300px at 78% -8%, rgba(239,227,198,.09), transparent 70%) }
+  .window > * { position:relative }
+  header { display:flex; justify-content:space-between; align-items:flex-end }
+  h1 { font:688 34px/1.1 -apple-system, "SF Pro Display", system-ui, sans-serif; letter-spacing:-.02em }
+  .lead { color:var(--soft); font-size:16px; margin-top:8px }
+  .key { display:flex; gap:20px; color:var(--soft); font-size:13.5px; padding-bottom:3px }
+  .key i { display:inline-block; width:11px; height:11px; border-radius:4px; margin-right:8px; vertical-align:-1px }
+  .body { display:grid; grid-template-columns:214px 56px 1fr; margin-top:26px }
+  .port { background:var(--card); border-radius:20px; padding:22px; align-self:start; margin-top:14px }
+  .port b { font-size:21px; font-weight:688 }
+  .port p { color:var(--soft); font-size:14.5px; margin:4px 0 16px }
+  .play { display:inline-block; background:var(--cream); color:#1a1711; font-weight:600; font-size:15px; padding:9px 26px; border-radius:99px }
+  .go { align-self:start; margin-top:66px; height:2px; background:#3a3a3c; position:relative; margin-left:10px; margin-right:12px }
+  .go::after { content:""; position:absolute; right:-2px; top:-5px; border:6px solid transparent; border-left:9px solid #3a3a3c; border-right:0 }
+  .rosetta { background:var(--box); border-radius:22px; padding:14px 14px 0 }
+  .block { display:grid; grid-template-columns:46px 1fr auto; align-items:center; gap:16px; height:70px; padding:0 18px 0 12px; border-radius:16px; background:var(--intel) }
+  .tile { width:46px; height:46px; border-radius:12px; background:var(--intel-up); display:grid; place-items:center }
+  .tile svg { width:22px; height:22px; fill:none; stroke:var(--cream); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round }
+  .block b { font-size:18px; font-weight:650; letter-spacing:-.01em }
+  .block p { color:#b3ad9e; font-size:14px }
+  .tag { font-size:13px; font-weight:600; color:var(--cream); opacity:.75 }
+  .ask { height:34px; display:flex; align-items:center; gap:12px; padding-left:27px; color:var(--soft); font-size:13.5px }
+  .ask::before { content:""; width:2px; height:34px; background:#4a4436; margin-right:15px }
+  .ask::after { content:"" }
+  .base { display:grid; grid-template-columns:46px 1fr auto; align-items:center; gap:16px; height:104px; padding:0 18px 0 12px; margin-top:6px }
+  .base .tile { background:transparent }
+  .base b { font-size:18px; font-weight:650 }
+  .base p { color:var(--soft); font-size:14px }
+  .pill { font-size:13.5px; font-weight:600; padding:8px 14px; border-radius:99px; background:var(--intel); color:var(--cream); white-space:nowrap }
+  .pill em { font-style:normal; opacity:.5; margin:0 5px }
+  .out { height:34px; display:flex; align-items:center; padding-left:41px; color:var(--soft); font-size:13.5px }
+  .out::before { content:""; width:2px; height:34px; background:#33414f; margin-right:27px }
+  .mac { background:var(--mac); margin:0 14px }
+  .mac .tile { background:var(--mac-up) } .mac .tile svg { stroke:var(--blue) }
+  .mac p { color:#93a4b5 } .mac .tag { color:var(--blue) }
+</style>
+<div class="window">
+  <header>
+    <div><h1>What happens when you press Play</h1>
+    <p class="lead">The game thinks it is on a Windows PC. Three stand-ins keep it thinking that.</p></div>
+    <div class="key"><span><i style="background:#6b6048"></i>Made for Intel PCs</span><span><i style="background:#3d566f"></i>Made for your Mac</span></div>
+  </header>
+  <div class="body">
+    <div class="port"><b>Port</b><p>Starts Steam, and Steam starts the game.</p><span class="play">Play</span></div>
+    <div class="go"></div>
+    <div>
+      <div class="rosetta">
+        <div class="block">
+          <div class="tile"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg></div>
+          <div><b>Your game</b><p>The same files a PC runs. Nothing in it is changed.</p></div>
+          <span class="tag">Windows program</span>
+        </div>
+        <div class="ask">asks Windows for a window, a file, a sound</div>
+        <div class="block">
+          <div class="tile"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M3.5 9.5h17"/></svg></div>
+          <div><b>Wine</b><p>Answers in place of Windows, using macOS to do it.</p></div>
+          <span class="tag">stands in for Windows</span>
+        </div>
+        <div class="ask">asks Direct3D to draw the picture</div>
+        <div class="block">
+          <div class="tile"><svg viewBox="0 0 24 24"><path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg></div>
+          <div><b>D3DMetal</b><p>Answers in place of Direct3D, using Metal to draw. By Apple.</p></div>
+          <span class="tag">stands in for Direct3D</span>
+        </div>
+        <div class="base">
+          <div class="tile"><svg viewBox="0 0 24 24"><path d="M4 8.5h14m-4-4l4 4-4 4M20 15.5H6m4 4l-4-4 4-4"/></svg></div>
+          <div><b>Rosetta holds all three</b><p>The game is Intel code. Wine and D3DMetal are loaded into the game's own program, and one program can only be one kind of code, so they are Intel too.</p></div>
+          <span class="pill">Intel<em>→</em>Apple silicon</span>
+        </div>
+      </div>
+      <div class="out">Metal draws the frame</div>
+      <div class="block mac">
+        <div class="tile"><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3.5v3.5m4-3.5v3.5m-4 10v3.5m4-3.5v3.5M3.5 10H7m-3.5 4H7m10-4h3.5M17 14h3.5"/></svg></div>
+        <div><b>Your Mac</b><p>The screen, the speakers, the mouse and the chip itself.</p></div>
+        <span class="tag">the real thing</span>
+      </div>
+    </div>
+  </div>
+</div>

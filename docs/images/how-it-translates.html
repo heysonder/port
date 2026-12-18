@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- The second picture in the README's "How it works". Render with a headless Chromium, transparent background:
+     chrome --headless --screenshot=how-it-translates.png --window-size=1040,424 --force-device-scale-factor=2 --default-background-color=00000000 how-it-translates.html -->
+<meta charset="utf-8">
+<title>What each layer translates</title>
+<style>
+  :root { --ground:#0b0b0c; --card:#151516; --text:#f2f1ee; --soft:#98979a; --cream:#efe3c6; --intel:#2b2720; --mac:#17202a; --blue:#a9c7e8 }
+  * { box-sizing:border-box; margin:0 }
+  html, body { background:transparent }
+  body { width:1040px; height:424px; font:15px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif; color:var(--text); -webkit-font-smoothing:antialiased }
+  .window { width:1040px; height:424px; border-radius:26px; background:var(--ground); padding:26px; display:grid; grid-template-columns:repeat(3,1fr); gap:16px }
+  .card { background:var(--card); border-radius:20px; padding:24px 22px 22px; display:flex; flex-direction:column }
+  .n { color:var(--soft); font-size:13px; font-weight:600 }
+  h2 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin-top:2px }
+  .card > p { color:var(--soft); font-size:14.5px; margin-top:4px; min-height:41px }
+  .pairs { margin-top:18px; display:grid; gap:10px }
+  .pair { display:grid; grid-template-columns:1fr 18px 1fr; align-items:center; gap:6px }
+  .pair span { font:500 12.5px/1 "SF Mono", ui-monospace, Menlo, monospace; padding:11px 0; border-radius:10px; text-align:center; white-space:nowrap }
+  .pair .a { background:var(--intel); color:var(--cream) }
+  .pair .b { background:var(--mac); color:var(--blue) }
+  .pair i { color:#5f5e62; font-style:normal; text-align:center; font-size:14px }
+  .heads { display:grid; grid-template-columns:1fr 18px 1fr; gap:6px; margin-top:18px; color:var(--soft); font-size:12.5px; text-align:center }
+  .heads + .pairs { margin-top:8px }
+  .foot { margin-top:auto; padding-top:16px; font-size:14px; color:#cfcec9 }
+</style>
+<div class="window">
+  <div class="card">
+    <div class="n">1 &nbsp;What the game asks for</div>
+    <h2>Wine</h2>
+    <p>Each thing the game asks of Windows is done with the Mac's version of it.</p>
+    <div class="heads"><span>The game asks</span><span></span><span>Wine does</span></div>
+    <div class="pairs">
+      <div class="pair"><span class="a">CreateWindow</span><i>→</i><span class="b">NSWindow</span></div>
+      <div class="pair"><span class="a">ReadFile</span><i>→</i><span class="b">read</span></div>
+      <div class="pair"><span class="a">XAudio2</span><i>→</i><span class="b">Core Audio</span></div>
+    </div>
+    <div class="foot">The game gets its window. It never learns it was a Mac one.</div>
+  </div>
+  <div class="card">
+    <div class="n">2 &nbsp;What the game draws</div>
+    <h2>D3DMetal</h2>
+    <p>The same idea, for graphics only: Direct3D in, Metal out.</p>
+    <div class="heads"><span>The game asks</span><span></span><span>D3DMetal does</span></div>
+    <div class="pairs">
+      <div class="pair"><span class="a">Draw</span><i>→</i><span class="b">drawPrimitives</span></div>
+      <div class="pair"><span class="a">HLSL shader</span><i>→</i><span class="b">Metal shader</span></div>
+      <div class="pair"><span class="a">DLSS</span><i>→</i><span class="b">MetalFX</span></div>
+    </div>
+    <div class="foot">The game still believes it has a PC graphics card.</div>
+  </div>
+  <div class="card">
+    <div class="n">3 &nbsp;What it is all written in</div>
+    <h2>Rosetta</h2>
+    <p>A different job: not what is asked, but the chip's own language.</p>
+    <div class="heads"><span>Intel instruction</span><span></span><span>Apple silicon</span></div>
+    <div class="pairs">
+      <div class="pair"><span class="a">mov rax, [rbx]</span><i>→</i><span class="b">ldr x0, [x1]</span></div>
+      <div class="pair"><span class="a">add rax, 8</span><i>→</i><span class="b">add x0, x0, #8</span></div>
+      <div class="pair"><span class="a">call draw</span><i>→</i><span class="b">bl draw</span></div>
+    </div>
+    <div class="foot">Wine and D3DMetal run inside the game, so they get it too.</div>
+  </div>
+</div>
