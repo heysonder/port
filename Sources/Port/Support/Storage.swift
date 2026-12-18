@@ -38,7 +38,7 @@ struct Storage: Equatable {
         add("Steam", "Port's own Steam, and downloads under way", .steam, FileManager.default.fileExists(atPath: common.path) ? Paths.steam : Paths.drive, steam - inSteam)
         add("Saves and game data", "What games keep in the Windows user folder", .saves, users, saves)
         add("Windows files", "The rest of the C: drive", .windows, Paths.drive, size(Paths.cellar) - steam - saves)
-        add("Engine", "Wine and D3DMetal, which run the games", .engine, Paths.engine, size(Paths.engine))
+        add("Engine", "Iridium, which runs the games", .engine, Paths.engine, size(Paths.engine))
         if let caches = Paths.dockNames?.deletingLastPathComponent() {
             let shaders = ["d3dm", "sh.cmf.port.engine"].map(caches.appendingPathComponent)
             add("Shaders", "Graphics code built for your Mac, so games don't build it again", .shaders, shaders[0], shaders.reduce(0) { $0 + size($1) })
