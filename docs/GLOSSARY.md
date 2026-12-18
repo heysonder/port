@@ -31,6 +31,7 @@ Use these names and we'll mean the same thing.
 | Name | What it is |
 |---|---|
 | **Engine** | Everything that runs Windows games: Wine plus D3DMetal |
+| **Iridium** | The engine's name. Used in Settings, release notes and these docs; Port doesn't advertise it |
 | **Wine** | Makes Windows programs run on a Mac |
 | **D3DMetal** | Apple's part that turns Windows graphics into Mac graphics |
 | **MetalFX** | Apple's DLSS: draws fewer pixels and fills in the rest |
