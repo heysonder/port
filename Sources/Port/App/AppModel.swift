@@ -68,6 +68,7 @@ final class AppModel {
     private var steamIsOnlyForGames = false
     private var didWarmUp = false
     private var idleSince: Date?
+    private var strandedSince: Date?
     private var warmUp: Task<Void, Never>?
     /// When this Port started Steam. A Steam that is still coming up can lose a launch it is handed.
     private var steamStarted: Date?
@@ -182,6 +183,16 @@ final class AppModel {
         startRequestedInstalls()
         warmUpSteam()
         stopSteamIfIdle()
+        endStrandedHelpers(snapshot)
+    }
+
+    /// Steam has quit, but a browser helper of its is still there, using a processor core and keeping the engine
+    /// up. Give Steam a moment in case it is only restarting itself, then end what is left.
+    private func endStrandedHelpers(_ snapshot: Engine.Snapshot) {
+        let helpers = snapshot.strandedHelpers
+        guard !helpers.isEmpty else { strandedSince = nil; return }
+        guard let since = strandedSince else { strandedSince = Date(); return }
+        if Date().timeIntervalSince(since) > 10 { helpers.forEach { kill($0, SIGKILL) }; strandedSince = nil }
     }
 
     /// Steam replaces a game's record whenever something about it changes, such as when it is started, and for a
@@ -297,11 +308,15 @@ final class AppModel {
     /// With "Keep Steam in the background" on, Steam is started out of sight when Port opens, so Play doesn't have
     /// to wait for it. It stays until Port quits. A Mac short of memory needs it for the game, so there Steam
     /// starts with a game and stops after it.
-    private let keepsSteamReady = ProcessInfo.processInfo.physicalMemory >= 16 << 30
+    /// "Close Steam when no game is open" asks for the same on any Mac.
+    private var keepsSteamReady: Bool { ProcessInfo.processInfo.physicalMemory >= 16 << 30 && !settings.closeSteamWhenIdle }
+    /// Steam was started by pressing Play and nobody has opened it by hand since. It may be in plain sight.
+    private var steamCameWithGame = false
 
     private func stopSteamIfIdle() {
         let busy = !states.isEmpty || games.contains { $0.isUpdating || !$0.isInstalled }
-        guard !keepsSteamReady, settings.keepSteamInBackground, steamIsOnlyForGames, engineIsRunning, !busy else { idleSince = nil; return }
+        let mayStop = settings.closeSteamWhenIdle ? steamIsOnlyForGames || steamCameWithGame : settings.keepSteamInBackground && steamIsOnlyForGames
+        guard !keepsSteamReady, mayStop, engineIsRunning, !busy else { idleSince = nil; return }
         if let idleSince {
             if Date().timeIntervalSince(idleSince) > 30 { stop() }
         } else {
@@ -417,7 +432,7 @@ final class AppModel {
                 states[game.id] = nil
                 return
             }
-            if !engineIsRunning { steamIsOnlyForGames = quiet }   // this launch is what starts Steam
+            if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }   // this launch is what starts Steam
             handedToSteam[game.id] = Date()
             if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
             await runSteam((quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments)
@@ -502,14 +517,14 @@ final class AppModel {
 
     /// Brings Steam's window up, starting Steam if needed.
     func openSteam() {
-        steamIsOnlyForGames = false
+        steamIsOnlyForGames = false; steamCameWithGame = false
         showSteam()
         Task { await runSteam(["steam://open/main"]) }
     }
 
     /// Shows Steam's sign-in window and nothing else of Steam: started this way, it stays in the background once that is done.
     func signInToSteam() {
-        steamIsOnlyForGames = false   // so that nothing hides or stops it meanwhile
+        steamIsOnlyForGames = false; steamCameWithGame = false   // so that nothing hides or stops it meanwhile
         showSteam()
         Task { await runSteam(engineIsRunning ? ["steam://open/main"] : ["-silent"]) }
     }
@@ -625,7 +640,7 @@ final class AppModel {
 
     /// Asks Steam to install an app; Steam shows its own confirmation. For one the account doesn't have yet.
     func install(_ id: Int) {
-        steamIsOnlyForGames = false
+        steamIsOnlyForGames = false; steamCameWithGame = false
         showSteam()
         Task { await runSteam(["steam://install/\(id)"]) }
     }
@@ -649,7 +664,7 @@ final class AppModel {
 
     /// Stops Steam and every game.
     func stop() {
-        steamIsOnlyForGames = false
+        steamIsOnlyForGames = false; steamCameWithGame = false
         steamStarted = nil
         idleSince = nil
         launchStarted.removeAll()

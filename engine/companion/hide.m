@@ -27,9 +27,20 @@ static id createHidden(id window, SEL name, CGRect frame, unsigned long style, u
 // Steam's updater, whose window says no more than "Updating Steam", has no need to be seen on any start. It is the only
 // window of steam.exe itself with just that title: Steam's real ones belong to its helper, and its errors say so.
 static void (*setTitle)(id, SEL, NSString *);
+// The program is the first argument that names an .exe. Steam's helper, which owns Steam's real windows (the main one
+// is titled "Steam" too), is told where steam.exe is in a later argument, so looking for the name anywhere takes the
+// helper for Steam and leaves its main window see-through.
 static BOOL isSteam(void)
 {
-    for (int i = 0; i < *_NSGetArgc(); i++) if (strcasestr((*_NSGetArgv())[i], "steam.exe")) return YES;
+    for (int i = 1; i < *_NSGetArgc(); i++)
+    {
+        const char *argument = (*_NSGetArgv())[i];
+        size_t length = strlen(argument);
+        if (argument[0] == '-' || length < 4 || strcasecmp(argument + length - 4, ".exe")) continue;
+        const char *name = argument + length;
+        while (name > argument && name[-1] != '/' && name[-1] != '\\') name--;
+        return !strcasecmp(name, "steam.exe");
+    }
     return NO;
 }
 static BOOL isUpdater(id window) { return objc_getAssociatedObject(window, &setTitle) != nil; }

@@ -14,6 +14,12 @@ if [[ -f engine/work/build/dlls/ntdll/i386-windows/ntdll.dll ]]; then
   cp engine/work/build/dlls/ntdll/i386-windows/ntdll.dll "$TO/wine/lib/wine/i386-windows/ntdll.dll"
   /opt/homebrew/opt/mingw-w64/bin/i686-w64-mingw32-strip --strip-debug "$TO/wine/lib/wine/i386-windows/ntdll.dll"
 fi
+for arch in i686:i386 x86_64:x86_64; do   # which flags Steam's web helper is started with
+  if [[ -f engine/work/build/dlls/kernelbase/${arch#*:}-windows/kernelbase.dll ]]; then
+    cp engine/work/build/dlls/kernelbase/${arch#*:}-windows/kernelbase.dll "$TO/wine/lib/wine/${arch#*:}-windows/kernelbase.dll"
+    /opt/homebrew/opt/mingw-w64/bin/${arch%:*}-w64-mingw32-strip --strip-debug "$TO/wine/lib/wine/${arch#*:}-windows/kernelbase.dll"
+  fi
+done
 if [[ -f engine/work/build/dlls/winemac.drv/winemac.so ]]; then
   cp engine/work/build/dlls/winemac.drv/winemac.so "$TO/wine/lib/wine/x86_64-unix/winemac.so"
   strip -S -x "$TO/wine/lib/wine/x86_64-unix/winemac.so" 2>/dev/null

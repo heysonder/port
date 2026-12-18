@@ -173,6 +173,10 @@ private struct SteamSettings: View {
                     Text("Keep Steam in the background")
                     Text("Steam starts out of sight with Port, so games open faster, and quits when Port does.")
                 }
+                Toggle(isOn: $model.settings.closeSteamWhenIdle) {
+                    Text("Close Steam when no game is open")
+                    Text("Steam starts when you press Play and quits after the game. Games take longer to open.")
+                }
             }
         }
         .confirmationDialog("Stop Steam and close your game?", isPresented: $asksToStop) {

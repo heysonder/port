@@ -73,6 +73,8 @@ enum LibraryStyle: String, Codable, CaseIterable {
 struct Settings: Codable, Equatable {
     /// Play starts games without showing Steam; Steam appears only when opened or to install something.
     var keepSteamInBackground = true
+    /// Steam runs only while a game is open or something is downloading: it starts with a game and stops after it.
+    var closeSteamWhenIdle = false
     /// A small FPS readout in the top-left corner of games.
     var frameRateCounter = false
     /// Note in the log what a game was doing each time it froze.
@@ -107,6 +109,7 @@ struct Settings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         keepSteamInBackground = (try? values.decode(Bool.self, forKey: .keepSteamInBackground)) ?? true
+        closeSteamWhenIdle = (try? values.decode(Bool.self, forKey: .closeSteamWhenIdle)) ?? false
         frameRateCounter = (try? values.decode(Bool.self, forKey: .frameRateCounter)) ?? false
         recordsFreezes = (try? values.decode(Bool.self, forKey: .recordsFreezes)) ?? frameRateCounter   // once one setting
         showsThisWeek = (try? values.decode(Bool.self, forKey: .showsThisWeek)) ?? true
