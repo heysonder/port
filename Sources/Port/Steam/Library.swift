@@ -89,7 +89,7 @@ enum Library {
             let apps = library.appendingPathComponent("steamapps")
             let files = (try? FileManager.default.contentsOfDirectory(at: apps, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.lastPathComponent.hasPrefix("appmanifest_") && file.pathExtension == "acf" {
-                guard let text = try? String(contentsOf: file, encoding: .utf8),
+                guard let text = manifest(at: file),
                       let id = VDF.value("appid", in: text).flatMap({ Int($0) }), !hidden.contains(id),
                       let name = VDF.value("name", in: text),
                       let directory = VDF.value("installdir", in: text) else { continue }
@@ -100,7 +100,7 @@ enum Library {
                 // stale for the whole of a long download. What has landed in the staging folder is current.
                 let toDownload = number("BytesToDownload"), toStage = number("BytesToStage")
                 if flags & 4 == 0, toDownload > 0, toStage > 0 {
-                    let staged = allocatedSize(of: apps.appendingPathComponent("downloading/\(id)"))
+                    let staged = stagedSize(of: apps.appendingPathComponent("downloading/\(id)"))
                     let estimate = Int64(Double(toDownload) * min(1, Double(staged) / Double(toStage)))
                     downloaded = max(downloaded, estimate)
                 }
@@ -111,6 +111,32 @@ enum Library {
             }
         }
         return games.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private static let remembered = NSLock()
+    nonisolated(unsafe) private static var manifests: [String: (changed: Date, size: Int, text: String)] = [:]
+    nonisolated(unsafe) private static var staged: [String: (at: Date, bytes: Int64)] = [:]
+
+    /// A game's record as Steam wrote it. The library is looked at every few seconds and the records rarely
+    /// change, so one is read again only when its date or size is no longer what it was.
+    private static func manifest(at file: URL) -> String? {
+        let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        guard let changed = values?.contentModificationDate, let size = values?.fileSize else {
+            return try? String(contentsOf: file, encoding: .utf8)
+        }
+        if let known = remembered.withLock({ manifests[file.path] }), known.changed == changed, known.size == size { return known.text }
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        remembered.withLock { manifests[file.path] = (changed, size, text) }
+        return text
+    }
+
+    /// What has landed of a download. Its folder can hold a hundred thousand files, so it is walked at most every
+    /// five seconds: the progress shown moves as often as anyone reads it.
+    private static func stagedSize(of folder: URL) -> Int64 {
+        if let known = remembered.withLock({ staged[folder.path] }), Date().timeIntervalSince(known.at) < 5 { return known.bytes }
+        let bytes = allocatedSize(of: folder)
+        remembered.withLock { staged[folder.path] = (Date(), bytes) }
+        return bytes
     }
 
     /// Bytes actually on disk under a folder. Allocated size, so a file Steam has reserved but not yet filled

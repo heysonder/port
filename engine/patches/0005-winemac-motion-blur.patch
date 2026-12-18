@@ -1,6 +1,6 @@
 --- a/dlls/winemac.drv/d3dmetal_objc.m
 +++ b/dlls/winemac.drv/d3dmetal_objc.m
-@@ -33,10 +33,481 @@
+@@ -33,10 +33,485 @@
  #import "d3dmetal_objc.h"
  
  #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
@@ -179,6 +179,7 @@
 +
 +static void blur_before_present(id<MTLCommandBuffer> buffer, id drawable)
 +{
++    if (blur_window <= 0) return;   /* off: a present costs one comparison more */
 +    if (![drawable respondsToSelector:@selector(layer)]) return;
 +    CAMetalLayer *layer = [(id<CAMetalDrawable>)drawable layer];
 +    if (![layer isKindOfClass:[WineMetalLayer class]]) return;
@@ -201,6 +202,7 @@
 +static void (*orig_drawable_present_after)(id, SEL, CFTimeInterval);
 +static void blur_lone_drawable(id drawable)
 +{
++    if (blur_window <= 0) return;
 +    if (objc_getAssociatedObject(drawable, &blurred_key)) return;
 +    CAMetalLayer *layer = [(id<CAMetalDrawable>)drawable layer];
 +    if (![layer isKindOfClass:[WineMetalLayer class]]) return;
@@ -273,6 +275,8 @@
 +    BOOL _blurBroken;                          /* the shader didn't build; frames go out as they are */
 +    BOOL _blurIsFlow;                          /* which mode the textures above were made for */
 +    BOOL _blurAskedOnly, _blurAsked;           /* what the layer's user last set framebufferOnly to */
++    BOOL _blurForced;                          /* framebufferOnly is off because of the blur, not because it was asked */
++    int _blurIdle;                             /* frames since the blur was switched off with its textures still held */
 +}
  
 +    - (void) blurForget
@@ -482,15 +486,28 @@
      /* Extend [CAMetalLayer nextDrawable] so client_surface_present() can be
       * called for the corresponding client_surface.
       */
-@@ -67,7 +538,18 @@
+@@ -67,7 +542,31 @@
              }
          }
  
 -        return [super nextDrawable];
 +        if (!blur_available()) return [super nextDrawable];
 +
-+        BOOL only = blur_enabled() ? NO : (_blurAsked ? _blurAskedOnly : YES);
-+        if (self.framebufferOnly != only) [super setFramebufferOnly:only];
++        /* Off: nothing is hooked or looked up for the frame. The layer gets back what its user asked for, and the
++         * copies of past frames are given up once the frames that could still be drawing from them are long gone. */
++        if (!blur_enabled())
++        {
++            if (_blurForced) { [super setFramebufferOnly:_blurAsked ? _blurAskedOnly : YES]; _blurForced = NO; }
++            if (_blurFrames[0] && ++_blurIdle > 120)
++            {
++                @synchronized(self) { [self blurForget]; }
++                _blurIdle = 0;
++            }
++            return [super nextDrawable];
++        }
++
++        _blurForced = YES; _blurIdle = 0;
++        if (self.framebufferOnly) [super setFramebufferOnly:NO];
 +        blur_hook_command_buffers(self.device);
 +        id<CAMetalDrawable> drawable = [super nextDrawable];
 +        if (drawable)

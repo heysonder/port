@@ -470,7 +470,7 @@ final class AppModel {
             while Date() < end, states[game.id] != nil, launches[game.id]?.isCancelled != true {
                 if NSApp.isActive {
                     let ready = await Task.detached(priority: .userInitiated) {
-                        Engine.snapshot().processes(of: game).filter { Engine.hasWindow([$0]) }
+                        Engine.snapshot(noOlderThan: 1).processes(of: game).filter { Engine.hasWindow([$0]) }
                     }.value
                     if NSApp.isActive, let app = Engine.apps().first(where: { ready.contains($0.processIdentifier) && $0.activationPolicy == .regular }) {
                         NSApp.yieldActivation(to: app)
@@ -523,13 +523,13 @@ final class AppModel {
         }
     }
 
-    /// True for a minute after a game was asked to quit and kept its window.
     /// What a button that ends this game does now, in its own words: `quit` asks once, then ends it outright.
     func quitWording(for game: Game) -> String {
         states[game.id] == .quitting || wasAskedAndStayed(game.id) ? "Force Quit" : "Quit Game"
     }
 
     func wasAskedAndStayed(_ id: Int) -> Bool {
+    /// True for a minute after a game was asked to quit and kept its window.
         stayedOpen[id].map { Date().timeIntervalSince($0) < 60 } ?? false
     }
 
@@ -873,9 +873,9 @@ final class AppModel {
         if let launch {   // stopping drops every launch; this one is still under way
             launchStarted[launch] = Date()
             let stops = stopsAsked
-            states[launch] = starting(launch, at: .steam)
             // Getting ready can take a while. Called off or stopped meanwhile: Steam is not started after all.
             guard !Task.isCancelled, stops == stopsAsked else { return }
+            states[launch] = starting(launch, at: .steam)
         }
         steamIsStopping = true
         defer { steamIsStopping = false }
@@ -920,7 +920,7 @@ final class AppModel {
     }
 
     private func steamApps() -> [NSRunningApplication] {
-        let steam = Set(Engine.snapshot().steam)
+        let steam = Set(Engine.snapshot(noOlderThan: 1).steam)
         return Engine.apps().filter { steam.contains($0.processIdentifier) }
     }
 }
