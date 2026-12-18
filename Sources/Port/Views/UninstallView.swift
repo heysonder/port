@@ -37,19 +37,7 @@ struct UninstallView: View {
         }
     }
 
-    /// Port's own icon, leaving as the uninstall goes: smaller and fainter, then not there.
-    private var farewell: some View {
-        let left = flow.phase == .choosing ? 1 : flow.phase == .running ? 1 - flow.fraction : 0
-        return GeometryReader { space in
-            Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high)
-                .frame(width: 300, height: 300)
-                .opacity(0.5 * left)
-                .scaleEffect(0.86 + 0.14 * left)
-                .position(x: max(space.size.width - 260, 760), y: space.size.height / 2)
-                .animation(.easeInOut(duration: 0.6), value: left)
-        }
-        .allowsHitTesting(false).accessibilityHidden(true)
-    }
+    private var farewell: some View { FarewellWall(flow: flow, games: model.games.map(\.id)) }
 
     private var frees: String {
         guard let rest = flow.restSize, flow.keepsGames || flow.gamesSize != nil else { return "Measuring what this frees…" }
@@ -121,4 +109,78 @@ struct UninstallView: View {
     }
 
     private func label(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+}
+
+/// What the uninstall screens show in place of setup's covers: a tilted wall of tiles holding Port's icon and the icons
+/// of the games on this Mac. They go out one by one as the uninstall runs. The games stay lit if they are being kept.
+private struct FarewellWall: View {
+    let flow: UninstallFlow
+    let games: [Int]
+    @State private var icons: [Int: CGImage] = [:]
+
+    private static let columns = 4, rows = 6, side: CGFloat = 104, gap: CGFloat = 18
+    /// Where Port's icon sits, and the places the games take around it, nearest first.
+    private static let port = 9
+    private static let places = [10, 5, 13, 14, 6, 17, 18, 2, 1, 21, 22, 11, 7, 15, 19, 3]
+
+    var body: some View {
+        let shown = Array(games.prefix(Self.places.count))
+        GeometryReader { space in
+            VStack(spacing: Self.gap) {
+                ForEach(0..<Self.rows, id: \.self) { row in
+                    HStack(spacing: Self.gap) {
+                        ForEach(0..<Self.columns, id: \.self) { column in tile(row * Self.columns + column, shown) }
+                    }
+                }
+            }
+            .rotationEffect(.degrees(7))
+            .frame(width: space.size.width + 40, height: space.size.height, alignment: .trailing)
+            .mask {   // clear where the words are, however wide the window is
+                let words = min(0.75, 470 / max(1, space.size.width))
+                LinearGradient(stops: [.init(color: .clear, location: words), .init(color: .black, location: words + (1 - words) * 0.5)],
+                               startPoint: .leading, endPoint: .trailing)
+                    .padding(.vertical, -400)
+            }
+        }
+        .overlay { LinearGradient(colors: [.clear, Theme.background.opacity(0.85)], startPoint: .center, endPoint: .bottom) }
+        .clipped()
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .task {
+            for id in shown {
+                if let icon = await Task.detached(operation: { GameShortcuts.icon(for: id, side: 208) }).value { icons[id] = icon }
+            }
+        }
+    }
+
+    /// How much of a tile's picture is left. Tiles go in turn, Port's last.
+    private func left(turn: Int, of turns: Int) -> Double {
+        switch flow.phase {
+        case .choosing: 1
+        case .running: min(1, max(0, Double(turns) * (1 - flow.fraction) - Double(turns - 1 - turn)))
+        case .done: 0
+        }
+    }
+
+    @ViewBuilder private func tile(_ place: Int, _ shown: [Int]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let index = Self.places.firstIndex(of: place).flatMap { $0 < shown.count ? $0 : nil }
+        let turns = (flow.keepsGames ? 0 : shown.count) + 1
+        ZStack {
+            shape.fill(.white.opacity(0.035))
+            shape.strokeBorder(.white.opacity(0.07), lineWidth: 1)
+            if place == Self.port {
+                let left = left(turn: turns - 1, of: turns)
+                Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high).padding(-6)
+                    .opacity(left).scaleEffect(0.8 + 0.2 * left)
+            } else if let index, let icon = icons[shown[index]] {
+                let left = flow.keepsGames ? 1 : left(turn: shown.count - 1 - index, of: turns)
+                Image(decorative: icon, scale: 2).resizable().interpolation(.high).clipShape(shape)
+                    .opacity((flow.keepsGames ? 0.85 : 0.6) * left).scaleEffect(0.8 + 0.2 * left)
+            }
+        }
+        .frame(width: Self.side, height: Self.side)
+        .animation(.easeInOut(duration: 0.5), value: flow.fraction)
+        .animation(.easeInOut(duration: 0.5), value: flow.phase)
+        .animation(.easeInOut(duration: 0.3), value: flow.keepsGames)
+    }
 }
