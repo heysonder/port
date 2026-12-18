@@ -106,9 +106,9 @@ enum Uninstall {
         phase = .running
         freed = (restSize ?? 0) + (keepsGames ? 0 : gamesSize ?? 0)
         Task {
-            left = await Uninstall.run(keepingGames: keepsGames) { [weak self] step, fraction in
-                self?.step = step
-                self?.fraction = fraction
+            left = await Uninstall.run(keepingGames: keepsGames) { step, fraction in
+                self.step = step
+                self.fraction = fraction
             }
             fraction = 1
             try? await Task.sleep(for: .milliseconds(500))
