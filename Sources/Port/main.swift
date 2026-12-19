@@ -48,6 +48,18 @@ if let index = arguments.firstIndex(of: "--uninstall"), index + 1 < arguments.co
     }
     exit(0)
 }
+if arguments.contains("--steam-door") {   // says what Port hears through Steam's door: the launches waiting for an answer
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+        let waiting = await SteamDoor.waiting()
+        let times = Steam.saveTimes(of: 1422450)
+        print("Steam answers: \(await SteamDoor.isOpen())")
+        print("waiting: \(waiting)\nsave times of 1422450: \(String(describing: times.mac)), \(String(describing: times.cloud))")
+        done.signal()
+    }
+    done.wait()
+    exit(0)
+}
 if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
     let game = arguments.firstIndex(of: "--game").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil }
     MainActor.assumeIsolated { Snapshot.render(to: arguments[index + 1], demo: arguments.contains("--demo"), install: arguments.contains("--install"),

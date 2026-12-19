@@ -9,9 +9,9 @@ enum Steam {
 
     /// Starts Steam, or hands the arguments to the Steam that is already running.
     /// - Parameter newSession: true when this call starts Steam, which also starts a new log.
-    static func run(_ arguments: [String], frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, newSession: Bool) throws {
+    static func run(_ arguments: [String], frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double = 1, newSession: Bool) throws {
         let steam = Shell.process(Paths.wine, ["steam.exe"] + arguments,
-                                  environment: Engine.environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen),
+                                  environment: Engine.environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale),
                                   directory: Paths.steam, log: "steam.log", freshLog: newSession)
         try steam.run()
     }
@@ -59,7 +59,38 @@ enum Steam {
         guard let line = log.split(whereSeparator: \.isNewline).last(where: { $0.contains("GameAction [AppID \(id),") }),
               line.contains("waiting for user response") else { return false }
         guard let time = logTime.date(from: String(line.dropFirst().prefix(19))) else { return false }
-        return time >= start.addingTimeInterval(-2) && now.timeIntervalSince(time) > 5
+        return time >= start.addingTimeInterval(-2) && now.timeIntervalSince(time) > (line.contains(saveConflictMark) ? 0 : 5)
+    }
+
+    /// How Steam's log names a launch that has stopped because the save here and the one in Steam Cloud disagree.
+    private static let saveConflictMark = "SynchronizingCloud \"cloudconflict\""
+
+    /// Of the launches waiting for an answer, the ones waiting to be told which save to keep.
+    static func launchesWithSaveConflict(_ launches: [Int: Date]) -> Set<Int> {
+        guard !launches.isEmpty, let log = recentLog() else { return [] }
+        return Set(launches.filter { id, start in
+            guard let line = log.split(whereSeparator: \.isNewline).last(where: { $0.contains("GameAction [AppID \(id),") }),
+                  line.contains(saveConflictMark), let time = logTime.date(from: String(line.dropFirst().prefix(19))) else { return false }
+            return time >= start.addingTimeInterval(-2)
+        }.keys)
+    }
+
+    /// When a game's saves were last changed on this Mac and in Steam Cloud, from the record Steam keeps of each
+    /// file. Only the files that differ count; nil where the record doesn't say.
+    static func saveTimes(of game: Int) -> (mac: Date?, cloud: Date?) {
+        let users = (try? FileManager.default.contentsOfDirectory(at: Paths.steam.appendingPathComponent("userdata"), includingPropertiesForKeys: nil)) ?? []
+        var mac = 0.0, cloud = 0.0
+        for user in users {
+            guard let record = try? String(contentsOf: user.appendingPathComponent("\(game)/remotecache.vdf"), encoding: .utf8) else { continue }
+            var here: Double?
+            for line in record.split(whereSeparator: \.isNewline) {
+                let parts = line.split(separator: "\"").filter { !$0.allSatisfy(\.isWhitespace) }
+                guard parts.count == 2, let value = Double(parts[1]) else { continue }
+                if parts[0] == "localtime" { here = value }
+                if parts[0] == "remotetime", let local = here, local != value { mac = max(mac, local); cloud = max(cloud, value); here = nil }
+            }
+        }
+        return (mac > 0 ? Date(timeIntervalSince1970: mac) : nil, cloud > 0 ? Date(timeIntervalSince1970: cloud) : nil)
     }
 
     /// Accepts "4121170" or any store link containing /app/4121170.

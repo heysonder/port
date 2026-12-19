@@ -22,7 +22,7 @@ enum Engine {
     ///     It also writes each second's frame times to the log, for looking into a slow game afterwards.
     ///   - recordsFreezes: has games note in the log what was going on whenever no new frame came for a while.
     ///   - fullScreen: whether a game that fills the screen gets a space of its own.
-    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, hidden: Bool = false) -> [String: String] {
+    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, renderScale: Double = 1, hidden: Bool = false) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let d3dmetal = Paths.d3dmetal
         env["WINEPREFIX"] = Paths.cellar.path
@@ -67,6 +67,7 @@ enum Engine {
         env["PORT_MOTION_BLUR_FILE"] = Paths.motionBlur.path
         env["PORT_METALFX_FILE"] = Paths.metalFX.path
         if fullScreen != .desktop { env["PORT_FULLSCREEN_SPACE"] = fullScreen.engineSetting }
+        if fullScreen != .desktop, renderScale < 1 { env["PORT_RENDER_SCALE"] = String(renderScale) }   // Classic's window files don't know it
         env["PORT_GPU"] = GraphicsCard.description
         // First in the search, but the engine passes over it except for the games that use it.
         if FileManager.default.fileExists(atPath: Paths.d3dmetal4.path) {

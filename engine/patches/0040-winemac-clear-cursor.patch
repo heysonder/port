@@ -10,10 +10,11 @@
      NSTimeInterval lastSetCursorPositionTime;
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -116,6 +116,30 @@
+@@ -115,7 +115,31 @@
+ 
  /* Port: set while a program that is in the Dock only while it has a window is being put there. */
  static BOOL port_dock_wanted;
- 
++
 +static NSCursor* WineTransparentCursor(void)
 +{
 +    static NSCursor* transparentCursor;
@@ -36,7 +37,7 @@
 +
 +    return transparentCursor;
 +}
-+
+ 
 +
  @implementation WineApplication
  
@@ -67,10 +68,11 @@
 -                [NSCursor hide];
 -                cursorHidden = TRUE;
 -            }
+-
+-            if (!cursorIsCurrent)
 +            NSCursor* desiredCursor = clientWantsCursorHidden ? WineTransparentCursor() : cursor;
 +            BOOL cursorWasReset = desiredCursor && [NSCursor currentCursor] != desiredCursor;
- 
--            if (!cursorIsCurrent)
++
 +            if (force || !cursorIsCurrent || cursorWasReset)
              {
 -                [cursor set];
@@ -116,31 +118,24 @@
  
          if ([windowsBeingDragged count])
              targetWindow = nil;
-@@ -2300,11 +2330,23 @@
+@@ -2300,11 +2330,16 @@
                   type == NSEventTypeOtherMouseDown || type == NSEventTypeOtherMouseUp)
          {
              [self handleMouseButton:anEvent];
 +            // Port: AppKit puts its arrow back as it handles a click, after this returns. With the mouse still
-+            // there is no movement to set the clear cursor again, so it is done once AppKit has finished.
-+            if (clientWantsCursorHidden)
-+                dispatch_async(dispatch_get_main_queue(), ^{
-+                    if (clientWantsCursorHidden && [NSCursor currentCursor] != WineTransparentCursor())
-+                        [WineTransparentCursor() set];
-+                });
++            // there is no movement to set the game's cursor again, the clear one or one it drew itself, so it
++            // is done once AppKit has finished.
++            dispatch_async(dispatch_get_main_queue(), ^{ [self updateCursor:FALSE]; });
              ret = mouseCaptureWindow && ![windowsBeingDragged count];
          }
          else if (type == NSEventTypeScrollWheel)
          {
              [self handleScrollWheel:anEvent];
-+            if (clientWantsCursorHidden)
-+                dispatch_async(dispatch_get_main_queue(), ^{
-+                    if (clientWantsCursorHidden && [NSCursor currentCursor] != WineTransparentCursor())
-+                        [WineTransparentCursor() set];
-+                });
++            dispatch_async(dispatch_get_main_queue(), ^{ [self updateCursor:FALSE]; });
              ret = mouseCaptureWindow != nil;
          }
          else if (type == NSEventTypeKeyDown)
-@@ -2853,6 +2895,10 @@
+@@ -2853,6 +2888,10 @@
          // movement deltas are invalidated.  Make sure the next mouse move event
          // starts over from an absolute baseline.
          forceNextMouseMoveAbsolute = TRUE;

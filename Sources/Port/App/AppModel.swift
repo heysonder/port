@@ -164,6 +164,84 @@ final class AppModel {
     var needsSetup: Bool { !isDemo && (!setup.isComplete || setup.isOnScreen) }
     /// True while something is starting, so the window checks more often.
     var isBusy: Bool { !launchStarted.isEmpty || states.values.contains(.quitting) }
+
+    /// The answers on their way to Steam: which save to keep, for each game whose launch is being made again.
+    private var saveAnswers: [Int: SteamDoor.Keep] = [:]
+    /// The launches that Steam's log says are waiting to be told which save to keep.
+    private var saveConflicts: Set<Int> = []
+    /// What each game was last started with, to start it the same way again.
+    private var startedWith: [Int: [String]] = [:]
+    /// Whether the Steam that starts next has the door open, and whether the one running has. See `SteamDoor`.
+    private var opensDoorNext = false
+    private var doorIsOpen = false
+
+    /// A launch has stopped to be told which save to keep. The first time, Port asks. The second time is the launch
+    /// made again after the answer, with Steam's door open: the answer is handed over and the game starts.
+    private func askAboutSaves(_ game: Game) {
+        guard let keep = saveAnswers.removeValue(forKey: game.id) else {
+            Task {
+                let times = await Task.detached { Steam.saveTimes(of: game.id) }.value
+                guard launchStarted[game.id] != nil else { return }   // called off meanwhile
+                NSApp.activate()
+                open(.saveConflict(SaveConflict(game: game.id, name: game.name, mac: times.mac, cloud: times.cloud)))
+            }
+            return
+        }
+        Task {
+            for _ in 0..<10 {   // the door opens a little after Steam's log speaks
+                if let waiting = await SteamDoor.waiting().first(where: { $0.game == game.id && $0.isSaveConflict }) {
+                    if await SteamDoor.answer(waiting, keep: keep) { return }
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(700))
+                guard launchStarted[game.id] != nil else { return }
+            }
+            showSteam()   // Steam couldn't be told: its own window asks, as it always has
+        }
+    }
+
+    /// The player chose a save. Steam only takes the answer through its door, and the door is only opened for
+    /// this: Steam is started again with it open and the launch is made again. With another game open, which a
+    /// restart would close, Steam's own window asks.
+    func answer(_ conflict: SaveConflict, keep: SteamDoor.Keep) {
+        closePanel()
+        let id = conflict.game
+        guard launchStarted[id] != nil, let game = games.first(where: { $0.id == id }) else { return }
+        saveAnswers[id] = keep
+        if doorIsOpen { asksInSteam.insert(id); return askAboutSaves(game) }
+        guard openGames(except: id).isEmpty, let arguments = startedWith[id] else { saveAnswers[id] = nil; return showSteam() }
+        opensDoorNext = true
+        asksInSteam.remove(id)
+        askedOfRunningSteam[id] = nil
+        askedAgain[id] = nil
+        sawSteam.remove(id)
+        restartsSteam.insert(id)
+        launches[id]?.cancel()
+        launches[id] = Task {
+            await stopAndWait(keeping: id)
+            guard !Task.isCancelled else { return }
+            steamIsOnlyForGames = arguments.contains("-silent"); steamCameWithGame = true
+            handedToSteam[id] = Date()
+            await runSteam(arguments)
+            if arguments.contains("-silent") { keepSteamHidden(for: .seconds(40)) }
+        }
+        states[id] = .starting("Restarting Steam…")
+    }
+
+    func askInSteam(_ conflict: SaveConflict) {
+        closePanel()
+        showSteam()
+    }
+
+    /// The panel was closed without an answer: Port stops waiting for the launch.
+    func dontPlay(_ conflict: SaveConflict) {
+        guard !isDemo, let game = games.first(where: { $0.id == conflict.game }) else { return }
+        if doorIsOpen {
+            Task { if let waiting = await SteamDoor.waiting().first(where: { $0.game == game.id }) { await SteamDoor.cancel(waiting) } }
+        }
+        cancel(game)
+    }
+
     /// A game is being played and nothing else is going on. Port then leaves the Mac to the game: macOS says when
     /// the game's processes end (`watchExits`), so there is no need to keep looking.
     var isOnlyPlaying: Bool { !isBusy && !states.isEmpty && states.values.allSatisfy { $0 == .playing } }
@@ -197,9 +275,10 @@ final class AppModel {
         setup.refresh()
         guard setup.isComplete else { return }
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
-        let (scanned, snapshot, questions, heard) = await Task.detached(priority: .utility) {
-            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed))
+        let (scanned, snapshot, questions, heard, conflicts) = await Task.detached(priority: .utility) {
+            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed), Steam.launchesWithSaveConflict(handed))
         }.value
+        saveConflicts = conflicts
         let found = keepingBrieflyMissing(scanned)
         if found != games {
             games = found
@@ -212,6 +291,7 @@ final class AppModel {
             didTidy = true
         }
         engineIsRunning = snapshot.isRunning
+        if !engineIsRunning { doorIsOpen = false }
         steamIsRunning = !snapshot.steam.isEmpty
         serverPid = snapshot.server
         if awaitingSession, let pid = snapshot.server {   // the first look after starting Steam records which session is ours
@@ -331,7 +411,9 @@ final class AppModel {
                 }
                 if questions.contains(id) {
                     // Steam won't go on until this is answered, so stop hiding it. Once is enough: it may be moved aside.
-                    if asksInSteam.insert(id).inserted { showSteam() }
+                    if asksInSteam.insert(id).inserted {
+                        if settings.asksForSteam, saveConflicts.contains(id) { askAboutSaves(game) } else { showSteam() }
+                    }
                     launchStarted[id] = now
                     states[id] = .starting("Steam needs an answer")
                     continue
@@ -491,6 +573,7 @@ final class AppModel {
         askedAgain[game.id] = nil
         sawSteam.remove(game.id)
         asksInSteam.remove(game.id)
+        saveAnswers[game.id] = nil
         // Settings reach games through Steam's environment, so a Steam that Port didn't start with the
         // current ones has to be restarted first.
         let restart = engineIsRunning && (!sessionIsCurrent || accepted != nil)
@@ -515,6 +598,7 @@ final class AppModel {
             if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }   // this launch is what starts Steam
             let arguments = (quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments + displayArguments(for: game)
             if engineIsRunning { askedOfRunningSteam[game.id] = arguments }
+            startedWith[game.id] = arguments
             handedToSteam[game.id] = Date()
             if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
             await runSteam(arguments)
@@ -805,6 +889,7 @@ final class AppModel {
         GameMode.set(false)
         steamIsRunning = false
         engineIsRunning = false
+        doorIsOpen = false
     }
 
     /// Takes effect the next time Steam starts, which is when the cellar is updated to match.
@@ -849,6 +934,10 @@ final class AppModel {
             get { UserDefaults.standard.bool(forKey: "session.recordsFreezes") }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.recordsFreezes") }
         }
+        var renderScale: Double {
+            get { UserDefaults.standard.object(forKey: "session.renderScale") as? Double ?? 1 }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.renderScale") }
+        }
         var retina: Bool {
             get { UserDefaults.standard.bool(forKey: "session.retina") }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.retina") }
@@ -863,12 +952,15 @@ final class AppModel {
         guard let serverPid, Int(serverPid) == session.server else { return false }
         return session.frameRateCounter == settings.frameRateCounter && session.liveSettings
             && session.retina == drawsRetina && session.recordsFreezes == settings.recordsFreezes
-            && session.fullScreen == settings.fullScreen.rawValue
+            && session.fullScreen == settings.fullScreen.rawValue && session.renderScale == renderScale
     }
 
     /// Retina drawing is used only on a Retina display. On an ordinary one it would draw everything at twice
     /// the size, so Port leaves it off there whatever the setting says, and picks it up again when the main
     /// display changes (at the next Play, since it takes a Steam restart).
+    /// The share of the display's resolution games get. Classic full screen uses 1.1's window files, which give all of it.
+    private var renderScale: Double { settings.fullScreen == .desktop ? 1 : settings.renderScale }
+
     private var drawsRetina: Bool {
         settings.retina && (NSScreen.screens.first?.backingScaleFactor ?? 1) > 1
     }
@@ -878,7 +970,7 @@ final class AppModel {
     /// (`port_screen_height` in cocoa_display.m).
     private var offeredSize: (width: Int, height: Int)? {
         guard let screen = NSScreen.screens.first else { return nil }
-        let scale = drawsRetina ? screen.backingScaleFactor : 1
+        let scale = (drawsRetina ? screen.backingScaleFactor : 1) * renderScale
         let width = Int((screen.frame.width * scale).rounded())
         var height = Int((screen.frame.height * scale).rounded())
         let notch = screen.safeAreaInsets.top
@@ -914,15 +1006,18 @@ final class AppModel {
             session.frameRateCounter = settings.frameRateCounter
             session.recordsFreezes = settings.recordsFreezes
             session.fullScreen = settings.fullScreen.rawValue
+            session.renderScale = renderScale
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             settings.tellEngineAboutCompetitive()
+            SteamDoor.set(open: opensDoorNext)   // open for one Steam only, the one that is to be told an answer
+            (doorIsOpen, opensDoorNext) = (opensDoorNext, false)
             Library.tellEngineAboutMetalFX(games)
             session.retina = drawsRetina
             awaitingSession = true
         }
         do {
-            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, newSession: newSession)
+            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, newSession: newSession)
             if newSession { steamStarted = Date() }
             steamIsRunning = true
             engineIsRunning = true

@@ -50,6 +50,11 @@ enum Snapshot {
             if screen == "done" { (flow.phase, flow.freed) = (.done, 9_400_000_000) }
             model.uninstall = flow
         }
+        if let app = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SAVES"].flatMap(Int.init) {   // which save to keep
+            model.panel = .saveConflict(SaveConflict(game: app,
+                                                     name: Library.scan().first { $0.id == app }?.name ?? "Game",
+                                                     mac: Date().addingTimeInterval(-52 * 60), cloud: Date().addingTimeInterval(-26 * 3600)))
+        }
         if let app = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_AGREEMENTS"].flatMap(Int.init) {   // a game's license panel
             model.panel = .agreements(game: app, name: Library.scan().first { $0.id == app }?.name ?? "Game", list: Agreements.all(for: app))
         }
