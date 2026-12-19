@@ -98,12 +98,18 @@ struct Settings: Codable, Equatable {
     var motionBlur = MotionBlur.off
     /// Less delay between hand and screen, for a little less frame rate. See `tellEngineAboutCompetitive`.
     var competitive = false
+    /// Port asks Steam's questions in its own window where it knows how. See `SteamDoor`.
+    var asksForSteam = false
     /// Show the game being played as your Discord status.
     var showOnDiscord = true
     /// Draw at the display's full Retina resolution: sharp text, more work for the GPU.
     var retina = true
     /// Where games that fill the screen go.
     var fullScreen = FullScreen.belowNotch
+    /// How much of the display's own resolution games are given, from 0.5 to 1. Less is faster and softer.
+    /// The display itself is never switched: the engine stretches each frame (patch 0042).
+    var renderScale = 1.0
+    static let renderScales = [1.0, 0.875, 0.75, 0.625, 0.5]
     var libraryStyle = LibraryStyle.sidebar
     /// Ease Port's own pages along between the trackpad's reports.
     var smoothScrolling = true
@@ -131,9 +137,11 @@ struct Settings: Codable, Equatable {
         largeHomeBanner = (try? values.decode(Bool.self, forKey: .largeHomeBanner)) ?? false
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         competitive = (try? values.decode(Bool.self, forKey: .competitive)) ?? false
+        asksForSteam = (try? values.decode(Bool.self, forKey: .asksForSteam)) ?? false
         showOnDiscord = (try? values.decode(Bool.self, forKey: .showOnDiscord)) ?? true
         retina = (try? values.decode(Bool.self, forKey: .retina)) ?? true
         fullScreen = (try? values.decode(FullScreen.self, forKey: .fullScreen)) ?? .belowNotch
+        renderScale = (try? values.decode(Double.self, forKey: .renderScale)).flatMap { Settings.renderScales.contains($0) ? $0 : nil } ?? 1
         libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .sidebar
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true

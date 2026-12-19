@@ -110,6 +110,14 @@ private struct GameSettings: View {
         FullScreen.allCases.filter { $0 != .belowNotch || hasNotch || model.settings.fullScreen == .belowNotch }
     }
 
+    /// The size a share of the main display comes to, as games will see it.
+    private func resolutionTitle(_ share: Double) -> String {
+        guard let screen = NSScreen.screens.first else { return "\(Int(share * 100))%" }
+        let scale = (model.settings.retina ? screen.backingScaleFactor : 1) * share
+        let size = "\(Int((screen.frame.width * scale).rounded())) × \(Int((screen.frame.height * scale).rounded()))"
+        return share == 1 ? "\(size) (full)" : size
+    }
+
     private var fullScreenDetail: String {
         switch model.settings.fullScreen {
         case .wholeScreen: hasNotch ? "Games get their own space and use the whole display, with the notch over the picture." : "Games get their own space, like any Mac app."
@@ -130,6 +138,15 @@ private struct GameSettings: View {
                     Text("Full Retina resolution")
                     Text("Off draws at half the resolution, which is blurrier and easier on the graphics chip.")
                 }
+                Picker(selection: $model.settings.renderScale) {
+                    ForEach(Settings.renderScales, id: \.self) { Text(resolutionTitle($0)).tag($0) }
+                } label: {
+                    Text("Game resolution")
+                    Text(model.settings.fullScreen == .desktop ? "Classic full screen always uses the display's own."
+                         : model.settings.renderScale < 1 ? "Games draw fewer pixels and Port stretches the picture to fill the display. Faster and softer."
+                         : "Games draw every pixel of the display.")
+                }
+                .disabled(model.settings.fullScreen == .desktop)
                 Picker(selection: $model.settings.fullScreen) {
                     ForEach(fullScreenChoices, id: \.self) { Text($0.title).tag($0) }
                 } label: {
@@ -274,6 +291,10 @@ private struct AdvancedSettings: View {
                 }
             }
             Section("Experiments") {
+                Toggle(isOn: $model.settings.asksForSteam) {
+                    Text("Ask Steam's questions in Port")
+                    Text("When a game has two different saves, Port asks which to keep instead of showing Steam's window. Steam restarts once to take the answer.")
+                }
                 Toggle(isOn: $model.settings.competitive) {
                     Text("Competitive mode")
                     Text("Less delay between your hand and the screen, for a little less frame rate. Takes effect the next time a game starts.")

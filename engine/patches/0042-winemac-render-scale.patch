@@ -1,0 +1,313 @@
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1761,7 +1761,7 @@
+         os_unfair_lock_lock(&rawMouse.lock);
+         covered = ++rawMouse.cursorEvents <= 4;
+         rawMouse.events++;
+-        rawMouse.cursorCounts += (fabs([event deltaX]) + fabs([event deltaY])) * (retina_on ? 2 : 1);
++        rawMouse.cursorCounts += (fabs([event deltaX]) + fabs([event deltaY])) * port_pixels_per_point();
+         if (!covered) rawMouse.fallbacks++;
+         os_unfair_lock_unlock(&rawMouse.lock);
+         return covered;
+@@ -1970,7 +1970,7 @@
+             }
+             else
+             {
+-                double scale = retina_on ? 2 : 1;
++                double scale = port_pixels_per_point();
+ 
+                 /* Add event delta to accumulated delta error */
+                 /* deltaY is already flipped */
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -558,11 +558,7 @@
+         if (window.closing)
+             return;
+ 
+-        imageRect = layer.bounds;
+-        imageRect.origin.x *= layer.contentsScale;
+-        imageRect.origin.y *= layer.contentsScale;
+-        imageRect.size.width *= layer.contentsScale;
+-        imageRect.size.height *= layer.contentsScale;
++        imageRect = cgrect_win_from_mac(layer.bounds);   /* Port: the picture is in Windows pixels (port_render_scale) */
+ 
+         maskedImage = shapeImage ? CGImageCreateWithMask(colorImage, shapeImage)
+                                  : CGImageRetain(colorImage);
+@@ -1007,7 +1003,9 @@
+ 
+     - (void) setRetinaMode:(BOOL)mode
+     {
+-        self.layer.contentsScale = mode ? 2.0 : 1.0;
++        /* Port: the layer makes its drawables the view's size times this, so this is what gives a game fewer
++         * pixels to draw (port_render_scale). Core Animation stretches them over the view. */
++        self.layer.contentsScale = (mode ? 2.0 : 1.0) * port_render_scale;
+         [super setRetinaMode:mode];
+     }
+ 
+@@ -1021,8 +1019,8 @@
+ 
+         if (![NSThread isMainThread])
+         {
+-            CGFloat scale = self.layer.contentsScale;
+-            if (scale > 1)
++            CGFloat scale = port_pixels_per_point();   /* Port: was the layer's own 2 (port_render_scale) */
++            if (scale != 1)
+             {
+                 frame.size.width *= scale;
+                 frame.size.height *= scale;
+@@ -1036,9 +1034,9 @@
+         CAMetalLayer *layer = [WineMetalLayer layer];   /* CW HACK 22435 */
+         layer.device = _device;
+         layer.framebufferOnly = YES;
+-        layer.magnificationFilter = kCAFilterNearest;
++        layer.magnificationFilter = port_render_scale < 1 ? kCAFilterLinear : kCAFilterNearest;   /* Port: stretched by a fraction */
+         layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+-        layer.contentsScale = retina_on ? 2.0 : 1.0;
++        layer.contentsScale = port_pixels_per_point();   /* Port: see setRetinaMode */
+         return layer;
+     }
+ 
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -134,6 +134,12 @@
+             ((io_flags & kDisplayModeSafeFlag) || is_apple_silicon());
+ }
+ 
++
++/* Port: a length of the display's own mode, in the pixels a game is given (port_render_scale). */
++static size_t port_mode_pixels(size_t length)
++{
++    return length * (retina_enabled ? 2 : 1) * port_render_scale + 0.5;
++}
+ 
+ static void display_mode_to_devmode_fields(CGDirectDisplayID display_id, CGDisplayModeRef display_mode, DEVMODEW *devmode)
+ {
+@@ -454,10 +460,10 @@
+     CFStringRef pixel_encoding = CGDisplayModeCopyPixelEncoding(display_mode);
+     CFNumberRef cf_io_flags, cf_width, cf_height, cf_refresh;
+ 
+-    if (retina_enabled && is_original)
++    if (is_original)
+     {
+-        width *= 2;
+-        height *= 2;
++        width = port_mode_pixels(width);
++        height = port_mode_pixels(height);
+     }
+ 
+     io_flags &= kDisplayModeInterlacedFlag | kDisplayModeStretchedFlag | kDisplayModeTelevisionFlag;
+@@ -751,18 +757,18 @@
+         /* Port: below the notch. The other sizes with a notch have a 16:10 one next to them. */
+         if (port_screen_height(CGMainDisplayID(), width, height) != height)
+         {
+-            size_t scale = retina_enabled ? 2 : 1;
++            double scale = (retina_enabled ? 2 : 1) * port_render_scale;
+             if (!is_original) continue;
+             height = port_screen_height(CGMainDisplayID(), width, height);
+             /* The 16:10 size next to it is a few lines less. It isn't worth changing the display for. */
+-            if (devmode->dmPelsWidth == width * scale && devmode->dmPelsHeight == width * 10 / 16 * scale)
++            if (devmode->dmPelsWidth == (size_t)(width * scale + 0.5) && devmode->dmPelsHeight == (size_t)(width * 10 / 16 * scale + 0.5))
+                 height = width * 10 / 16;
+         }
+ 
+-        if (is_original && retina_enabled)
++        if (is_original)
+         {
+-            width *= 2;
+-            height *= 2;
++            width = port_mode_pixels(width);
++            height = port_mode_pixels(height);
+         }
+ 
+         if (bpp != mode_bpp)
+@@ -909,11 +915,8 @@
+                 devmodes[i].dmPelsHeight = height;
+                 original = i;
+             }
+-            if (retina_enabled)
+-            {
+-                devmodes[i].dmPelsWidth *= 2;
+-                devmodes[i].dmPelsHeight *= 2;
+-            }
++            devmodes[i].dmPelsWidth = port_mode_pixels(devmodes[i].dmPelsWidth);
++            devmodes[i].dmPelsHeight = port_mode_pixels(devmodes[i].dmPelsHeight);
+         }
+         else if (port_uses_spaces()) devmodes[i].dmPelsWidth = 0;  /* Port: not offered, see below */
+     }
+@@ -982,13 +985,12 @@
+ 
+     display_mode_to_devmode_fields(display_id, display_mode, devmode);
+     devmode->dmPelsHeight = port_screen_height(display_id, devmode->dmPelsWidth, devmode->dmPelsHeight);
+-    if (retina_enabled)
+     {
+         struct display_mode_descriptor *desc = create_original_display_mode_descriptor(display_id);
+         if (display_mode_matches_descriptor(display_mode, desc))
+         {
+-            devmode->dmPelsWidth *= 2;
+-            devmode->dmPelsHeight *= 2;
++            devmode->dmPelsWidth = port_mode_pixels(devmode->dmPelsWidth);
++            devmode->dmPelsHeight = port_mode_pixels(devmode->dmPelsHeight);
+         }
+         free_display_mode_descriptor(desc);
+     }
+--- a/dlls/winemac.drv/gdi.c
++++ b/dlls/winemac.drv/gdi.c
+@@ -49,6 +49,7 @@
+ static bool device_data_valid;  /* do the above variables have up-to-date values? */
+ 
+ bool retina_on = false;
++double port_render_scale = 1;
+ 
+ static pthread_mutex_t device_data_mutex = PTHREAD_MUTEX_INITIALIZER;
+ 
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -150,14 +150,44 @@
+ extern bool dock_hidden;     /* Port: the program shows its windows without appearing in the Dock */
+ extern bool dock_while_shown; /* Port: the program is in the Dock only while it has a window to show */
+ 
++/* Port: how much of the display's own pixels a game is given, from 0.5 to 1 (PORT_RENDER_SCALE). A game told
++ * that the screen is smaller draws fewer pixels, and macOS stretches each frame over the same screen: the display
++ * itself is never switched to another size. Everything that turned Mac points into Windows pixels by doubling
++ * multiplies by port_pixels_per_point() instead, which is that same 2 (or 1) while the setting is 1. */
++extern double port_render_scale;
++
++static inline double port_pixels_per_point(void)
++{
++    return (retina_on ? 2.0 : 1.0) * port_render_scale;
++}
++
++/* Port: with a share that isn't a half, a screen's size in pixels is rounded (1900 x 0.875 is 1662.5, told as 1663),
++ * and turned back into points it would come out a hair more than the screen (950.29 for 950). A window that size
++ * no longer counted as filling the screen and stayed an ordinary window. So a length within half a pixel of a
++ * whole point is that point, and pixels are whole numbers, rounded the way the screen's size was. */
++static inline CGFloat port_point(CGFloat pixels, double scale)
++{
++    CGFloat points = pixels / scale, whole;
++    if (port_render_scale == 1) return points;
++    whole = floor(points + 0.5);
++    return fabs(points - whole) <= 0.51 / scale ? whole : points;
++}
++
++static inline CGFloat port_pixel(CGFloat points, double scale)
++{
++    return port_render_scale == 1 ? points * scale : floor(points * scale + 0.5);
++}
++
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+-    if (retina_on)
++    double scale = port_pixels_per_point();
++
++    if (scale != 1)
+     {
+-        rect.origin.x /= 2;
+-        rect.origin.y /= 2;
+-        rect.size.width /= 2;
+-        rect.size.height /= 2;
++        rect.origin.x = port_point(rect.origin.x, scale);
++        rect.origin.y = port_point(rect.origin.y, scale);
++        rect.size.width = port_point(rect.size.width, scale);
++        rect.size.height = port_point(rect.size.height, scale);
+     }
+ 
+     return rect;
+@@ -165,12 +195,14 @@
+ 
+ static inline CGRect cgrect_win_from_mac(CGRect rect)
+ {
+-    if (retina_on)
++    double scale = port_pixels_per_point();
++
++    if (scale != 1)
+     {
+-        rect.origin.x *= 2;
+-        rect.origin.y *= 2;
+-        rect.size.width *= 2;
+-        rect.size.height *= 2;
++        rect.origin.x = port_pixel(rect.origin.x, scale);
++        rect.origin.y = port_pixel(rect.origin.y, scale);
++        rect.size.width = port_pixel(rect.size.width, scale);
++        rect.size.height = port_pixel(rect.size.height, scale);
+     }
+ 
+     return rect;
+@@ -178,10 +210,12 @@
+ 
+ static inline CGSize cgsize_mac_from_win(CGSize size)
+ {
+-    if (retina_on)
++    double scale = port_pixels_per_point();
++
++    if (scale != 1)
+     {
+-        size.width /= 2;
+-        size.height /= 2;
++        size.width = port_point(size.width, scale);
++        size.height = port_point(size.height, scale);
+     }
+ 
+     return size;
+@@ -189,10 +223,12 @@
+ 
+ static inline CGSize cgsize_win_from_mac(CGSize size)
+ {
+-    if (retina_on)
++    double scale = port_pixels_per_point();
++
++    if (scale != 1)
+     {
+-        size.width *= 2;
+-        size.height *= 2;
++        size.width = port_pixel(size.width, scale);
++        size.height = port_pixel(size.height, scale);
+     }
+ 
+     return size;
+@@ -200,10 +236,12 @@
+ 
+ static inline CGPoint cgpoint_mac_from_win(CGPoint point)
+ {
+-    if (retina_on)
++    double scale = port_pixels_per_point();
++
++    if (scale != 1)
+     {
+-        point.x /= 2;
+-        point.y /= 2;
++        point.x = port_point(point.x, scale);
++        point.y = port_point(point.y, scale);
+     }
+ 
+     return point;
+@@ -211,10 +249,12 @@
+ 
+ static inline CGPoint cgpoint_win_from_mac(CGPoint point)
+ {
+-    if (retina_on)
++    double scale = port_pixels_per_point();
++
++    if (scale != 1)
+     {
+-        point.x *= 2;
+-        point.y *= 2;
++        point.x = port_pixel(point.x, scale);
++        point.y = port_pixel(point.y, scale);
+     }
+ 
+     return point;
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -438,6 +438,12 @@
+         retina_enabled = IS_OPTION_TRUE(buffer[0]);
+ 
+     retina_on = retina_enabled;
++
++    {   /* Port: see port_render_scale */
++        const char *setting = getenv("PORT_RENDER_SCALE");
++        double scale = setting ? atof(setting) : 1;
++        if (scale >= 0.5 && scale < 1) port_render_scale = scale;
++    }
+ 
+     if (appkey) NtClose(appkey);
+     if (hkey) NtClose(hkey);

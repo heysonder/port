@@ -8,6 +8,8 @@ enum Panel: Equatable {
     case update(Update)
     /// What a game asks its player to accept before it starts.
     case agreements(game: Int, name: String, list: [Agreement])
+    /// Which of a game's two saves to keep, asked for Steam.
+    case saveConflict(SaveConflict)
 }
 
 extension AppModel {
@@ -67,6 +69,7 @@ struct PanelView: View {
         case .achievements(let game, let name, let id): AchievementsPanel(game: game, name: name, start: id)
         case .update(let update): UpdatePanel(update: update)
         case .agreements(let game, let name, let list): AgreementPanel(game: game, name: name, list: list)
+        case .saveConflict(let conflict): SaveConflictPanel(conflict: conflict)
         }
     }
 }

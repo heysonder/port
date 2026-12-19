@@ -1,7 +1,7 @@
 # The engine's patches
 
 Port's engine, Iridium, is Wine 11.0 as CodeWeavers publishes it for CrossOver 26.3, with the changes in
-[`engine/patches`](../engine/patches) on top. There are 37 of them, and one more for MoltenVK. This page says what each
+[`engine/patches`](../engine/patches) on top. There are 38 of them, and one more for MoltenVK. This page says what each
 one is for. Numbers 0011 to 0013 and 0035 were taken out and are not reused.
 
 The patches are under Wine's license, [LGPL 2.1 or later](../engine/patches/LICENSE). `engine/build.sh` applies them in
@@ -48,8 +48,9 @@ None have been filed yet. Patches marked with a dash change how Port behaves and
 | **0005** Motion blur | Optional motion blur, drawn into each frame just before it is shown. `PORT_MOTION_BLUR=<ms>` turns it on and `PORT_MOTION_BLUR_MODE` picks `blend` (mix each frame with the ones before it) or `flow` (estimate how the picture moved and smear along it). `PORT_MOTION_BLUR_FILE` names a file saying the same (`off`, `blend 32`, `flow 16`) that the engine rereads twice a second, which is how Port's Motion blur setting changes it while a game runs. | — |
 | **0038** Frame event | For every frame, CrossOver's code told the window's thread that a frame was coming: an event made, a lock taken, a thread woken. All that thread does with it is show the game's view if another was showing, which after the first frame is nothing. It is now sent while the view is hidden, and once a second besides. | CodeWeavers, not yet |
 | **0039** Raw mouse, paced | A fast mouse reports up to a thousand times a second, and every report sent on woke the game's window thread. Movement is now added up and sent at most every 4 ms; none is lost. Wine has since taken mouse input out of this queue altogether, which needs more of Wine than 11.0 has. | – |
-| **0040** Clear cursor | Wine's merge request 11880: the cursor is hidden by showing a clear one, because hiding it outright makes macOS hold a game to the display's refresh rate while the mouse moves. Port adds two things: the clear image has real pixels, and it is set again after movement, clicks and scrolls, which Port's raw mouse otherwise skips. | Wine has it as !11880 |
+| **0040** Clear cursor | Wine's merge request 11880: the cursor is hidden by showing a clear one, because hiding it outright makes macOS hold a game to the display's refresh rate while the mouse moves. Port adds two things: the clear image has real pixels, and the game's cursor, the clear one or one it drew itself, is set again after movement, clicks and scrolls, which AppKit and Port's raw mouse otherwise undo. | Wine has it as !11880 |
 | **0041** Competitive mode | Port's setting: the game's layer keeps two drawables, not three, and the raw mouse cannot be turned off. Also: whether to send the frame event (0038) is looked into ten times a second, not every frame. | – |
+| **0042** Game resolution | Port's setting: a game is given a share of the display's pixels (half to all), and each frame is stretched over the same screen. The display is never switched to another size. Everything that turned Mac points into Windows pixels by doubling multiplies by one factor instead. | – |
 
 ## Sound
 
