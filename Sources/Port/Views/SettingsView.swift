@@ -143,8 +143,8 @@ private struct GameSettings: View {
                 } label: {
                     Text("Game resolution")
                     Text(model.settings.fullScreen == .desktop ? "Classic full screen always uses the display's own."
-                         : model.settings.renderScale < 1 ? "Games draw fewer pixels and Port stretches the picture to fill the display. Faster and softer."
-                         : "Games draw every pixel of the display.")
+                         : model.settings.renderScale < 1 ? "Games start with fewer pixels and Port stretches the picture to fill the display. Faster and softer. A game's own menu offers the other sizes."
+                         : "Games start with every pixel of the display. A game's own menu offers smaller sizes.")
                 }
                 .disabled(model.settings.fullScreen == .desktop)
                 Picker(selection: $model.settings.fullScreen) {

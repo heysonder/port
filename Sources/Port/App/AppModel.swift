@@ -259,6 +259,10 @@ final class AppModel {
                     guard let self else { return }
                     self.exitWatchers.removeValue(forKey: pid)?.cancel()
                     await self.refresh()
+                    // No game left: the resolution is Port's setting again, whatever the last game left it at.
+                    if !self.states.values.contains(.playing), !self.session.stamp.isEmpty {
+                        Engine.restoreRenderScale(self.session.renderScale, session: self.session.stamp)
+                    }
                     try? await Task.sleep(for: .milliseconds(1500))
                     await self.refresh()
                 }
@@ -934,6 +938,11 @@ final class AppModel {
             get { UserDefaults.standard.bool(forKey: "session.recordsFreezes") }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.recordsFreezes") }
         }
+        /// The session's name, by which its programs agree on a resolution picked in a game (`Engine.restoreRenderScale`).
+        var stamp: String {
+            get { UserDefaults.standard.string(forKey: "session.stamp") ?? "" }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.stamp") }
+        }
         var renderScale: Double {
             get { UserDefaults.standard.object(forKey: "session.renderScale") as? Double ?? 1 }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.renderScale") }
@@ -1007,6 +1016,7 @@ final class AppModel {
             session.recordsFreezes = settings.recordsFreezes
             session.fullScreen = settings.fullScreen.rawValue
             session.renderScale = renderScale
+            session.stamp = String(Int(Date().timeIntervalSince1970))
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             settings.tellEngineAboutCompetitive()
@@ -1017,7 +1027,7 @@ final class AppModel {
             awaitingSession = true
         }
         do {
-            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, newSession: newSession)
+            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, session: session.stamp, newSession: newSession)
             if newSession { steamStarted = Date() }
             steamIsRunning = true
             engineIsRunning = true
