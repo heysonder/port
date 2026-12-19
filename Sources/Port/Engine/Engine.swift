@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import notify
 
 /// The Wine engine: how to run it and what is running in it.
 enum Engine {
@@ -15,6 +16,23 @@ enum Engine {
         (try? Shell.process(URL(fileURLWithPath: "/usr/bin/arch"), ["-x86_64", "/usr/bin/true"]).runAndWait()) == 0
     }
 
+    /// Puts the share of the display's resolution back to Port's setting for every program of a session. A game
+    /// that picked a smaller size from its own menu puts it back when it quits; this is for one that didn't, so
+    /// that Steam and the next game aren't left at its size. See `port_scale_set` in the engine's cocoa_app.m.
+    static func restoreRenderScale(_ share: Double, session: String) {
+        let name = "sh.cmf.port.scale.\(session)"
+        var token: Int32 = 0
+        guard notify_register_check(name, &token) == NOTIFY_STATUS_OK else { return }
+        defer { notify_cancel(token) }
+        var now: UInt64 = 0
+        // Both ways in millionths, across in the high half: see port_scale_state.
+        let millionths = UInt64((share * 1_000_000).rounded())
+        let wanted = millionths << 32 | millionths
+        guard notify_get_state(token, &now) == NOTIFY_STATUS_OK, now != 0, now != wanted else { return }   // 0: no game ever changed it
+        notify_set_state(token, wanted)
+        notify_post(name)
+    }
+
     /// - Parameters:
     ///   - maintenance: for commands that set up the cellar. It stops Wine offering to download
     ///     Mono and Gecko, which would wait on a dialog nobody can see.
@@ -22,7 +40,7 @@ enum Engine {
     ///     It also writes each second's frame times to the log, for looking into a slow game afterwards.
     ///   - recordsFreezes: has games note in the log what was going on whenever no new frame came for a while.
     ///   - fullScreen: whether a game that fills the screen gets a space of its own.
-    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, renderScale: Double = 1, hidden: Bool = false) -> [String: String] {
+    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, renderScale: Double = 1, session: String? = nil, hidden: Bool = false) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let d3dmetal = Paths.d3dmetal
         env["WINEPREFIX"] = Paths.cellar.path
@@ -68,6 +86,8 @@ enum Engine {
         env["PORT_METALFX_FILE"] = Paths.metalFX.path
         if fullScreen != .desktop { env["PORT_FULLSCREEN_SPACE"] = fullScreen.engineSetting }
         if fullScreen != .desktop, renderScale < 1 { env["PORT_RENDER_SCALE"] = String(renderScale) }   // Classic's window files don't know it
+        // Names the session, so that its programs can agree on a resolution a game picks from its own menu (patch 0042).
+        if fullScreen != .desktop, let session { env["PORT_SESSION"] = session }
         env["PORT_GPU"] = GraphicsCard.description
         // First in the search, but the engine passes over it except for the games that use it.
         if FileManager.default.fileExists(atPath: Paths.d3dmetal4.path) {

@@ -9,9 +9,9 @@ enum Steam {
 
     /// Starts Steam, or hands the arguments to the Steam that is already running.
     /// - Parameter newSession: true when this call starts Steam, which also starts a new log.
-    static func run(_ arguments: [String], frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double = 1, newSession: Bool) throws {
+    static func run(_ arguments: [String], frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double = 1, session: String? = nil, newSession: Bool) throws {
         let steam = Shell.process(Paths.wine, ["steam.exe"] + arguments,
-                                  environment: Engine.environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale),
+                                  environment: Engine.environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session),
                                   directory: Paths.steam, log: "steam.log", freshLog: newSession)
         try steam.run()
     }

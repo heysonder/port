@@ -1,6 +1,31 @@
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -1761,7 +1761,7 @@
+@@ -23,6 +23,7 @@
+ #include <os/lock.h>
+ 
+ #import "cocoa_app.h"
++#include <notify.h>
+ #import "cocoa_cursorclipping.h"
+ #import "cocoa_event.h"
+ #import "cocoa_window.h"
+@@ -1418,6 +1419,16 @@
+                 NSApp.presentationOptions &= ~NSApplicationPresentationDisableCursorLocationAssistance;
+             }
+         }
++    }
++
++    /* Port: sets the game's cursor again where AppKit has put its arrow back: the clear one while the game hides
++     * the cursor, or the one the game drew while that is showing. Not updateCursor: with the raw mouse on there is
++     * no window the mouse was last seen over, and updateCursor takes that as the mouse having left and sets the
++     * arrow itself. */
++    - (void) port_restoreCursor
++    {
++        NSCursor* wanted = clientWantsCursorHidden ? WineTransparentCursor() : cursorIsCurrent ? cursor : nil;
++        if (wanted && [NSCursor currentCursor] != wanted) [wanted set];
+     }
+ 
+     - (void) hideCursor
+@@ -1761,7 +1772,7 @@
          os_unfair_lock_lock(&rawMouse.lock);
          covered = ++rawMouse.cursorEvents <= 4;
          rawMouse.events++;
@@ -9,7 +34,7 @@
          if (!covered) rawMouse.fallbacks++;
          os_unfair_lock_unlock(&rawMouse.lock);
          return covered;
-@@ -1970,7 +1970,7 @@
+@@ -1970,7 +1981,7 @@
              }
              else
              {
@@ -18,9 +43,150 @@
  
                  /* Add event delta to accumulated delta error */
                  /* deltaY is already flipped */
+@@ -2333,13 +2344,13 @@
+             // Port: AppKit puts its arrow back as it handles a click, after this returns. With the mouse still
+             // there is no movement to set the game's cursor again, the clear one or one it drew itself, so it
+             // is done once AppKit has finished.
+-            dispatch_async(dispatch_get_main_queue(), ^{ [self updateCursor:FALSE]; });
++            dispatch_async(dispatch_get_main_queue(), ^{ [self port_restoreCursor]; });
+             ret = mouseCaptureWindow && ![windowsBeingDragged count];
+         }
+         else if (type == NSEventTypeScrollWheel)
+         {
+             [self handleScrollWheel:anEvent];
+-            dispatch_async(dispatch_get_main_queue(), ^{ [self updateCursor:FALSE]; });
++            dispatch_async(dispatch_get_main_queue(), ^{ [self port_restoreCursor]; });
+             ret = mouseCaptureWindow != nil;
+         }
+         else if (type == NSEventTypeKeyDown)
+@@ -3499,5 +3510,98 @@
+     [aumid getCharacters:buffer range:NSMakeRange(0, aumid.length)];
+     buffer[aumid.length] = '\0';
+     [aumid release];
++    return TRUE;
++}
++
++
++/* Port: one share of the display's pixels for the whole session, which can change while it runs.
++ *
++ * A game that picks a smaller size from its own menu asks Windows to switch the display. The display is not
++ * switched: the share is (port_render_scale), and each frame is stretched over the same screen. But every program
++ * of the session keeps its own copy of the share, and all of them have to turn points into the same pixels: the
++ * desktop, Steam, the game. So the share is kept where they can all read it, as the state of a Darwin notification
++ * named after the session (PORT_SESSION, which Port sets when it starts Steam), and a change is posted to all of
++ * them. Each then takes the new share, gives its drawing layers the new size and has Windows look at the display
++ * again. Without PORT_SESSION the share stays what the program started with. Port puts the share back to its
++ * setting when a game ends, for a game that didn't. */
++static int port_scale_token = NOTIFY_TOKEN_INVALID;
++static char port_scale_name[128];
++
++static double port_scale_laid_out, port_scale_laid_out_y;   /* the shares the windows and views are laid out for; the main thread's */
++
++/* The two shares as one number, for the notification's state: millionths, across in the high half. */
++static uint64_t port_scale_state(double across, double down)
++{
++    return ((uint64_t)(across * 1000000 + 0.5) << 32) | (uint64_t)(down * 1000000 + 0.5);
++}
++
++static BOOL port_scale_from_state(uint64_t state, double *across, double *down)
++{
++    uint64_t a = state >> 32, d = state & 0xffffffff;
++    if (a < 200000 || a > 1000000 || d < 200000 || d > 1000000) return FALSE;
++    *across = a / 1000000.0;
++    *down = d / 1000000.0;
+     return TRUE;
++}
++
++/* On the main thread: the shares change and everything laid out for the old ones is laid out for the new ones,
++ * in one step, so that no frame is worked out with one share and placed among frames worked out with the other. */
++static void port_scale_lay_out(double across, double down)
++{
++    double before = port_pixels_per_point(), before_y = port_pixels_per_point_y();
++
++    if (across == port_scale_laid_out && down == port_scale_laid_out_y) return;
++    port_render_scale = port_scale_laid_out = across;
++    port_render_scale_y = port_scale_laid_out_y = down;
++    [WineWindow port_scaleChangedBy:before / port_pixels_per_point() down:before_y / port_pixels_per_point_y()];
+ }
++
++static void port_scale_apply(void)
++{
++    uint64_t state = 0;
++    double across, down;
++
++    if (notify_get_state(port_scale_token, &state) != NOTIFY_STATUS_OK || !port_scale_from_state(state, &across, &down)) return;
++    port_scale_lay_out(across, down);
++    [[WineApplicationController sharedController] sendDisplaysChanged:FALSE];
++}
++
++void port_scale_start(void)
++{
++    const char *session = getenv("PORT_SESSION");
++    uint64_t state = 0;
++    double across, down;
++
++    if (!session || !session[0] || strlen(session) > 40 || !port_uses_spaces()) return;
++    snprintf(port_scale_name, sizeof(port_scale_name), "sh.cmf.port.scale.%s", session);
++    if (notify_register_dispatch(port_scale_name, &port_scale_token, dispatch_get_main_queue(),
++                                 ^(int token) { port_scale_apply(); }) != NOTIFY_STATUS_OK)
++    {
++        port_scale_token = NOTIFY_TOKEN_INVALID;
++        return;
++    }
++    /* A program that starts after the shares were changed starts with them as they are now. */
++    if (notify_get_state(port_scale_token, &state) == NOTIFY_STATUS_OK && port_scale_from_state(state, &across, &down))
++    {
++        port_render_scale = across;
++        port_render_scale_y = down;
++    }
++    port_scale_laid_out = port_render_scale;
++    port_scale_laid_out_y = port_render_scale_y;
++}
++
++int port_scale_shared(void)
++{
++    return port_scale_token != NOTIFY_TOKEN_INVALID;
++}
++
++/* Takes hold here before this returns, so that what the game does next is worked out with the new shares, and in
++ * the other programs when they hear of it. */
++int port_scale_set(double across, double down)
++{
++    if (port_scale_token == NOTIFY_TOKEN_INVALID || across < 0.2 || across > 1 || down < 0.2 || down > 1) return 0;
++    OnMainThread(^{ port_scale_lay_out(across, down); });
++    notify_set_state(port_scale_token, port_scale_state(across, down));
++    notify_post(port_scale_name);
++    return 1;
++}
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -122,5 +122,6 @@
+ 
+     /* Port: for when the person goes to another space, or opens or closes Mission Control. */
+     + (void) port_spaceChanged;
++    + (void) port_scaleChangedBy:(double)across down:(double)down;
+ 
+ @end
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -558,11 +558,7 @@
+@@ -378,6 +378,7 @@
+ }
+ 
+     - (id) initWithFrame:(NSRect)frame device:(id<MTLDevice>)device;
++    - (void) port_sizeDrawable;
+ 
+ @end
+ 
+@@ -451,6 +452,8 @@
+     - (void) port_enterSpaceSoon;
+     - (NSRect) port_heldFrame:(NSRect)frame;
+     - (BOOL) port_fills:(NSRect)contentRect;
++    - (BOOL) port_mayBeChangingSize:(NSRect)contentRect;
++    - (void) port_rescaleBy:(double)across down:(double)down;
+ 
+     - (void) updateForGLSubviews;
+ 
+@@ -558,11 +561,7 @@
          if (window.closing)
              return;
  
@@ -33,7 +199,7 @@
  
          maskedImage = shapeImage ? CGImageCreateWithMask(colorImage, shapeImage)
                                   : CGImageRetain(colorImage);
-@@ -1007,7 +1003,9 @@
+@@ -1007,7 +1006,9 @@
  
      - (void) setRetinaMode:(BOOL)mode
      {
@@ -44,45 +210,218 @@
          [super setRetinaMode:mode];
      }
  
-@@ -1021,8 +1019,8 @@
+@@ -1021,24 +1022,38 @@
  
          if (![NSThread isMainThread])
          {
 -            CGFloat scale = self.layer.contentsScale;
 -            if (scale > 1)
-+            CGFloat scale = port_pixels_per_point();   /* Port: was the layer's own 2 (port_render_scale) */
-+            if (scale != 1)
-             {
-                 frame.size.width *= scale;
-                 frame.size.height *= scale;
-@@ -1036,9 +1034,9 @@
+-            {
+-                frame.size.width *= scale;
+-                frame.size.height *= scale;
+-            }
++            /* Port: was the layer's own 2 (port_render_scale) */
++            frame.size.width = floor(frame.size.width * port_pixels_per_point() + 0.5);
++            frame.size.height = floor(frame.size.height * port_pixels_per_point_y() + 0.5);
+         }
+         return frame;
+     }
+ 
++    /* Port: the layer's drawables are the view's size in Windows pixels, exactly. Left to itself the layer makes them
++     * the view's size times contentsScale, one number for both ways, which is a few lines out when a game picked a
++     * size of a slightly other shape than the screen. */
++    - (void) port_sizeDrawable
++    {
++        NSRect bounds = self.bounds;
++        if (!port_scale_shared() || NSIsEmptyRect(bounds)) return;
++        ((CAMetalLayer*)self.layer).drawableSize = CGSizeMake(floor(NSWidth(bounds) * port_pixels_per_point() + 0.5),
++                                                              floor(NSHeight(bounds) * port_pixels_per_point_y() + 0.5));
++    }
++
++    - (void) setFrameSize:(NSSize)size
++    {
++        [super setFrameSize:size];
++        [self port_sizeDrawable];
++    }
++
+     - (CALayer*) makeBackingLayer
+     {
          CAMetalLayer *layer = [WineMetalLayer layer];   /* CW HACK 22435 */
          layer.device = _device;
          layer.framebufferOnly = YES;
 -        layer.magnificationFilter = kCAFilterNearest;
-+        layer.magnificationFilter = port_render_scale < 1 ? kCAFilterLinear : kCAFilterNearest;   /* Port: stretched by a fraction */
++        layer.magnificationFilter = port_shares_all() ? kCAFilterNearest : kCAFilterLinear;   /* Port: stretched by a fraction */
          layer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
 -        layer.contentsScale = retina_on ? 2.0 : 1.0;
 +        layer.contentsScale = port_pixels_per_point();   /* Port: see setRetinaMode */
          return layer;
      }
  
+@@ -2012,6 +2027,21 @@
+                 return TRUE;
+         }
+         return FALSE;
++    }
++
++    /* Whether a window with this content could be a game about to change resolution (port_scale_set): no title
++     * bar, smaller than its space, and about the screen's shape. */
++    - (BOOL) port_mayBeChangingSize:(NSRect)contentRect
++    {
++        double shape, own;
++
++        if (!port_space || !port_scale_shared() || ([self styleMask] & NSWindowStyleMaskTitled)) return FALSE;
++        if (NSIsEmptyRect(contentRect) || NSIsEmptyRect(port_spaceFrame)) return FALSE;
++        if (NSWidth(contentRect) > NSWidth(port_spaceFrame) + 1 || NSHeight(contentRect) > NSHeight(port_spaceFrame) + 1) return FALSE;
++        if (NSWidth(contentRect) < NSWidth(port_spaceFrame) * 0.1) return FALSE;
++        shape = NSWidth(contentRect) / NSHeight(contentRect);
++        own = NSWidth(port_spaceFrame) / NSHeight(port_spaceFrame);
++        return fabs(shape - own) < own * 0.08;
+     }
+ 
+     /* Whether the window covers its screen and sticks out of it, without covering another screen as well. */
+@@ -2069,6 +2099,62 @@
+     /* Mission Control lies lower than a window that covers the menu bar, so a click on the picture of a game there would
+      * go to the game. While it is open the game goes below it. macOS treats it as a space: opening and closing it are
+      * changes of space, with a window of the Dock's over the whole screen in between. */
++    /* Port: the share of the display's pixels changed (port_scale_set). Windows knows every window and view by
++     * its pixels, and those stay as they are, so in points each becomes larger or smaller by the ratio of the old
++     * share to the new, as when Retina mode is switched (setRetinaMode). The layers games draw into make their
++     * drawables the view's size times contentsScale, which is where the new share takes hold. A window in a space
++     * of its own keeps its frame: it is the screen's, at any share. */
++    static CGFloat port_rescaled(CGFloat length, double ratio)
++    {
++        CGFloat scaled = length * ratio, whole = round(scaled * 2) / 2;
++        return fabs(scaled - whole) < 0.01 ? whole : scaled;
++    }
++
++    static void port_rescale_views(NSView* view, double across, double down)
++    {
++        for (NSView* inside in [view subviews])
++        {
++            if ([inside isKindOfClass:[WineBaseView class]])
++            {
++                NSRect frame = inside.frame;
++                frame.origin.x = port_rescaled(frame.origin.x, across);
++                frame.origin.y = port_rescaled(frame.origin.y, down);
++                frame.size.width = port_rescaled(frame.size.width, across);
++                frame.size.height = port_rescaled(frame.size.height, down);
++                [inside setFrame:frame];
++            }
++            if ([inside isKindOfClass:[WineMetalView class]])
++            {
++                inside.layer.contentsScale = port_pixels_per_point();
++                inside.layer.magnificationFilter = port_shares_all() ? kCAFilterNearest : kCAFilterLinear;
++                [(WineMetalView*)inside port_sizeDrawable];
++            }
++            port_rescale_views(inside, across, down);
++        }
++    }
++
++    - (void) port_rescaleBy:(double)across down:(double)down
++    {
++        port_rescale_views([self contentView], across, down);
++        if (!port_space && !([self styleMask] & NSWindowStyleMaskFullScreen))
++        {
++            NSRect frame = [self contentRectForFrameRect:self.wine_fractionalFrame];
++            frame.origin.x = port_rescaled(frame.origin.x, across);
++            frame.origin.y = port_rescaled(frame.origin.y, down);
++            frame.size.width = port_rescaled(frame.size.width, across);
++            frame.size.height = port_rescaled(frame.size.height, down);
++            ignore_windowResize = TRUE;
++            [self setFrameAndWineFrame:[self frameRectForContentRect:frame]];
++            ignore_windowResize = FALSE;
++        }
++    }
++
++    + (void) port_scaleChangedBy:(double)across down:(double)down
++    {
++        for (NSWindow* window in [NSApp windows])
++            if ([window isKindOfClass:[WineWindow class]]) [(WineWindow*)window port_rescaleBy:across down:down];
++    }
++
+     + (void) port_spaceChanged
+     {
+         BOOL any = FALSE;
+@@ -2185,6 +2271,26 @@
+ 
+             oldFrame = self.wine_fractionalFrame;
+             frame = [self frameRectForContentRect:contentRect];
++            if (port_space && !exitingFullScreen && ![self port_fills:contentRect] && [self port_mayBeChangingSize:contentRect])
++            {
++                /* Port: a game that picks another resolution sizes its window for it first and asks for the
++                 * display to change after. For that moment the window is too small for the screen, and leaving
++                 * the space over it left the game an ordinary window at its new size. So a window that is smaller
++                 * and about the screen's shape waits: once the share has changed it fills the screen again
++                 * and stays. If the share doesn't change, it was a window after all and leaves then. */
++                double then = port_pixels_per_point(), then_y = port_pixels_per_point_y();
++                NSRect asked = frame;
++
++                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++                    double now = port_pixels_per_point(), now_y = port_pixels_per_point_y();
++                    if (!port_space || exitingFullScreen) return;
++                    if ((now != then || now_y != then_y) && fabs(NSWidth(contentRect) * then / now - NSWidth(port_spaceFrame)) < 1.5 &&
++                        fabs(NSHeight(contentRect) * then_y / now_y - NSHeight(port_spaceFrame)) < 1.5) return;
++                    nonFullscreenFrame = asked;
++                    [self port_leaveSpace];
++                });
++                return;
++            }
+             if (port_space && (exitingFullScreen || ![self port_fills:contentRect]))
+             {
+                 /* Port: it no longer fills the screen. It gets the new frame when it is out of its space. */
 --- a/dlls/winemac.drv/display.c
 +++ b/dlls/winemac.drv/display.c
-@@ -134,6 +134,12 @@
+@@ -133,7 +133,49 @@
+     return (io_flags & kDisplayModeValidFlag) &&
              ((io_flags & kDisplayModeSafeFlag) || is_apple_silicon());
  }
- 
++
 +
 +/* Port: a length of the display's own mode, in the pixels a game is given (port_render_scale). */
++static size_t port_share_pixels(size_t length, double share)
++{
++    return length * (retina_enabled ? 2 : 1) * share + 0.5;
++}
++
 +static size_t port_mode_pixels(size_t length)
 +{
-+    return length * (retina_enabled ? 2 : 1) * port_render_scale + 0.5;
++    return port_share_pixels(length, port_render_scale);
++}
++
++static size_t port_mode_pixels_y(size_t length)
++{
++    return port_share_pixels(length, port_render_scale_y);
++}
++
++/* Port: the shares of the display a game can pick from its own menu, as sizes of their own in the list of modes.
++ * Picking one switches nothing: see port_scale_set. Only where the share is one the whole session has in common. */
++static const double port_shares[] = { 1, 0.875, 0.75, 0.625, 0.5 };
++
++/* Port: the sizes games list by themselves, whatever the display offers. Those that fit the display and are about
++ * its shape are offered as well, and fill the screen like the shares do, stretched a hair one way if need be. A game
++ * shown one of these and refused it draws into a corner. */
++static const struct { unsigned int width, height; } port_usual_sizes[] =
++{
++    { 3840, 2400 }, { 3840, 2160 }, { 3440, 1440 }, { 2880, 1800 }, { 2560, 1600 }, { 2560, 1440 }, { 2560, 1080 },
++    { 1920, 1200 }, { 1920, 1080 }, { 1680, 1050 }, { 1600, 1200 }, { 1600, 900 }, { 1440, 960 }, { 1440, 900 },
++    { 1366, 768 }, { 1280, 960 }, { 1280, 800 }, { 1280, 720 }, { 1024, 768 }, { 800, 600 }, { 720, 480 }, { 640, 480 },
++};
++
++/* Whether a size can be had as a share of a display of own_width x own_height pixels. */
++static BOOL port_size_fits(size_t width, size_t height, size_t own_width, size_t own_height)
++{
++    double shape, own;
+ 
++    if (!width || !height || !own_width || !own_height) return FALSE;
++    if (width > own_width || height > own_height || width * 5 < own_width || height * 5 < own_height) return FALSE;
++    shape = (double)width / height;
++    own = (double)own_width / own_height;
++    return shape > own * 0.92 && shape < own * 1.08;
 +}
  
  static void display_mode_to_devmode_fields(CGDirectDisplayID display_id, CGDisplayModeRef display_mode, DEVMODEW *devmode)
  {
-@@ -454,10 +460,10 @@
+@@ -454,10 +496,10 @@
      CFStringRef pixel_encoding = CGDisplayModeCopyPixelEncoding(display_mode);
      CFNumberRef cf_io_flags, cf_width, cf_height, cf_refresh;
  
@@ -92,11 +431,11 @@
 -        width *= 2;
 -        height *= 2;
 +        width = port_mode_pixels(width);
-+        height = port_mode_pixels(height);
++        height = port_mode_pixels_y(height);
      }
  
      io_flags &= kDisplayModeInterlacedFlag | kDisplayModeStretchedFlag | kDisplayModeTelevisionFlag;
-@@ -751,18 +757,18 @@
+@@ -751,18 +793,18 @@
          /* Port: below the notch. The other sizes with a notch have a 16:10 one next to them. */
          if (port_screen_height(CGMainDisplayID(), width, height) != height)
          {
@@ -106,7 +445,7 @@
              height = port_screen_height(CGMainDisplayID(), width, height);
              /* The 16:10 size next to it is a few lines less. It isn't worth changing the display for. */
 -            if (devmode->dmPelsWidth == width * scale && devmode->dmPelsHeight == width * 10 / 16 * scale)
-+            if (devmode->dmPelsWidth == (size_t)(width * scale + 0.5) && devmode->dmPelsHeight == (size_t)(width * 10 / 16 * scale + 0.5))
++            if (!port_scale_shared() && devmode->dmPelsWidth == (size_t)(width * scale + 0.5) && devmode->dmPelsHeight == (size_t)(width * 10 / 16 * scale + 0.5))
                  height = width * 10 / 16;
          }
  
@@ -116,11 +455,42 @@
 -            width *= 2;
 -            height *= 2;
 +            width = port_mode_pixels(width);
-+            height = port_mode_pixels(height);
++            height = port_mode_pixels_y(height);
          }
  
          if (bpp != mode_bpp)
-@@ -909,11 +915,8 @@
+@@ -840,6 +882,21 @@
+         TRACE(" %sinterlaced", mode->dmDisplayFlags & DM_INTERLACED ? "" : "non-");
+         TRACE("\n");
+ 
++        /* Port: a smaller size that fits the display and is about its shape, or back to all of it. Nothing is
++         * switched: the game is given that share of the display's pixels, across and down. */
++        if (port_uses_spaces() && port_scale_shared())
++        {
++            size_t width = desc->width, height = port_screen_height(CGMainDisplayID(), desc->width, desc->height);
++            size_t own_width = port_share_pixels(width, 1), own_height = port_share_pixels(height, 1);
++
++            if (port_size_fits(mode->dmPelsWidth, mode->dmPelsHeight, own_width, own_height))
++            {
++                if (mode->dmPelsWidth != port_mode_pixels(width) || mode->dmPelsHeight != port_mode_pixels_y(height))
++                    port_scale_set((double)mode->dmPelsWidth / own_width, (double)mode->dmPelsHeight / own_height);
++                continue;
++            }
++        }
++
+         if (!(best_display_mode = find_best_display_mode(mode, display_modes, bpp, desc)))
+         {
+             ERR("No matching mode found %ux%ux%d @%u!\n", mode->dmPelsWidth, mode->dmPelsHeight,
+@@ -869,6 +926,8 @@
+     DEVMODEW *devmodes;
+     CFArrayRef modes;
+     int original = -1, kept = 0;
++    DEVMODEW own = {0};
++    size_t own_width = 0, own_height = 0;
+ 
+     modes = copy_display_modes(display_id, TRUE);
+     if (!modes)
+@@ -909,11 +968,12 @@
                  devmodes[i].dmPelsHeight = height;
                  original = i;
              }
@@ -129,12 +499,49 @@
 -                devmodes[i].dmPelsWidth *= 2;
 -                devmodes[i].dmPelsHeight *= 2;
 -            }
-+            devmodes[i].dmPelsWidth = port_mode_pixels(devmodes[i].dmPelsWidth);
-+            devmodes[i].dmPelsHeight = port_mode_pixels(devmodes[i].dmPelsHeight);
++            own = devmodes[i];
++            own_width = devmodes[i].dmPelsWidth;
++            own_height = devmodes[i].dmPelsHeight;
++            /* The list is the same whatever the share is now: all of the display first, the smaller ones below. */
++            devmodes[i].dmPelsWidth = port_share_pixels(own_width, port_scale_shared() ? 1 : port_render_scale);
++            devmodes[i].dmPelsHeight = port_share_pixels(own_height, port_scale_shared() ? 1 : port_render_scale);
          }
          else if (port_uses_spaces()) devmodes[i].dmPelsWidth = 0;  /* Port: not offered, see below */
      }
-@@ -982,13 +985,12 @@
+@@ -944,6 +1004,32 @@
+         kept++;
+     }
+     count = kept;
++
++    /* Port: the display's own mode again at each smaller share. There is room: the list was made for three of
++     * every mode the display has, and all but its own were just left out. */
++    if (own_width && port_uses_spaces() && port_scale_shared())
++        for (i = 1; i < ARRAY_SIZE(port_shares) && count + 1 < CFArrayGetCount(modes); i++)
++        {
++            devmodes[count] = own;
++            devmodes[count].dmPelsWidth = port_share_pixels(own_width, port_shares[i]);
++            devmodes[count].dmPelsHeight = port_share_pixels(own_height, port_shares[i]);
++            count++;
++        }
++    if (own_width && port_uses_spaces() && port_scale_shared())
++        for (i = 0; i < ARRAY_SIZE(port_usual_sizes) && count + 1 < CFArrayGetCount(modes); i++)
++        {
++            size_t full_width = port_share_pixels(own_width, 1), full_height = port_share_pixels(own_height, 1);
++            int j, listed = 0;
++
++            if (!port_size_fits(port_usual_sizes[i].width, port_usual_sizes[i].height, full_width, full_height)) continue;
++            for (j = 0; j < count && !listed; j++)
++                listed = devmodes[j].dmPelsWidth == port_usual_sizes[i].width && devmodes[j].dmPelsHeight == port_usual_sizes[i].height;
++            if (listed) continue;
++            devmodes[count] = own;
++            devmodes[count].dmPelsWidth = port_usual_sizes[i].width;
++            devmodes[count].dmPelsHeight = port_usual_sizes[i].height;
++            count++;
++        }
+ 
+     for (i = 0; !modes_has_16bpp && i < count; i++)
+     {
+@@ -982,13 +1068,12 @@
  
      display_mode_to_devmode_fields(display_id, display_mode, devmode);
      devmode->dmPelsHeight = port_screen_height(display_id, devmode->dmPelsWidth, devmode->dmPelsHeight);
@@ -146,23 +553,24 @@
 -            devmode->dmPelsWidth *= 2;
 -            devmode->dmPelsHeight *= 2;
 +            devmode->dmPelsWidth = port_mode_pixels(devmode->dmPelsWidth);
-+            devmode->dmPelsHeight = port_mode_pixels(devmode->dmPelsHeight);
++            devmode->dmPelsHeight = port_mode_pixels_y(devmode->dmPelsHeight);
          }
          free_display_mode_descriptor(desc);
      }
 --- a/dlls/winemac.drv/gdi.c
 +++ b/dlls/winemac.drv/gdi.c
-@@ -49,6 +49,7 @@
+@@ -49,6 +49,8 @@
  static bool device_data_valid;  /* do the above variables have up-to-date values? */
  
  bool retina_on = false;
 +double port_render_scale = 1;
++double port_render_scale_y = 1;
  
  static pthread_mutex_t device_data_mutex = PTHREAD_MUTEX_INITIALIZER;
  
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
-@@ -150,14 +150,44 @@
+@@ -150,14 +150,57 @@
  extern bool dock_hidden;     /* Port: the program shows its windows without appearing in the Dock */
  extern bool dock_while_shown; /* Port: the program is in the Dock only while it has a window to show */
  
@@ -171,10 +579,23 @@
 + * itself is never switched to another size. Everything that turned Mac points into Windows pixels by doubling
 + * multiplies by port_pixels_per_point() instead, which is that same 2 (or 1) while the setting is 1. */
 +extern double port_render_scale;
++/* The share down the screen. The same as across, unless a game picked a size of a slightly other shape than the
++ * screen (1920 x 1200 on a screen of 3024 x 1900): that fills the screen too, stretched a hair one way. */
++extern double port_render_scale_y;
 +
 +static inline double port_pixels_per_point(void)
 +{
 +    return (retina_on ? 2.0 : 1.0) * port_render_scale;
++}
++
++static inline double port_pixels_per_point_y(void)
++{
++    return (retina_on ? 2.0 : 1.0) * port_render_scale_y;
++}
++
++static inline int port_shares_all(void)
++{
++    return port_render_scale == 1 && port_render_scale_y == 1;
 +}
 +
 +/* Port: with a share that isn't a half, a screen's size in pixels is rounded (1900 x 0.875 is 1662.5, told as 1663),
@@ -184,130 +605,143 @@
 +static inline CGFloat port_point(CGFloat pixels, double scale)
 +{
 +    CGFloat points = pixels / scale, whole;
-+    if (port_render_scale == 1) return points;
++    if (port_shares_all()) return points;
 +    whole = floor(points + 0.5);
 +    return fabs(points - whole) <= 0.51 / scale ? whole : points;
 +}
 +
 +static inline CGFloat port_pixel(CGFloat points, double scale)
 +{
-+    return port_render_scale == 1 ? points * scale : floor(points * scale + 0.5);
++    return port_shares_all() ? points * scale : floor(points * scale + 0.5);
 +}
 +
  static inline CGRect cgrect_mac_from_win(CGRect rect)
  {
 -    if (retina_on)
-+    double scale = port_pixels_per_point();
++    double scale = port_pixels_per_point(), down = port_pixels_per_point_y();
 +
-+    if (scale != 1)
++    if (scale != 1 || down != 1)
      {
 -        rect.origin.x /= 2;
 -        rect.origin.y /= 2;
 -        rect.size.width /= 2;
 -        rect.size.height /= 2;
 +        rect.origin.x = port_point(rect.origin.x, scale);
-+        rect.origin.y = port_point(rect.origin.y, scale);
++        rect.origin.y = port_point(rect.origin.y, down);
 +        rect.size.width = port_point(rect.size.width, scale);
-+        rect.size.height = port_point(rect.size.height, scale);
++        rect.size.height = port_point(rect.size.height, down);
      }
  
      return rect;
-@@ -165,12 +195,14 @@
+@@ -165,12 +208,14 @@
  
  static inline CGRect cgrect_win_from_mac(CGRect rect)
  {
 -    if (retina_on)
-+    double scale = port_pixels_per_point();
++    double scale = port_pixels_per_point(), down = port_pixels_per_point_y();
 +
-+    if (scale != 1)
++    if (scale != 1 || down != 1)
      {
 -        rect.origin.x *= 2;
 -        rect.origin.y *= 2;
 -        rect.size.width *= 2;
 -        rect.size.height *= 2;
 +        rect.origin.x = port_pixel(rect.origin.x, scale);
-+        rect.origin.y = port_pixel(rect.origin.y, scale);
++        rect.origin.y = port_pixel(rect.origin.y, down);
 +        rect.size.width = port_pixel(rect.size.width, scale);
-+        rect.size.height = port_pixel(rect.size.height, scale);
++        rect.size.height = port_pixel(rect.size.height, down);
      }
  
      return rect;
-@@ -178,10 +210,12 @@
+@@ -178,10 +223,12 @@
  
  static inline CGSize cgsize_mac_from_win(CGSize size)
  {
 -    if (retina_on)
-+    double scale = port_pixels_per_point();
++    double scale = port_pixels_per_point(), down = port_pixels_per_point_y();
 +
-+    if (scale != 1)
++    if (scale != 1 || down != 1)
      {
 -        size.width /= 2;
 -        size.height /= 2;
 +        size.width = port_point(size.width, scale);
-+        size.height = port_point(size.height, scale);
++        size.height = port_point(size.height, down);
      }
  
      return size;
-@@ -189,10 +223,12 @@
+@@ -189,10 +236,12 @@
  
  static inline CGSize cgsize_win_from_mac(CGSize size)
  {
 -    if (retina_on)
-+    double scale = port_pixels_per_point();
++    double scale = port_pixels_per_point(), down = port_pixels_per_point_y();
 +
-+    if (scale != 1)
++    if (scale != 1 || down != 1)
      {
 -        size.width *= 2;
 -        size.height *= 2;
 +        size.width = port_pixel(size.width, scale);
-+        size.height = port_pixel(size.height, scale);
++        size.height = port_pixel(size.height, down);
      }
  
      return size;
-@@ -200,10 +236,12 @@
+@@ -200,10 +249,12 @@
  
  static inline CGPoint cgpoint_mac_from_win(CGPoint point)
  {
 -    if (retina_on)
-+    double scale = port_pixels_per_point();
++    double scale = port_pixels_per_point(), down = port_pixels_per_point_y();
 +
-+    if (scale != 1)
++    if (scale != 1 || down != 1)
      {
 -        point.x /= 2;
 -        point.y /= 2;
 +        point.x = port_point(point.x, scale);
-+        point.y = port_point(point.y, scale);
++        point.y = port_point(point.y, down);
      }
  
      return point;
-@@ -211,10 +249,12 @@
+@@ -211,10 +262,12 @@
  
  static inline CGPoint cgpoint_win_from_mac(CGPoint point)
  {
 -    if (retina_on)
-+    double scale = port_pixels_per_point();
++    double scale = port_pixels_per_point(), down = port_pixels_per_point_y();
 +
-+    if (scale != 1)
++    if (scale != 1 || down != 1)
      {
 -        point.x *= 2;
 -        point.y *= 2;
 +        point.x = port_pixel(point.x, scale);
-+        point.y = port_pixel(point.y, scale);
++        point.y = port_pixel(point.y, down);
      }
  
      return point;
+@@ -290,6 +343,11 @@
+ /* Port: games kept below the notch see a screen that starts there. */
+ extern size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height);
+ extern int port_uses_spaces(void);
++/* Port: the share of the display's pixels can change while games run: a game picks a smaller size from its own
++ * menu, and every program of the session has to agree on it at once. See port_scale_start in cocoa_app.m. */
++extern void port_scale_start(void);
++extern int port_scale_shared(void);
++extern int port_scale_set(double across, double down);
+ extern CGRect port_screen_rect(CGDirectDisplayID display, CGRect rect);
+ extern CGFloat port_screen_top(void);
+ 
 --- a/dlls/winemac.drv/macdrv_main.c
 +++ b/dlls/winemac.drv/macdrv_main.c
-@@ -438,6 +438,12 @@
-         retina_enabled = IS_OPTION_TRUE(buffer[0]);
+@@ -439,6 +439,13 @@
  
      retina_on = retina_enabled;
-+
+ 
 +    {   /* Port: see port_render_scale */
 +        const char *setting = getenv("PORT_RENDER_SCALE");
 +        double scale = setting ? atof(setting) : 1;
-+        if (scale >= 0.5 && scale < 1) port_render_scale = scale;
++        if (scale >= 0.5 && scale < 1) port_render_scale = port_render_scale_y = scale;
++        port_scale_start();
 +    }
- 
++
      if (appkey) NtClose(appkey);
      if (hkey) NtClose(hkey);
+ }
