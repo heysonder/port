@@ -65,6 +65,7 @@ struct GameDetails: Equatable {
 
     /// Steam keeps what its own game page shows as a list of [name, { data }] pairs.
     private mutating func readLibraryCache(_ id: Int) {
+        let game = id
         guard let file = Self.account?.appendingPathComponent("config/librarycache/\(id).json"),
               let data = try? Data(contentsOf: file),
               let pairs = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return }
@@ -79,11 +80,11 @@ struct GameDetails: Equatable {
         if let earned = sections["achievements"] {
             achieved = earned["nAchieved"] as? Int ?? 0
             achievements = earned["nTotal"] as? Int ?? 0
-            highlights = (earned["vecHighlight"] as? [[String: Any]] ?? []).compactMap { item in
+            highlights = (earned["vecHighlight"] as? [[String: Any]] ?? []).compactMap { item -> Achievement? in
                 guard item["bAchieved"] as? Bool == true, let id = item["strID"] as? String,
                       let name = item["strName"] as? String else { return nil }
-                return Achievement(id: id, name: name, detail: item["strDescription"] as? String ?? "",
-                                   image: (item["strImage"] as? String).flatMap(URL.init(string:)))
+                let image: URL? = achievementPicture(item["strImage"] as? String, game: game)
+                return Achievement(id: id, name: name, detail: item["strDescription"] as? String ?? "", image: image)
             }
         }
     }
