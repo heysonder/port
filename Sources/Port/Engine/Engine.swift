@@ -136,7 +136,10 @@ enum Engine {
         // In 27.1 D3DMetal was copied over Wine's own, so there was nothing to skip to and the launcher never started.
         let d3dmetal = engine.appendingPathComponent("lib/d3dmetal")
         if FileManager.default.fileExists(atPath: d3dmetal.path) { env["WINEDLLPATH"] = d3dmetal.path }
-        env["PORT_WINE_DIRECT3D_FOR"] = "launcher.exe;socialclubhelper.exe"   // patch 0106
+        // Only the launcher: Social Club's browser draws through ANGLE, which on Iridium 26 used Vulkan, and Wine 12
+        // here has none, so on Wine's own Direct3D it found nothing to draw with and the sign-in never showed.
+        // On D3DMetal its ANGLE has Direct3D 11.
+        env["PORT_WINE_DIRECT3D_FOR"] = "launcher.exe"   // patch 0106
         // FreeType, GnuTLS and SDL are opened by name. The engine carries its own copies in lib/external
         // (scripts/dev/iridium27.sh pack), so nothing comes from Homebrew, which only a development Mac has.
         env["DYLD_FALLBACK_LIBRARY_PATH"] = [

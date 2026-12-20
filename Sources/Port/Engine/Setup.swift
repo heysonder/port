@@ -468,6 +468,17 @@ enum WindowsSettings {
         [HKEY_CURRENT_USER\Software\Wine\AppDefaults\steamwebhelper.exe\DllOverrides]
         "vulkan-1"="native"
 
+        ; Rockstar's sign-in is a browser too, drawn in software through the Vulkan loader and SwiftShader that Social
+        ; Club ships; with Wine's loader, which has no Vulkan here, Chromium has nothing to draw with and the
+        ; launcher waits for a window that never comes.
+        [HKEY_CURRENT_USER\Software\Wine\AppDefaults\SocialClubHelper.exe\DllOverrides]
+        "vulkan-1"="native"
+
+        ; Rockstar's launcher on Wine's own Direct3D: without its worker thread. With it, the worker now and then
+        ; sleeps through being woken, and the launcher waits for it for ever ("Connecting to Rockstar Games Services").
+        [HKEY_CURRENT_USER\Software\Wine\AppDefaults\Launcher.exe\Direct3D]
+        "csmt"=dword:00000000
+
         [HKEY_CURRENT_USER\Software\Wine\DllOverrides]
         "vulkan-1"="builtin"
         """# + "\n\n" + noSteamAtStartup)
@@ -503,6 +514,8 @@ enum Cellar {
         return ((try? String(contentsOf: Paths.cellar.appendingPathComponent("system.reg"), encoding: .isoLatin1)) ?? "").contains("@=\"libcrossarchitecture.dll\"")
             && ((try? String(contentsOf: user, encoding: .isoLatin1)) ?? "").contains("\"vulkan-1\"=\"native\"")
             && !registryHas("Steam", section: #"[Software\\Microsoft\\Windows\\CurrentVersion\\Run]"#, in: user)
+            && registryHas("vulkan-1", section: #"[Software\\Wine\\AppDefaults\\SocialClubHelper.exe\\DllOverrides]"#, in: user)
+            && registryHas("csmt", section: #"[Software\\Wine\\AppDefaults\\Launcher.exe\\Direct3D]"#, in: user)
     }
 
     /// Whether a Wine registry file has a value by this name in one section.
