@@ -14,6 +14,7 @@ void startRecorder(int game);
 void startIcon(const char *name);
 void startIconByName(void);
 NSString *pictureNameForDisplayName(void);
+void nameInDock(void);
 
 /// The identifier for this program, or nil when it isn't a game. The engine runs each game under the name of its folder.
 static NSString *findIdentifier(void)
@@ -96,7 +97,16 @@ static BOOL setPolicyByName(id app, SEL name, long policy)
             if (game.intValue > 0) startRecorder(game.intValue);
         }
     }
-    return ((BOOL (*)(id, SEL, long))setPolicy)(app, name, policy);
+    BOOL result = ((BOOL (*)(id, SEL, long))setPolicy)(app, name, policy);
+    // Named in the Dock each time the program comes into it, and again after the engine has told LaunchServices its
+    // name (it does so then and at 1, 5 and 20 seconds).
+    if (policy == 0)
+    {
+        nameInDock();
+        for (int delay = 1; delay <= 21; delay += delay < 6 ? 5 : 15)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC + NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ nameInDock(); });
+    }
+    return result;
 }
 
 static void watchPolicy(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)

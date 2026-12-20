@@ -35,6 +35,79 @@ enum IconStore {
         } || changed
     }
 
+    /// Programs installed outside Steam, such as a game's own launcher, get an icon made the same way as a game's, from
+    /// the largest picture inside the program, and their own name ("Rockstar Games Launcher", not "Launcher"). The engine
+    /// would show them in the Dock with their small Windows icon, under the loader's name. The pictures are
+    /// program-<key>.png, and the names programs.txt, a line for each program: key, tab, name. The key comes from the
+    /// program's Windows path (`programKey`), which is how engine/companion/icon.m finds the program again.
+    static func refreshPrograms() -> Bool {
+        let files = FileManager.default, drive = Paths.cellar.appendingPathComponent("drive_c")
+        try? files.createDirectory(at: Paths.icons, withIntermediateDirectories: true)
+        let tool = IconComposer.tool == nil ? "drawn" : "layered", style = style
+        var names: [String] = [], changed = false
+        for top in ["Program Files", "Program Files (x86)"] {
+            let root = drive.appendingPathComponent(top)
+            guard let walker = files.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { continue }
+            for case let file as URL in walker {
+                let name = file.lastPathComponent.lowercased(), values = try? file.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+                if values?.isDirectory == true {
+                    if walker.level >= 4 || skippedFolder(name) { walker.skipDescendants() }
+                    continue
+                }
+                guard name.hasSuffix(".exe"), !skippedProgram(name) else { continue }
+                let windows = "c:\\" + ([top] + file.path.dropFirst(root.path.count + 1).split(separator: "/").map(String.init)).joined(separator: "\\")
+                let key = programKey(windows), size = values?.fileSize ?? 0
+                if let own = ownName(of: file) { names.append("\(key)\t\(own)") }
+                changed = updateProgram("program-\(key)", "\(version) \(tool) \(style) \(size)") { picture(inside: file).flatMap { rendered($0) } } || changed
+            }
+        }
+        let list = Paths.icons.appendingPathComponent("programs.txt"), text = names.sorted().joined(separator: "\n") + "\n"
+        if (try? String(contentsOf: list, encoding: .utf8)) != text { try? text.write(to: list, atomically: true, encoding: .utf8) }
+        return changed
+    }
+
+    /// FNV-1a, 64 bits, of the Windows path in lower case, in hex: engine/companion/icon.m works it out the same way.
+    static func programKey(_ windowsPath: String) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in windowsPath.lowercased().utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return String(format: "%016llx", hash)
+    }
+
+    private static func skippedFolder(_ name: String) -> Bool {
+        ["steam", "common files", "internet explorer", "windows nt", "windows media player", "windows defender", "windowsapps",
+         "windows photo viewer", "windows mail", "windows journal", "windows sidebar", "microsoft.net", "msbuild", "reference assemblies",
+         "redistributables", "redist", "_commonredist", "directx", "thirdparty"].contains(name)
+    }
+
+    private static func skippedProgram(_ name: String) -> Bool {
+        ["uninst", "setup", "redist", "patcher", "crash", "errorhandler", "installer", "update", "service"].contains { name.contains($0) }
+    }
+
+    /// The name a program gives itself in its version information: what Windows shows as its description.
+    private static func ownName(of program: URL) -> String? {
+        guard let data = try? Data(contentsOf: program, options: .mappedIfSafe) else { return nil }
+        for field in ["FileDescription", "ProductName"] {
+            guard let at = data.range(of: field.data(using: .utf16LittleEndian)!) else { continue }
+            var start = at.upperBound
+            while start + 1 < data.endIndex, data[start] == 0, data[start + 1] == 0 { start += 2 }
+            var end = start
+            while end + 1 < data.endIndex, !(data[end] == 0 && data[end + 1] == 0), end - start < 256 { end += 2 }
+            if let text = String(data: data[start..<end], encoding: .utf16LittleEndian)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               text.count > 1, !text.contains("\t"), !text.contains("\n") { return text }
+        }
+        return nil
+    }
+
+    /// As `update`, but a program with no picture to make one from is noted too, so it isn't looked through again.
+    private static func updateProgram(_ name: String, _ stamp: String, _ make: () -> CGImage?) -> Bool {
+        let note = Paths.icons.appendingPathComponent("\(name).txt")
+        if let old = try? String(contentsOf: note, encoding: .utf8), old == stamp || old == stamp + " none" { return false }
+        if update(name, stamp, make) { return true }
+        try? FileManager.default.removeItem(at: file(name))
+        try? (stamp + " none").write(to: note, atomically: true, encoding: .utf8)
+        return false
+    }
+
     private static func update(_ name: String, _ stamp: String, _ make: () -> CGImage?) -> Bool {
         let note = Paths.icons.appendingPathComponent("\(name).txt")
         if (try? String(contentsOf: note, encoding: .utf8)) == stamp, FileManager.default.fileExists(atPath: file(name).path) { return false }
