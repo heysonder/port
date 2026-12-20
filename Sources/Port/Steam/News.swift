@@ -25,6 +25,19 @@ struct News: Identifiable, Equatable, Sendable {
         return Array(found.filter { $0.date > .now.addingTimeInterval(-90 * 86400) }.sorted { $0.date > $1.date }.prefix(10))
     }
 
+    /// What was last fetched for each game, so its page shows it at once when it is opened again.
+    @MainActor private static var kept: [Int: (at: Date, posts: [News])] = [:]
+
+    @MainActor static func kept(for game: Int) -> [News]? { kept[game]?.posts }
+
+    /// A game's posts: those fetched in the last ten minutes, or fetched now.
+    @MainActor static func recentPosts(of game: Int) async -> [News] {
+        if let kept = kept[game], Date().timeIntervalSince(kept.at) < 600 { return kept.posts }
+        let found = await posts(of: game)
+        if !found.isEmpty { kept[game] = (Date(), found) }
+        return found.isEmpty ? kept[game]?.posts ?? [] : found
+    }
+
     /// What one game's makers posted, newest first. Steam gives this to anyone, so it needs no signing in.
     static func posts(of game: Int, count: Int = 40) async -> [News] {
         let address = "https://store.steampowered.com/events/ajaxgetpartnereventspageable/?clan_accountid=0&appid=\(game)&offset=0&count=\(count)&l=english"

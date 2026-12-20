@@ -4,10 +4,13 @@ import SwiftUI
 /// as macOS has a question on screen, what the question is about.
 struct SetupNotes: View {
     var showsTips = false
+    /// What the tips are about, and the tips: Port's own unless told otherwise.
+    var heading = "How Port works"
+    var tips = Self.portTips
     @State private var isAsking = false
     @State private var tip = 0
 
-    private static let tips = [
+    static let portTips = [
         ("play.fill", "Press Play and Steam starts quietly in the background."),
         ("macwindow", "Port runs the Windows version of Steam, so games that never came to the Mac show up too."),
         ("cpu", "Windows graphics are translated to Metal, your Mac's own, while you play."),
@@ -20,7 +23,7 @@ struct SetupNotes: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             if isAsking { question.transition(.opacity.combined(with: .move(edge: .bottom))) }
-            else if showsTips { tipLine(Self.tips[tip]).id(tip).transition(.opacity) }
+            else if showsTips { tipLine(tips[tip % tips.count]).id(tip).transition(.opacity) }
         }
         .frame(width: 440, alignment: .bottomLeading)
         .animation(.easeInOut(duration: 0.4), value: isAsking)
@@ -38,7 +41,7 @@ struct SetupNotes: View {
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(7))
-                if !isAsking { tip = (tip + 1) % Self.tips.count }
+                if !isAsking { tip = (tip + 1) % tips.count }
             }
         }
     }
@@ -51,7 +54,7 @@ struct SetupNotes: View {
 
     private func tipLine(_ tip: (String, String)) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("How Port works").font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.4))
+            Text(heading).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.4))
             HStack(alignment: .firstTextBaseline, spacing: 9) {
                 Image(systemName: tip.0).font(.system(size: 12)).frame(width: 16)
                 Text(tip.1).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)

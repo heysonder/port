@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// apps, but a running Windows program hands the Dock a picture, which is shown as it comes (engine/companion/icon.m).
 enum IconStore {
     static let steam = "steam"
-    private static let version = 2
+    private static let version = 3
 
     static func file(_ name: String) -> URL { Paths.icons.appendingPathComponent("\(name).png") }
 
@@ -24,11 +24,15 @@ enum IconStore {
         var changed = false
         for id in games {
             let icon = GameShortcuts.iconFile(for: id)
-            changed = update("\(id)", "\(version) \(tool) \(style) \(icon?.lastPathComponent ?? "poster")") { GameShortcuts.art(for: id, from: icon).flatMap(rendered) } || changed
+            changed = update("\(id)", "\(version) \(tool) \(style) \(icon?.lastPathComponent ?? "poster")") { GameShortcuts.art(for: id, from: icon).flatMap { rendered($0) } } || changed
         }
         let program = Paths.steam.appendingPathComponent("steam.exe")
         let size = (try? FileManager.default.attributesOfItem(atPath: program.path)[.size] as? Int) ?? 0
-        return update(steam, "\(version) \(tool) \(style) \(size) \(portIcon)") { picture(inside: program).flatMap(rendered).flatMap(badged) } || changed
+        return update(steam, "\(version) \(tool) \(style) \(size) \(portIcon) corner") {
+            guard let art = picture(inside: program).flatMap(steamArt) else { return nil }
+            // Port's badge sits over the corner, half off the icon, as the engine puts it on every other program's.
+            return rendered(art).flatMap { badged($0) }
+        } || changed
     }
 
     private static func update(_ name: String, _ stamp: String, _ make: () -> CGImage?) -> Bool {
@@ -43,7 +47,7 @@ enum IconStore {
     }
 
     /// An app that exists only long enough for macOS to draw its icon.
-    private static func rendered(_ art: CGImage) -> CGImage? {
+    private static func rendered(_ art: CGImage, badge: CGImage? = nil) -> CGImage? {
         let files = FileManager.default, app = files.temporaryDirectory.appendingPathComponent("port-\(UUID().uuidString).app")
         defer { try? files.removeItem(at: app) }
         let contents = app.appendingPathComponent("Contents")
@@ -52,7 +56,7 @@ enum IconStore {
             let program = contents.appendingPathComponent("MacOS/icon")
             try "#!/bin/sh\n".write(to: program, atomically: true, encoding: .utf8)
             try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
-            var plist = GameShortcuts.addIcon(art, to: contents.appendingPathComponent("Resources"))
+            var plist = GameShortcuts.addIcon(art, to: contents.appendingPathComponent("Resources"), badge: badge)
             guard !plist.isEmpty else { return nil }
             plist.merge(["CFBundleIdentifier": "sh.cmf.port.icon", "CFBundleExecutable": "icon", "CFBundlePackageType": "APPL"]) { $1 }
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
@@ -74,6 +78,57 @@ enum IconStore {
         context.draw(icon, in: CGRect(x: 0, y: 0, width: 1024, height: 1024))
         context.draw(port, in: CGRect(x: 512, y: 0, width: 512, height: 512))
         return context.makeImage()
+    }
+
+    /// Steam's Windows icon is a blue disc inside a thin white rim, which the white arm of the logo runs into on
+    /// the left. Split into layers as it is, the rim goes and the disc looks cut off on that side. So it is redrawn
+    /// first: a whole disc in Steam's blues, and only the white logo on it, centred, without the rim.
+    private static func steamArt(_ art: CGImage) -> CGImage? {
+        let side = 512, space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let source = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space, bitmapInfo: info),
+              let out = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4, space: space, bitmapInfo: info) else { return nil }
+        source.interpolationQuality = .high
+        source.draw(art, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let data = source.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        func pixel(_ x: Int, _ y: Int) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8) {   // y from the top
+            let i = (y * side + x) * 4
+            return (data[i], data[i + 1], data[i + 2], data[i + 3])
+        }
+        // The disc: from the first and last rows that have anything in them.
+        var top = side, bottom = 0
+        for y in 0..<side { for x in stride(from: 0, to: side, by: 4) where pixel(x, y).a > 128 { top = min(top, y); bottom = max(bottom, y) } }
+        guard bottom > top else { return nil }
+        let radius = Double(bottom - top) / 2, centre = (x: Double(side) / 2, y: Double(top + bottom) / 2)
+        func blue(at y: Int) -> CGColor {   // the disc's own colour down its middle, skipping the white logo
+            for dx in [0, -radius * 0.5, radius * 0.5] {
+                let p = pixel(Int(centre.x + dx), y)
+                if p.a > 200, !(p.r > 200 && p.g > 200 && p.b > 200) {
+                    return CGColor(srgbRed: CGFloat(p.r) / 255, green: CGFloat(p.g) / 255, blue: CGFloat(p.b) / 255, alpha: 1)
+                }
+            }
+            return CGColor(srgbRed: 0.1, green: 0.2, blue: 0.4, alpha: 1)
+        }
+        let inner = radius * 0.94, high = Int(centre.y - inner * 0.85), low = Int(centre.y + inner * 0.85)
+        let disc = CGRect(x: centre.x - inner, y: Double(side) - centre.y - inner, width: inner * 2, height: inner * 2)
+        out.saveGState()
+        out.addEllipse(in: disc); out.clip()
+        if let gradient = CGGradient(colorsSpace: space, colors: [blue(at: high), blue(at: low)] as CFArray, locations: nil) {
+            out.drawLinearGradient(gradient, start: CGPoint(x: 0, y: disc.maxY), end: CGPoint(x: 0, y: disc.minY), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        }
+        out.restoreGState()
+        // The logo: the white inside the rim.
+        guard let target = out.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        for y in 0..<side {
+            for x in 0..<side {
+                let p = pixel(x, y), dx = Double(x) - centre.x, dy = Double(y) - centre.y
+                let whiteness = Double(min(p.r, p.g, p.b)) * Double(p.a) / 255
+                guard whiteness > 110, (dx * dx + dy * dy).squareRoot() < inner * 0.985 else { continue }
+                let cover = min(1, (whiteness - 110) / 110), j = (y * side + x) * 4   // memory rows run from the top, as `pixel` reads them
+                for k in 0..<3 { target[j + k] = UInt8(Double(target[j + k]) * (1 - cover) + 255 * cover) }
+                target[j + 3] = 255
+            }
+        }
+        return out.makeImage()
     }
 
     /// The largest icon inside a Windows program. The large ones are kept as ordinary PNG files.

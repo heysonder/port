@@ -141,8 +141,10 @@ struct HomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
                     ForEach(news) { item in
-                        ArtCard(name: item.title, art: item.image, ratio: 16 / 9, side: 640) {
+                        ArtCard(name: item.title, ratio: 16 / 9) {
                             model.open(.news(Reading(game: item.game, name: name(of: item), post: item)))
+                        } art: {
+                            NewsArt(post: item, side: 640) { ArtName(name: item.title) }
                         } caption: {
                             Text([name(of: item), item.date.formatted(.relative(presentation: .named))].compactMap { $0 }.joined(separator: " · "))
                                 .font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1)

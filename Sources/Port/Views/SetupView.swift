@@ -4,14 +4,19 @@ import SwiftUI
 struct SetupView: View {
     @Environment(AppModel.self) private var model
     @State private var isChoosing = Self.previewsChoices
+    /// The page that asks which engine to set up, when this Mac can have Iridium 27.
+    @State private var isPickingEngine = Self.previewsEngines
+    @MainActor static var previewsEngines = false
     /// For rendering that page without clicking.
     @MainActor static var previewsChoices = false
 
     var body: some View {
         let setup = model.setup
         Group {
-            if setup.isOnScreen { progress }
+            if model.engineInUse == .iridium27 { IridiumSetupView() }   // its own story, and its own picture
+            else if setup.isOnScreen { progress }
             else if setup.failure != nil { failed }
+            else if isPickingEngine { engines }
             else if isChoosing { choices }
             else { start }
         }
@@ -20,7 +25,10 @@ struct SetupView: View {
 
     private var start: some View {
         Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.") {
-            Button("Set Up") { withAnimation(.easeOut(duration: 0.3)) { isChoosing = true } }.buttonStyle(SolidButton())
+            Button("Set Up") {
+                withAnimation(.easeOut(duration: 0.3)) { if EngineKind.iridium27IsAvailable { isPickingEngine = true } else { isChoosing = true } }
+            }
+            .buttonStyle(SolidButton())
         }
     }
 
@@ -29,9 +37,81 @@ struct SetupView: View {
             SetupChoices()
             HStack(spacing: 10) {
                 Button("Install") { withAnimation(.easeOut(duration: 0.3)) { model.setup.start() } }.buttonStyle(SolidButton())
-                Button("Back") { withAnimation(.easeOut(duration: 0.3)) { isChoosing = false } }.buttonStyle(QuietButton(large: true))
+                Button("Back") {
+                    withAnimation(.easeOut(duration: 0.3)) { isChoosing = false; isPickingEngine = EngineKind.iridium27IsAvailable }
+                }
+                .buttonStyle(QuietButton(large: true))
             }
         }
+    }
+
+    @State private var pickedEngine = EngineKind.iridium26
+
+    private var engines: some View {
+        Opening(title: "Pick an engine.", detail: "What runs your games. You can switch later in Settings.", isQuiet: true) {
+            HStack(alignment: .top, spacing: 14) {
+                engineCard(.iridium26, badge: "Recommended",
+                           lines: [("checkmark.circle.fill", "Runs the most games"), ("slider.horizontal.3", "Every Port feature"),
+                                   ("arrow.triangle.2.circlepath", "Translated by Rosetta")])
+                engineCard(.iridium27, badge: "New",
+                           lines: [("cpu", "Built for Apple silicon, no Rosetta"), ("bolt.fill", "Up to 20% more frames"),
+                                   ("exclamationmark.triangle.fill", "Some games may not start yet")])
+            }
+            HStack(spacing: 10) {
+                Button("Continue") {
+                    withAnimation(.easeOut(duration: 0.3)) {
+                        if pickedEngine == .iridium27 { model.chooseEngineForSetup(.iridium27) }   // its own setup takes over
+                        else { model.chooseEngineForSetup(.iridium26); isPickingEngine = false; isChoosing = true }
+                    }
+                }
+                .buttonStyle(SolidButton())
+                Button("Back") { withAnimation(.easeOut(duration: 0.3)) { isPickingEngine = false } }.buttonStyle(QuietButton(large: true))
+            }
+        }
+    }
+
+    private func engineCard(_ kind: EngineKind, badge: String, lines: [(symbol: String, text: String)]) -> some View {
+        let isChosen = pickedEngine == kind, isNew = kind == .iridium27
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return Button { withAnimation(.snappy(duration: 0.25)) { pickedEngine = kind } } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(badge).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.5)).fixedSize()
+                    Spacer(minLength: 0)
+                    if isChosen, isNew {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(.clear)
+                            .overlay { PastelSweep().mask { Image(systemName: "checkmark.circle.fill").font(.system(size: 16)) } }
+                    } else {
+                        Image(systemName: isChosen ? "checkmark.circle.fill" : "circle").font(.system(size: 16))
+                            .foregroundStyle(.white.opacity(isChosen ? 1 : 0.35))
+                    }
+                }
+                Group {
+                    if isNew { Text("Iridium 27").foregroundStyle(Iridium.sheen) } else { Text("Iridium 26") }
+                }
+                .font(.system(size: 18, weight: .bold)).lineLimit(1).fixedSize()
+                VStack(alignment: .leading, spacing: 7) {
+                    ForEach(lines, id: \.text) { line in
+                        HStack(spacing: 8) {
+                            Image(systemName: line.symbol).font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.white.opacity(line.symbol.hasPrefix("exclamation") ? 0.5 : 0.8)).frame(width: 16)
+                            Text(line.text).font(.system(size: 13)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
+            .padding(18)
+            .frame(width: 270, alignment: .topLeading)
+            .modifier(EngineGlass(isChosen: isChosen, shape: shape))
+            .overlay {
+                if isChosen {
+                    if isNew { PastelSweep().mask { shape.strokeBorder(lineWidth: 2) } } else { shape.strokeBorder(.white.opacity(0.9), lineWidth: 2) }
+                }
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
     private var progress: some View {
@@ -156,5 +236,28 @@ private struct LibrarySketch: View {
         .frame(maxWidth: .infinity).frame(height: 96)
         .background(Color(white: 0.08))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// The card's own fill, brighter for the one chosen, with a thin edge on the other.
+private struct EngineGlass: ViewModifier {
+    let isChosen: Bool
+    let shape: RoundedRectangle
+
+    func body(content: Content) -> some View {
+        content.background(.white.opacity(isChosen ? 0.08 : 0.04), in: shape)
+            .overlay { if !isChosen { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) } }
+    }
+}
+
+/// Iridium's pale rainbow, turning slowly: the edge and the check of Iridium 27's card while it is chosen.
+private struct PastelSweep: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { time in
+            let turn = reduceMotion ? 0 : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6) / 6
+            AngularGradient(colors: Iridium.rainbow, center: .center, angle: .degrees(turn * 360))
+        }
     }
 }

@@ -113,6 +113,42 @@ log: while frames keep coming it only notes the time of each; when none comes fo
 thread was doing. The play rating on a game's page comes from those frame times: the average, and the slowest
 hundredth, which is what makes a high average feel uneven.
 
+## Iridium 27, the experiment
+
+Settings > Advanced > Engine can switch to Iridium 27: upstream Wine 12 built for Apple silicon, Apple's D3DMetal 4
+and Apple's own translator for Intel code (CrossArchitecture; FEX for 32-bit programs), with no Rosetta. It is built
+in `engine/work/native` (`port-patches/PORTING.md` there says which of Port's patches it carries) and is not in any
+release. `EngineKind` is the switch; everything in `Paths` follows the engine in use.
+
+- **Its own folders.** `Iridium 27/` and `Cellar 27/` beside the others. Iridium 26's engine and cellar are never
+  opened by it: a cellar a newer Wine has updated may not go back, and logins and saves live there. Port changes
+  engine only while nothing runs; a game that is open keeps the old one until Steam stops.
+- **First use** is Port's setup with a story in front of it (`IridiumSetupView`): download the engine (`iridium27.url`;
+  `scripts/dev/iridium27.sh pack` makes the archive, about 216 MB), make the cellar, install Steam, bring along the
+  games Iridium 26 has installed as APFS clones (instant, no extra room, Iridium 26's copy only read), update Steam.
+  Signing in to Steam is the person's, as on first run. `scripts/dev/iridium27.sh install` puts a build in place
+  directly, skipping the download.
+- **What differs** (`Engine.environment27`): no WINEDLLPATH (D3DMetal 4 is installed as Wine's own DLLs), the
+  translators chosen in the registry, `USER=port` so that the Windows user is "port" as on Iridium 26, Steam's
+  browser helper drawn in software, Steam started without `-silent` (Wine 12's silent Steam never starts the game).
+  Not there yet: added motion blur, game resolution, competitive mode, Classic's window files. The add-on hides
+  windows and gives Steam and games Port's icons in the Dock (chosen by the name the engine tells LaunchServices,
+  `startIconByName`), but has no identity, play rating or freeze log for games, since those look for Iridium 26's
+  Dock-named loaders. Its games stay out of the Games app, and the icons are the ones made for Iridium 26's games.
+- **Moving is one way, with a backup.** Settings > Advanced > "Move to Iridium 27…" opens the intro; its setup ends
+  with `Cellar.moveFromIridium26`: installed games (also ones waiting for an update) as APFS clones, Steam's
+  `userdata` and cached pictures, the remembered sign-in (`config/loginusers.vdf`, `config/config.vdf`, the user's
+  `AppData/Local/Steam/local.vdf`, `AutoLoginUser` and `MachineGuid`), and the Windows user's saves (Documents, Saved
+  Games, the game folders in AppData; not Windows' or Steam's own). Iridium 26's folders are only read and stay as
+  they were: the backup. Nothing is synced afterwards. The sign-in carries over because Iridium 27's crypt32 has
+  Iridium 26's fallback for data protected under the old user name "crossover" (engine patch 0126).
+- **Going back** ("Go Back to Iridium 26…", `IridiumFarewellView`) returns to the backup as it was on the day of the
+  move, and can remove Iridium 27's two folders. "Remove Iridium 26 Backup…" deletes the `Iridium` and `Cellar`
+  folders, only from Iridium 27 and while nothing runs; the size it shows leaves out the games Iridium 27 shares as
+  clones. A cellar moved by an older Port (`.port-games-brought`, games only) counts as moved and isn't moved again.
+- `PORT_IRIDIUM=27` starts a copy of Port on it whatever the setting says; with `PORT_HOME` and `--setup` that
+  rehearses its whole setup in another folder.
+
 ## Where things are
 
 ```

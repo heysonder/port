@@ -69,8 +69,9 @@ struct GamePage: View {
             details = await GameDetails.load(for: game.id)
         }
         .task(id: game.id) {
-            let found = await News.posts(of: game.id)
-            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { posts = found } }
+            posts = News.kept(for: game.id) ?? []   // shown at once when it was fetched before
+            let found = await News.recentPosts(of: game.id)
+            if !Task.isCancelled, found != posts { withAnimation(.easeOut(duration: 0.2)) { posts = found } }
         }
         .onChange(of: state) { old, new in   // playing changes the playtime and achievements
             if old != nil, new == nil { report = PlayReport.load(for: game.id) }
@@ -86,6 +87,7 @@ struct GamePage: View {
             }
             .buttonStyle(QuietButton(large: true))
             .help("How it plays, screenshots and features")
+            Spacer(minLength: 0)
             if !posts.isEmpty {
                 let hasUpdates = posts.contains(where: \.isUpdate)
                 Button(hasUpdates ? "Updates" : "News") {
@@ -94,7 +96,6 @@ struct GamePage: View {
                 .buttonStyle(QuietButton(large: true)).transition(.opacity)
                 .help(hasUpdates ? "What changed in the game, and other news from its makers" : "What its makers have posted")
             }
-            Spacer(minLength: 0)
         }
     }
 

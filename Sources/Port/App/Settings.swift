@@ -92,6 +92,8 @@ struct Settings: Codable, Equatable {
     var showsThisWeek = true
     var showsAchievements = true
     var showsNews = true
+    /// Patch notes drawn as cards: a card for each section, and what each line changed as a coloured tag.
+    var patchNoteCards = true
     /// Home opens with the latest game's banner across the whole top, as it did up to 1.4, where now it is a card.
     var largeHomeBanner = false
     /// Motion blur the engine adds to games.
@@ -121,6 +123,8 @@ struct Settings: Codable, Equatable {
     var ratings: [Int: PlayRating] = [:]
     /// Which app icon Port wears.
     var appIcon = AppIcon.portHole
+    /// Which engine runs Steam and the games. Iridium 27 is an experiment, with a Steam of its own (`EngineKind`).
+    var engine = EngineKind.iridium26
 
     init() {}
 
@@ -134,6 +138,7 @@ struct Settings: Codable, Equatable {
         showsThisWeek = (try? values.decode(Bool.self, forKey: .showsThisWeek)) ?? true
         showsAchievements = (try? values.decode(Bool.self, forKey: .showsAchievements)) ?? true
         showsNews = (try? values.decode(Bool.self, forKey: .showsNews)) ?? true
+        patchNoteCards = (try? values.decode(Bool.self, forKey: .patchNoteCards)) ?? true
         largeHomeBanner = (try? values.decode(Bool.self, forKey: .largeHomeBanner)) ?? false
         motionBlur = (try? values.decode(MotionBlur.self, forKey: .motionBlur)) ?? .off
         competitive = (try? values.decode(Bool.self, forKey: .competitive)) ?? false
@@ -148,6 +153,7 @@ struct Settings: Codable, Equatable {
         checksForUpdates = (try? values.decode(Bool.self, forKey: .checksForUpdates)) ?? true
         ratings = (try? values.decode([Int: PlayRating].self, forKey: .ratings)) ?? [:]
         appIcon = (try? values.decode(AppIcon.self, forKey: .appIcon)) ?? .portHole
+        engine = (try? values.decode(EngineKind.self, forKey: .engine)) ?? .iridium26
     }
 
     static func load() -> Settings {

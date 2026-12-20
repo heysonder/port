@@ -85,6 +85,10 @@ private struct GeneralSettings: View {
                         Text("What's New")
                         Text("Updates and news for the games you have installed.")
                     }
+                    Toggle(isOn: $model.settings.patchNoteCards) {
+                        Text("Patch notes as cards")
+                        Text("Each section in its own card, with what every change did tagged: Fixed, Added, Adjusted.")
+                    }
                 }
             }
             Section("Around your Mac") {
@@ -105,9 +109,16 @@ private struct GameSettings: View {
 
     private var hasNotch: Bool { NSScreen.screens.contains { $0.safeAreaInsets.top > 0 } }
 
-    /// Without a notch the two kinds of space are the same.
+    /// Classic is Port 1.1's own window code, built for Intel, which Iridium 27 (all Apple silicon) can't load.
+    private var hasClassic: Bool { model.engineInUse != .iridium27 }
+
+    /// Without a notch the two kinds of space are the same. Classic is offered only where it works, but stays
+    /// listed while it is still the setting, so the picker shows what is chosen.
     private var fullScreenChoices: [FullScreen] {
-        FullScreen.allCases.filter { $0 != .belowNotch || hasNotch || model.settings.fullScreen == .belowNotch }
+        FullScreen.allCases.filter {
+            ($0 != .belowNotch || hasNotch || model.settings.fullScreen == .belowNotch)
+                && ($0 != .desktop || hasClassic || model.settings.fullScreen == .desktop)
+        }
     }
 
     /// The size a share of the main display comes to, as games will see it.
@@ -122,7 +133,8 @@ private struct GameSettings: View {
         switch model.settings.fullScreen {
         case .wholeScreen: hasNotch ? "Games get their own space and use the whole display, with the notch over the picture." : "Games get their own space, like any Mac app."
         case .belowNotch: "Games get their own space and start right below the notch."
-        case .desktop: "Games open over your desktop, exactly as in Port 1.1."
+        case .desktop: hasClassic ? "Games open over your desktop, exactly as in Port 1.1."
+            : "Classic needs Port 1.1's window code, which is for Intel and doesn't run on Iridium 27. Games open over your desktop with the engine's own window code. Pick another to give them a space."
         }
     }
 
@@ -240,7 +252,43 @@ private struct IconSettings: View {
 private struct AdvancedSettings: View {
     @Environment(AppModel.self) private var model
     @State private var asksToReset = false
+    @State private var asksToRemoveBackup = false
+    @State private var backupFailed = false
+    @State private var backupSize: Int64?
     @Environment(\.openWindow) private var openWindow
+
+    private var backupQuestion: String {
+        "Remove the Iridium 26 backup?" + (backupSize.map { " It frees about \(ByteCountFormatter.string(fromByteCount: $0, countStyle: .file))." } ?? "")
+    }
+
+    private func measureBackup() {
+        backupSize = nil
+        Task { backupSize = await Task.detached(priority: .userInitiated) { AppModel.iridium26BackupSize() }.value }
+    }
+
+    private var engineDetail: String {
+        model.engineInUse == .iridium27
+            ? "Experimental. Runs games on Apple silicon without Rosetta."
+            : "Runs games through Rosetta. The engine Port comes with."
+    }
+
+    private var engineFooter: String {
+        if model.isLeavingIridium27 { return "Port's window says what going back means. Nothing changes until you confirm there." }
+        if model.isConsideringIridium27, model.wantedEngine == model.engineInUse { return "Port's window says what moving means. Nothing changes until you confirm there." }
+        if model.wantedEngine != model.engineInUse {
+            return model.states.isEmpty ? "Moving. Port stops its Steam first." : "Once you quit your game. Port stops its Steam to do it."
+        }
+        if model.engineInUse == .iridium27 {
+            return model.hasIridium26Backup
+                ? "Iridium 26 is kept as a backup, as it was on the day you moved, until you remove it."
+                : "The Iridium 26 backup has been removed."
+        }
+        if !model.iridium27IsAvailable { return "Iridium 27 needs macOS \(Iridium27Download.minimumMacOS) or later." }
+        return "Iridium 27 is new: faster in Counter-Strike 2 and Deadlock so far. Your games, saves and sign-in come with you, and Iridium 26 stays as a backup."
+    }
+
+    /// Opens Port's window, where the move, its setup and the questions about going back are.
+    private func showWindow() { openWindow(id: "main"); NSApp.activate() }
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
@@ -254,9 +302,14 @@ private struct AdvancedSettings: View {
     private var blurDetail: String {
         switch model.settings.motionBlur {
         case .off: "Port adds no blur. A game's own motion blur setting still works."
-        case .blend: "Mixes each frame with the few before it. Needs a high frame rate to look smooth."
-        case .flow: "Works out how the picture moved and smears along it."
+        case .blend: "Mixes each frame with the few before it. Needs a high frame rate to look smooth." + blurStartNote
+        case .flow: "Works out how the picture moved and smears along it." + blurStartNote
         }
+    }
+
+    /// Iridium 27 (patch 0128) makes a game able to blur only when it starts with blur on, so that off costs nothing.
+    private var blurStartNote: String {
+        model.engineInUse == .iridium27 ? " Turning it on takes effect the next time a game starts." : ""
     }
 
     var body: some View {
@@ -278,6 +331,49 @@ private struct AdvancedSettings: View {
                     Text("Nothing installs until you click.")
                 }
             }
+            Section {
+                LabeledContent {
+                    if model.engineInUse == .iridium26 {
+                        // Already showing: it brings Port's window back, in case it was closed or is behind.
+                        Button("Move to Iridium 27…") { model.isConsideringIridium27 = true; showWindow() }
+                            .disabled(!model.iridium27IsAvailable || model.wantedEngine != model.engineInUse)
+                    } else if model.needsSetup {
+                        Button("Continue Setup…") { showWindow() }   // the move's setup, if its window was closed
+                    }
+                } label: {
+                    Text(model.engineInUse == .iridium27 ? "Iridium 27" : "Iridium 26")
+                    Text(engineDetail)
+                }
+                if model.engineInUse == .iridium27 {
+                    LabeledContent("Go back") {
+                        Button("Go Back to Iridium 26…") {
+                            if model.needsSetup { model.settings.engine = .iridium26 } else { model.isLeavingIridium27 = true }
+                            showWindow()
+                        }
+                        .disabled(model.wantedEngine != model.engineInUse)
+                    }
+                    if model.hasIridium26Backup {
+                        LabeledContent("Backup") {
+                            Button("Remove Iridium 26 Backup…") { asksToRemoveBackup = true; measureBackup() }
+                                .disabled(!model.states.isEmpty || model.needsSetup)
+                        }
+                    }
+                }
+            } header: {
+                Text("Engine")
+            } footer: {
+                Text(engineFooter)
+            }
+            .confirmationDialog(backupQuestion, isPresented: $asksToRemoveBackup, titleVisibility: .visible) {
+                Button("Remove Backup", role: .destructive) {
+                    Task { backupFailed = !(await model.removeIridium26Backup()) }
+                }
+            } message: {
+                Text("Iridium 26's engine and its Steam, games and saves as they were on the day you moved. Iridium 27 keeps everything it has. This can't be undone; going back to Iridium 26 afterwards means setting it up fresh.")
+            }
+            .alert("The backup wasn't removed", isPresented: $backupFailed) {} message: {
+                Text("Something is still running. Stop Steam, then try again.")
+            }
             Section("Looking into problems") {
                 Toggle(isOn: $model.settings.recordsFreezes) {
                     Text("Record freezes")
@@ -295,6 +391,7 @@ private struct AdvancedSettings: View {
                     Text("Ask Steam's questions in Port")
                     Text("When a game has two different saves, Port asks which to keep instead of showing Steam's window. Steam restarts once to take the answer.")
                 }
+                // Both engines: on Iridium 27 (patch 0128) it is the two frames in hand; its mouse is Wine's own.
                 Toggle(isOn: $model.settings.competitive) {
                     Text("Competitive mode")
                     Text("Less delay between your hand and the screen, for a little less frame rate. Takes effect the next time a game starts.")
@@ -344,7 +441,7 @@ private struct CreditsSettings: View {
         Form {
             Section {
                 row("Wine", "Runs Windows programs on the Mac. Made by the Wine project's authors.", "https://www.winehq.org")
-                row("CodeWeavers", "Port's engine is built from the Wine source they publish for CrossOver 26.3, with Port's own changes.", "https://www.codeweavers.com/crossover")
+                row("CodeWeavers", model.engineInUse == .iridium27 ? "Iridium 26 is built from the Wine source they publish for CrossOver 26.3. Iridium 27 is Wine 12 itself, with Port's own changes." : "Port's engine is built from the Wine source they publish for CrossOver 26.3, with Port's own changes.", "https://www.codeweavers.com/crossover")
                 row("D3DMetal", "Turns Windows graphics into Metal. Part of Apple's Game Porting Toolkit, under Apple's own license.", "https://developer.apple.com/games/game-porting-toolkit/")
                 row("MoltenVK, FreeType, GnuTLS and SDL", "Open source libraries that Wine uses.", "https://github.com/KhronosGroup/MoltenVK")
             } header: {
@@ -371,14 +468,28 @@ private struct CreditsSettings: View {
                     Text("Everything else")
                     Text("The other libraries and their licenses.")
                 }
-                LabeledContent {
-                    Button("Download") { NSWorkspace.shared.open(URL(string: "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz")!) }
-                } label: {
-                    Text("Wine's source code")
-                    Text("The version Port starts from, published by CodeWeavers.")
+                if model.engineInUse == .iridium27 {
+                    // Iridium 27 is Wine 12 itself, and its changes come inside the engine Port downloaded.
+                    LabeledContent {
+                        Button("Download") { NSWorkspace.shared.open(URL(string: "https://dl.winehq.org/wine/source/12.0/wine-12.0-rc3.tar.xz")!) }
+                    } label: {
+                        Text("Wine's source code")
+                        Text("Wine 12.0-rc3, which Iridium 27 starts from, published by the Wine project.")
+                    }
+                } else {
+                    LabeledContent {
+                        Button("Download") { NSWorkspace.shared.open(URL(string: "https://media.codeweavers.com/pub/crossover/source/crossover-sources-26.3.0.tar.gz")!) }
+                    } label: {
+                        Text("Wine's source code")
+                        Text("The version Port starts from, published by CodeWeavers.")
+                    }
                 }
                 LabeledContent {
-                    Button("Show in Finder") { if let folder = Bundle.main.url(forResource: "Changes to Wine", withExtension: nil) { model.reveal(folder) } }
+                    Button("Show in Finder") {
+                        let inEngine = Paths.engine(for: .iridium27).appendingPathComponent("share/port/Changes to Wine")
+                        if model.engineInUse == .iridium27, FileManager.default.fileExists(atPath: inEngine.path) { model.reveal(inEngine) }
+                        else if let folder = Bundle.main.url(forResource: "Changes to Wine", withExtension: nil) { model.reveal(folder) }
+                    }
                 } label: {
                     Text("What Port changed")
                     Text("Each change made to Wine for Port, and how to build it yourself.")

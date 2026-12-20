@@ -19,6 +19,18 @@ final class AppModel {
     private(set) var states: [Int: GameState] = [:]
     private(set) var steamIsRunning = false
     private(set) var engineIsRunning = false
+    /// `EngineKind.active`, for the window to follow. It changes only while nothing runs (`followEngineChoice`).
+    private(set) var engineInUse = EngineKind.iridium26
+    /// Iridium 26 was chosen while Iridium 27 is in use: the window says what switching back means before it happens.
+    var isLeavingIridium27 = false
+    /// "Move to Iridium 27…" from Settings: its story, shown on Iridium 26. Nothing changes until its last button.
+    var isConsideringIridium27 = false
+    /// A move or a going back asked for while a game was updating, carried out once no game is (`switchEngine`).
+    private(set) var waitingSwitch: EngineSwitch?
+    /// The move was confirmed: once Port is on Iridium 27, its setup starts by itself.
+    private var startsMoveOnArrival = false
+    /// Whether Iridium 27 can be chosen, looked at again with everything else, so Settings notices it arriving.
+    private(set) var iridium27IsAvailable = EngineKind.iridium27IsAvailable
     var settings = Settings.load() {
         didSet {
             guard settings != oldValue else { return }
@@ -29,6 +41,7 @@ final class AppModel {
             if settings.libraryStyle != oldValue.libraryStyle { viewing = nil }
             ScrollGlide.isOn = settings.smoothScrolling
             if settings.showInGamesApp != oldValue.showInGamesApp { updateShortcuts() }
+            if settings.engine != oldValue.engine, !isDemo { Task { await refresh() } }   // `followEngineChoice`
         }
     }
     var error: String?
@@ -119,16 +132,22 @@ final class AppModel {
     var question: Question?
     private var quitWatch: Task<Void, Never>?
     private var steamHider: Task<Void, Never>?
+    /// The person opened Steam, or Steam was let forward to ask something: its windows are left as Steam wants them.
+    private var steamWasOpened = false
+    private var steamBackTender: Task<Void, Never>?
 
     /// - Parameter demo: sample games, for rendering the window without a real library.
     init(demo: [Game]? = nil) {
         isDemo = demo != nil
         games = demo ?? []
-        if let demo, demo.count > 1 {
+        if let demo, demo.count > 1, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_LIBRARY"] == nil {
             states[demo[0].id] = .starting("Launching…")
             states[demo[1].id] = .playing
         }
         guard demo == nil else { return }
+        EngineKind.active = Self.engineToStartWith(settings.engine)
+        engineInUse = EngineKind.active
+        setup.refresh()
         // The engine says so when Command-Q is pressed in a game.
         DistributedNotificationCenter.default().addObserver(forName: .init("PortGameQuitting"), object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.object as? String).flatMap({ Int32($0) }) else { return }
@@ -139,6 +158,31 @@ final class AppModel {
     private func gameIsQuitting(_ pid: Int32) {
         Task {
             let snapshot = await Task.detached(priority: .userInitiated) { Engine.snapshot() }.value
+            // Quit from Steam's Dock icon: only its window process hears it, and Steam would start that again and
+            // show its window. With no game open, that window is kept hidden, or Steam is asked to shut down.
+            // The program is the first word that names an .exe: Iridium 26 shows it with its Windows path, Iridium 27
+            // as "steam.exe -applaunch …" with none.
+            // A game that has just been quit can still be on its way out; that doesn't count as open.
+            if let command = snapshot.programs.first(where: { $0.pid == pid })?.command.lowercased(),
+               let program = command.components(separatedBy: ".exe").first?.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last,
+               ["steam", "steamwebhelper"].contains(String(program)),
+               !games.contains(where: { snapshot.processes(of: $0).contains(pid) }) {
+                guard !states.values.contains(where: { $0 != .quitting }) else {
+                    Steam.note("port: Steam was quit from the Dock while a game is open, so Steam was left to deal with it")
+                    return
+                }
+                // Kept in the background for games: Steam stays up, out of sight, as it comes back. Otherwise it goes.
+                if keepsSteamReady, settings.keepSteamInBackground, Steam.hasSignedIn {
+                    Steam.note("port: Steam was quit from the Dock; it stays running out of sight")
+                    steamIsOnlyForGames = true
+                    steamCameWithGame = false
+                    keepSteamHidden(for: .seconds(30))
+                } else {
+                    Steam.note("port: Steam was quit from the Dock, so Steam is shut down")
+                    await runSteam(["-shutdown"])
+                }
+                return
+            }
             guard let game = games.first(where: { snapshot.processes(of: $0).contains(pid) }), states[game.id] == .playing else { return }
             quitAsked[game.id] = Date()
             states[game.id] = .quitting
@@ -222,8 +266,8 @@ final class AppModel {
             guard !Task.isCancelled else { return }
             steamIsOnlyForGames = arguments.contains("-silent"); steamCameWithGame = true
             handedToSteam[id] = Date()
+            if arguments.contains("-silent") { keepSteamHidden(for: .seconds(40)) }   // before Steam is there to show anything
             await runSteam(arguments)
-            if arguments.contains("-silent") { keepSteamHidden(for: .seconds(40)) }
         }
         states[id] = .starting("Restarting Steam…")
     }
@@ -276,6 +320,9 @@ final class AppModel {
 
     func refresh() async {
         guard !isDemo, uninstall == nil else { return }
+        iridium27IsAvailable = EngineKind.iridium27IsAvailable
+        if let waiting = waitingSwitch, previewUpdating.isEmpty, updatingGames.isEmpty, states.isEmpty { switchEngine(waiting) }
+        if wantedEngine != EngineKind.active { await followEngineChoice() }
         setup.refresh()
         guard setup.isComplete else { return }
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
@@ -406,8 +453,8 @@ final class AppModel {
                             guard !Task.isCancelled else { return }
                             steamIsOnlyForGames = arguments.contains("-silent"); steamCameWithGame = true
                             handedToSteam[id] = Date()
-                            await runSteam(arguments)
                             if arguments.contains("-silent") { keepSteamHidden(for: .seconds(40)) }
+                            await runSteam(arguments)
                         }
                         states[id] = .starting("Restarting Steam…")
                         continue
@@ -487,8 +534,8 @@ final class AppModel {
         guard keepsSteamReady, settings.keepSteamInBackground, Steam.hasSignedIn, !engineIsRunning, !games.isEmpty, launchStarted.isEmpty else { return }
         steamIsOnlyForGames = true
         warmUp = Task {
-            await runSteam(["-silent"])
             keepSteamHidden(for: .seconds(40))
+            await runSteam(["-silent"])
         }
     }
 
@@ -498,13 +545,16 @@ final class AppModel {
         let busy = !states.isEmpty || games.contains { $0.isUpdating || !$0.isInstalled }
         if steamIsOnlyForGames, engineIsRunning, !busy, uninstall == nil { Engine.stopEverything() }
         GameMode.set(false)   // nothing would turn it off later; a game left open gets it back when Port is opened again
+        Steam.letWindowsBe()
     }
 
-    /// Keeps the Games app's entries in step with what is installed.
+    /// Keeps the Games app's entries in step with what is installed, and the icons the Dock shows while each game runs.
+    /// On Iridium 27 only the icons: its games stay out of the Games app, since nothing there yet tells Games they ran.
     private func updateShortcuts() {
         guard !isDemo, setup.isComplete, FileManager.default.fileExists(atPath: Paths.steam.path) else { return }
-        let installed = games.filter(\.isInstalled), shown = settings.showInGamesApp ? installed : [], portIcon = settings.appIcon.rawValue
-        let state = [IconStore.style, portIcon, "\(settings.showInGamesApp)"] + installed.map { "\($0.id) \($0.name)" }.sorted()
+        let installed = games.filter(\.isInstalled), portIcon = settings.appIcon.rawValue
+        let shown = settings.showInGamesApp ? installed : [], syncsGamesApp = EngineKind.active == .iridium26
+        let state = [IconStore.style, portIcon, "\(settings.showInGamesApp)", "\(syncsGamesApp)"] + installed.map { "\($0.id) \($0.name)" }.sorted()
         guard state != shortcutState else { return }
         shortcutState = state
         let previous = shortcutWork
@@ -512,7 +562,7 @@ final class AppModel {
             await previous?.value   // one at a time, in order
             GameShortcuts.noteIDs(of: installed)
             if IconStore.refresh(installed.map(\.id), portIcon: portIcon), let self { await MainActor.run { self.iconsMade += 1 } }
-            GameShortcuts.sync(shown)
+            if syncsGamesApp { GameShortcuts.sync(shown) }
         }
     }
 
@@ -605,28 +655,44 @@ final class AppModel {
             startedWith[game.id] = arguments
             handedToSteam[game.id] = Date()
             if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
+            if quiet { keepSteamHidden(for: .seconds(60)) }   // watching before Steam is asked, so it is hidden as it comes forward
             await runSteam(arguments)
-            if quiet { keepSteamHidden(for: .seconds(40)) }
         }
     }
 
     /// Hands the keyboard and mouse to a game once its window is there. macOS doesn't let an app bring itself to the
     /// front, so the one in front, where Play was pressed, has to. Does nothing once the person has gone elsewhere.
+    /// Port lets each of the game's processes come forward as soon as it is there, and the game then does so itself as
+    /// its window opens, as Wine asks for it. That is how the game gets its full-screen space: brought forward from
+    /// outside a moment later, macOS turned the space down. Steam used to hand over the front this way, while its
+    /// launching box was in front; now it stays out of sight (engine/companion/hide.m). Only a game that still isn't in
+    /// front a little after its window opened is brought forward from here.
     private func bringForward(_ game: Game) {
         Task {
             let end = Date().addingTimeInterval(120)
+            var allowed: Set<Int32> = [], readySince: Date?
             while Date() < end, states[game.id] != nil, launches[game.id]?.isCancelled != true {
                 if NSApp.isActive {
-                    let ready = await Task.detached(priority: .userInitiated) {
-                        Engine.snapshot(noOlderThan: 1).processes(of: game).filter { Engine.hasWindow([$0]) }
+                    let (all, ready) = await Task.detached(priority: .userInitiated) {
+                        let all = Engine.snapshot(noOlderThan: 1).processes(of: game)
+                        return (all, all.filter { Engine.hasWindow([$0]) })
                     }.value
-                    if NSApp.isActive, let app = Engine.apps().first(where: { ready.contains($0.processIdentifier) && $0.activationPolicy == .regular }) {
+                    let apps = Engine.apps()
+                    if apps.contains(where: { all.contains($0.processIdentifier) && $0.isActive }) { return }
+                    for app in apps where all.contains(app.processIdentifier) && !allowed.contains(app.processIdentifier) {
                         NSApp.yieldActivation(to: app)
-                        app.activate(from: .current)
-                        return
+                        allowed.insert(app.processIdentifier)
+                    }
+                    if NSApp.isActive, let app = apps.first(where: { ready.contains($0.processIdentifier) && $0.activationPolicy == .regular }) {
+                        if let readySince, Date().timeIntervalSince(readySince) >= 2 {
+                            NSApp.yieldActivation(to: app)
+                            app.activate(from: .current)
+                            return
+                        }
+                        readySince = readySince ?? Date()
                     }
                 }
-                try? await Task.sleep(for: .milliseconds(400))
+                try? await Task.sleep(for: .milliseconds(250))
             }
         }
     }
@@ -819,9 +885,9 @@ final class AppModel {
             await warmUp?.value
             if engineIsRunning { await stopAndWait() }
             steamIsOnlyForGames = true
+            keepSteamHidden(for: .seconds(40))
             await runSteam(["-silent"])
             for id in awaitingDownload.keys { awaitingDownload[id] = Date() }
-            keepSteamHidden(for: .seconds(40))
         }
     }
 
@@ -840,8 +906,8 @@ final class AppModel {
             await warmUp?.value
             if engineIsRunning { await stopAndWait() }
             steamIsOnlyForGames = true
-            await runSteam(["-silent", "+app_license_request", String(game.id)])
             keepSteamHidden(for: .seconds(45))
+            await runSteam(["-silent", "+app_license_request", String(game.id)])
             for _ in 0..<45 {
                 try? await Task.sleep(for: .seconds(1))
                 let found = await Task.detached(priority: .userInitiated) { Catalog.load() }.value
@@ -913,6 +979,177 @@ final class AppModel {
 
     func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
 
+    // MARK: Which engine
+
+    /// Back to Iridium 26, from the page that says what that means. Iridium 27 is left set up unless asked to remove
+    /// its Steam, which waits until that Steam has stopped, and takes only its cellar. The engine stays, so moving
+    /// again later is the same as the first time; Iridium 26's folders are never touched.
+    private func leaveIridium27(removing: Bool) {
+        isLeavingIridium27 = false
+        settings.engine = .iridium26
+        guard removing else { return }
+        Task.detached(priority: .utility) {
+            let deadline = Date().addingTimeInterval(120)
+            while Date() < deadline {
+                if EngineKind.active == .iridium26, !EngineKind.iridium27.isRunning() { break }
+                try? await Task.sleep(for: .seconds(1))
+            }
+            guard EngineKind.active == .iridium26, !EngineKind.iridium27.isRunning() else { return }
+            Self.deleteFolders(of: .iridium27, keepingEngine: true)
+        }
+    }
+
+    /// An engine's own two folders, by their own names and only inside Port's folder; never the engine in use.
+    /// Whoever calls it has made sure nothing of that engine runs.
+    nonisolated static func deleteFolders(of kind: EngineKind, keepingEngine: Bool = false) {
+        guard EngineKind.active != kind else { return }
+        let files = FileManager.default, home = Paths.home.standardizedFileURL.path + "/"
+        let names = kind == .iridium27 ? ["Cellar 27", "Iridium 27"] : ["Cellar", "Iridium"]
+        for folder in [Paths.cellar(for: kind)] + (keepingEngine ? [] : [Paths.engine(for: kind)])
+        where folder.standardizedFileURL.path.hasPrefix(home) && names.contains(folder.lastPathComponent) {
+            try? files.removeItem(at: folder)
+        }
+    }
+
+    /// Iridium 26's folders, kept as they were on the day of the move. Gone once removed.
+    var hasIridium26Backup: Bool { FileManager.default.fileExists(atPath: Paths.cellar(for: .iridium26).path) }
+
+    /// What removing the backup would free: its folders, less the games Iridium 27 still has clones of, whose space
+    /// the two share. `du` counts a clone in full, so the shared games are taken off by hand. Slow; call off the main thread.
+    nonisolated static func iridium26BackupSize() -> Int64 {
+        func kilobytes(_ url: URL) -> Int64 {
+            guard FileManager.default.fileExists(atPath: url.path) else { return 0 }
+            let out = Shell.output("/usr/bin/du", ["-sk", url.path])
+            return Int64(out.split(separator: "\t").first ?? "") ?? 0
+        }
+        let old = Paths.cellar(for: .iridium26)
+        var total = kilobytes(old) + kilobytes(Paths.engine(for: .iridium26))
+        let oldGames = old.appendingPathComponent("drive_c/Program Files (x86)/Steam/steamapps/common")
+        let newGames = Paths.cellar(for: .iridium27).appendingPathComponent("drive_c/Program Files (x86)/Steam/steamapps/common")
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: oldGames.path)) ?? []
+        where FileManager.default.fileExists(atPath: newGames.appendingPathComponent(name).path) {
+            total -= kilobytes(oldGames.appendingPathComponent(name))
+        }
+        return max(0, total) * 1024
+    }
+
+    /// Deletes Iridium 26's engine and cellar: only from Iridium 27, only while neither engine runs anything, and only
+    /// those two folders by their own names. True once they are gone.
+    func removeIridium26Backup() async -> Bool {
+        guard EngineKind.active == .iridium27, states.isEmpty, launchStarted.isEmpty, !setup.isRunning else { return false }
+        return await Task.detached(priority: .utility) {
+            guard !EngineKind.iridium26.isRunning(), !EngineKind.iridium27.isRunning() else { return false }
+            Self.deleteFolders(of: .iridium26)
+            return !FileManager.default.fileExists(atPath: Paths.cellar(for: .iridium26).path)
+        }.value
+    }
+
+    enum EngineSwitch: Equatable { case toIridium27, toIridium26(removing: Bool) }
+
+    /// Games Steam is downloading or updating right now.
+    var updatingGames: [Game] { games.filter(\.isUpdating) }
+
+    /// The games that are open, by name.
+    var openGameNames: [String] { states.keys.compactMap { id in games.first { $0.id == id }?.name } }
+
+    /// The last button of the move, or of going back. Never while a game is open (the pages say to quit it first).
+    /// While Steam is updating a game it waits for the update to finish, unless `anyway`: then Steam is stopped in
+    /// the middle, and the update carries on the next time that engine's Steam runs.
+    func switchEngine(_ change: EngineSwitch, anyway: Bool = false) {
+        guard states.isEmpty, launchStarted.isEmpty else { return }
+        if !anyway, !updatingGames.isEmpty { waitingSwitch = change; return }
+        waitingSwitch = nil
+        switch change {
+        case .toIridium27:
+            guard iridium27IsAvailable else { return }
+            startsMoveOnArrival = true
+            settings.engine = .iridium27
+        case .toIridium26(let removing):
+            leaveIridium27(removing: removing)
+        }
+        Task { await refresh() }
+    }
+
+    /// Names of the games being updated, for the pages that wait for them.
+    var updatingNames: [String] { updatingGames.isEmpty ? previewUpdating : updatingGames.map(\.name) }
+    private var previewUpdating: [String] = []
+
+    /// For snapshots of those pages (`PORT_SNAPSHOT_WAITING=Deadlock`): waiting for these games' updates.
+    func previewWaiting(_ change: EngineSwitch, for names: [String]) { waitingSwitch = change; previewUpdating = names }
+
+    /// Back from waiting for an update, staying on the page.
+    func stopWaitingToSwitch() { waitingSwitch = nil }
+
+    /// Port's window was closed. On the move's story or the going-back page, before anything was confirmed, that
+    /// means not now: the pages go, so Settings offers them again and the window opens on the library. A move that
+    /// was confirmed carries on, and its setup is there when the window opens again.
+    func windowClosed() {
+        guard waitingSwitch == nil, !startsMoveOnArrival, isConsideringIridium27 || isLeavingIridium27 else { return }
+        cancelEngineSwitch()
+    }
+
+    /// Not now, after all: the move's story or the going-back page closes, and nothing has changed.
+    func cancelEngineSwitch() {
+        waitingSwitch = nil
+        isConsideringIridium27 = false
+        isLeavingIridium27 = false
+    }
+
+    /// First run, before anything is set up: the engine is chosen on setup's own page, and taken at once.
+    func chooseEngineForSetup(_ kind: EngineKind) {
+        guard needsSetup, !setup.isRunning, EngineKind.forced == nil else { return }
+        let wanted: EngineKind = kind == .iridium27 && EngineKind.iridium27IsAvailable ? .iridium27 : .iridium26
+        settings.engine = wanted
+        guard wanted != EngineKind.active, !engineIsRunning else { return }
+        EngineKind.active = wanted
+        engineInUse = wanted
+        setup.refresh()
+    }
+
+    /// The engine the setting asks for, when it can have it.
+    var wantedEngine: EngineKind {
+        EngineKind.forced ?? (settings.engine == .iridium27 && EngineKind.iridium27IsAvailable ? .iridium27 : .iridium26)
+    }
+
+    /// The engine Port opens with: the one chosen, unless the other one's Steam is still running from before, which
+    /// Port goes on with until it stops.
+    private static func engineToStartWith(_ choice: EngineKind) -> EngineKind {
+        if let forced = EngineKind.forced { return forced }
+        let wanted: EngineKind = choice == .iridium27 && EngineKind.iridium27IsAvailable ? .iridium27 : .iridium26
+        let other: EngineKind = wanted == .iridium26 ? .iridium27 : .iridium26
+        return other.isRunning() ? other : wanted
+    }
+
+    /// The setting asks for the other engine. Its Steam is stopped once no game is open, as for any setting that
+    /// takes a restart, and then everything Port shows comes from the other engine's own cellar: its games, its
+    /// Steam, and its setup if it has never been set up.
+    private func followEngineChoice() async {
+        guard states.isEmpty, launchStarted.isEmpty, !steamIsStopping, !setup.isRunning, uninstall == nil else { return }
+        if await Task.detached(priority: .userInitiated, operation: { Engine.snapshot().isRunning }).value {
+            await stopAndWait()
+            return   // the next look switches
+        }
+        let wanted = wantedEngine
+        guard wanted != EngineKind.active, states.isEmpty, launchStarted.isEmpty else { return }
+        EngineKind.active = wanted
+        engineInUse = wanted
+        Drives.forget()
+        games = []
+        catalog = nil
+        missingSince = [:]
+        viewing = nil
+        isDiscovering = false
+        (engineIsRunning, steamIsRunning, serverPid, doorIsOpen) = (false, false, nil, false)
+        (didTidy, didWarmUp, steamIsOnlyForGames, steamCameWithGame) = (false, false, false, false)
+        shortcutState = nil
+        setup.refresh()
+        if wanted == .iridium27, startsMoveOnArrival {   // straight on with the move the user confirmed
+            startsMoveOnArrival = false
+            isConsideringIridium27 = false
+            if !setup.isComplete { setup.start() }
+        }
+    }
+
     // MARK: The Steam session
 
     /// What the running Steam was started with, remembered across launches of Port.
@@ -968,7 +1205,7 @@ final class AppModel {
     /// the size, so Port leaves it off there whatever the setting says, and picks it up again when the main
     /// display changes (at the next Play, since it takes a Steam restart).
     /// The share of the display's resolution games get. Classic full screen uses 1.1's window files, which give all of it.
-    private var renderScale: Double { settings.fullScreen == .desktop ? 1 : settings.renderScale }
+    private var renderScale: Double { settings.fullScreen == .desktop ? 1 : settings.renderScale }   // both engines: 0042 on Iridium 26, 0127 on 27
 
     private var drawsRetina: Bool {
         settings.retina && (NSScreen.screens.first?.backingScaleFactor ?? 1) > 1
@@ -1059,6 +1296,7 @@ final class AppModel {
         await Cellar.replaceOlderEngine()
         await Task.detached { Cellar.adoptUserName() }.value
         await Cellar.refreshForEngine()
+        if EngineKind.active == .iridium27, !Cellar.hasIridium27Defaults { try? await WindowsSettings.applyIridium27Defaults() }
         let retina = drawsRetina
         if (try? String(contentsOf: Paths.displayMarker, encoding: .utf8)) != (retina ? "Y" : "N") {
             try? await WindowsSettings.applyDisplay(retina: retina)
@@ -1067,20 +1305,67 @@ final class AppModel {
 
     private func showSteam() {
         steamHider?.cancel()
+        steamWasOpened = true
+        Steam.letWindowsBe()   // before asking, so that Steam is free to come forward when it hears
         steamApps().forEach { $0.unhide() }
         // Steam leaves the Dock while it is hidden, and macOS won't unhide an app that isn't in the Dock on
         // another app's say-so. The engine listens for this and unhides Steam itself.
         DistributedNotificationCenter.default().postNotificationName(.init("PortShowSteam"), object: nil, userInfo: nil, deliverImmediately: true)
     }
 
-    /// While a game starts, Steam would otherwise flash its window; keep its apps hidden for a while.
+    /// While a game starts, Steam would otherwise flash its window; keep its apps hidden for a while. On Iridium 27
+    /// the add-on keeps Steam's windows from showing at all meanwhile, and from bringing Steam back out of hiding.
     private func keepSteamHidden(for duration: Duration) {
         steamHider?.cancel()
+        steamWasOpened = false
+        Steam.holdWindowsBack()
+        tendSteamWindows()
         steamHider = Task {
+            // Hidden the moment Steam comes forward, not at the next look: a look every so often let its window be
+            // seen for a moment. On Iridium 27 every program runs from the same loader, so Steam is told by its process.
+            let center = NSWorkspace.shared.notificationCenter
+            let names: [Notification.Name] = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification]
+            let watchers = names.map { name in
+                center.addObserver(forName: name, object: nil, queue: .main) { note in
+                    guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+                    let pid = app.processIdentifier
+                    if app.localizedName == "Steam (Port)" || Engine.snapshot(noOlderThan: 0).steam.contains(pid) { app.hide() }
+                }
+            }
+            defer { watchers.forEach(center.removeObserver) }
             let end = ContinuousClock.now + duration
             while !Task.isCancelled, ContinuousClock.now < end {
                 steamApps().filter { !$0.isHidden }.forEach { $0.hide() }
-                try? await Task.sleep(for: .milliseconds(400))
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            // Called off by another call, which wrote the file again, or by showSteam, which took it away. A Steam
+            // that is only there for games stays out of sight after this too (`tendSteamWindows`).
+            if !Task.isCancelled, !steamStaysBack { Steam.letWindowsBe() }
+        }
+    }
+
+    /// Steam is there only for games and nobody has opened it, so its windows stay out of sight, as -silent kept them
+    /// on Iridium 26: a Steam that is slow to start makes its main window long after the game is up. Questions Steam
+    /// asks go through showSteam, which ends this until Steam is next hidden.
+    private var steamStaysBack: Bool { steamIsOnlyForGames && engineIsRunning && !steamWasOpened }
+
+    /// Renews the date of Steam's file while it stays back; the add-on lets go of one two minutes old.
+    private func tendSteamWindows() {
+        guard steamBackTender == nil else { return }
+        steamBackTender = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if steamStaysBack { Steam.stillHoldWindowsBack() }
+            }
+        }
+        // A click on Steam's Dock icon brings Steam forward, and the add-on says so.
+        DistributedNotificationCenter.default().addObserver(forName: .init("PortSteamOpened"), object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.steamIsOnlyForGames = false; self.steamCameWithGame = false
+                self.steamWasOpened = true
+                self.steamHider?.cancel()
+                Steam.letWindowsBe()
             }
         }
     }

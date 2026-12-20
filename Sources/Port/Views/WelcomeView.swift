@@ -9,10 +9,18 @@ struct WelcomeView: View {
     @State private var signIn = SignIn.no
     @State private var asked: Date?
     @State private var missed = 0
+    /// When signing in was first seen, for how long to wait on the library before saying there's nothing in it.
+    @State private var signedInAt: Date?
+    @State private var now = Date()
     /// For checking what the button does without clicking it.
     @MainActor static var startsSignIn = false
 
     private var owned: [OwnedGame] { model.catalog?.games ?? [] }
+
+    /// Signed in, and Steam still fetching the library: for up to a minute and a half, as long as nothing has come.
+    private var isLoadingLibrary: Bool {
+        hasSignedIn && owned.isEmpty && now.timeIntervalSince(signedInAt ?? now) < 90
+    }
 
     var body: some View {
         Group {
@@ -25,10 +33,13 @@ struct WelcomeView: View {
             while !Task.isCancelled {   // Steam writes both down when it gets to it
                 if !hasSignedIn, Steam.hasSignedIn {
                     hasSignedIn = true
+                    signedInAt = signedInAt ?? Date()
                     if asked != nil { model.didSignIn() }
                     signIn = .no
                 }
                 if signIn != .no { await followSignIn() }
+                if hasSignedIn { signedInAt = signedInAt ?? Date() }
+                now = Date()
                 if hasSignedIn, owned.isEmpty { await model.loadDiscover() }
                 try? await Task.sleep(for: .seconds(hasSignedIn ? 4 : 1))
             }
@@ -36,9 +47,16 @@ struct WelcomeView: View {
     }
 
     private var start: some View {
-        Opening(title: hasSignedIn ? "You're in.\nFind a game." : "Sign in,\nand play.",
-                detail: hasSignedIn ? "Getting your Steam library. It shows up here in a moment." : "Use your Steam account. Port never sees your password.") {
-            if hasSignedIn {
+        Opening(title: isLoadingLibrary ? "You're in." : hasSignedIn ? "You're in.\nFind a game." : "Sign in,\nand play.",
+                detail: isLoadingLibrary ? "Steam is sending your library over. Your games show up here when it's done."
+                    : hasSignedIn ? "There are no games in your Steam library yet. Find one to install." : "Use your Steam account. Port never sees your password.") {
+            if isLoadingLibrary {
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small)
+                    Text("Getting your Steam library…").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                }
+                .padding(.vertical, 8)
+            } else if hasSignedIn {
                 Button("Discover Games") { model.isDiscovering = true }.buttonStyle(SolidButton())
             } else {
                 Button {
@@ -117,11 +135,14 @@ struct Opening<Actions: View>: View {
     var isQuiet = false
     /// Stands in for the covers, for a screen with a picture of its own.
     var backdrop: AnyView?
+    /// A small label over the title.
+    var tag: AnyView?
     @ViewBuilder let actions: Actions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
             VStack(alignment: .leading, spacing: 8) {
+                if let tag { tag.padding(.bottom, 6) }
                 Text(title).font(.system(size: 30, weight: .semibold)).lineSpacing(1)
                 Text(detail).font(.system(size: 13)).foregroundStyle(Theme.dim)
             }
