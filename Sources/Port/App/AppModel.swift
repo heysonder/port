@@ -566,6 +566,7 @@ final class AppModel {
             await previous?.value   // one at a time, in order
             GameShortcuts.noteIDs(of: installed)
             if IconStore.refresh(installed.map(\.id), portIcon: portIcon), let self { await MainActor.run { self.iconsMade += 1 } }
+            _ = IconStore.refreshPrograms()
             if syncsGamesApp { GameShortcuts.sync(shown) }
         }
     }
@@ -1298,6 +1299,7 @@ final class AppModel {
         let hider = Engine.keepHidden()
         defer { hider.cancel() }
         await Cellar.replaceOlderEngine()
+        Task.detached(priority: .utility) { _ = IconStore.refreshPrograms() }   // programs a game installed since
         if EngineKind.active == .iridium27 { await Task.detached { Cellar.replaceOlderIridium27() }.value }
         await Task.detached { Cellar.adoptUserName() }.value
         await Cellar.refreshForEngine()

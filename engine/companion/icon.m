@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <crt_externs.h>
 #include <dlfcn.h>
 
 static NSString *file;
@@ -56,6 +57,63 @@ NSString *pictureNameForDisplayName(void)
     return nil;
 }
 
+// A program installed outside Steam (a game's own launcher) is found by its Windows path, the first argument on
+// Iridium 27, as Port keys it (IconStore.programKey): FNV-1a, 64 bits, of the path in lower case.
+static NSString *programKey(void)
+{
+    static NSString *key; static BOOL looked;
+    if (looked) return key;
+    looked = YES;
+    int argc = *_NSGetArgc(); char **argv = *_NSGetArgv();
+    if (argc < 2 || !argv[1]) return nil;
+    NSString *path = [[[NSString stringWithUTF8String:argv[1]] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"\""]] lowercaseString];
+    if (path.length < 4 || [path characterAtIndex:1] != ':') return nil;
+    uint64_t hash = 0xcbf29ce484222325ULL;
+    for (const unsigned char *c = (const unsigned char *)path.UTF8String; *c; c++) hash = (hash ^ *c) * 0x100000001b3ULL;
+    key = [[NSString alloc] initWithFormat:@"%016llx", hash];
+    return key;
+}
+
+// The program's own name from Port's list (PORT_ICONS/programs.txt), or nil.
+static NSString *programName(void)
+{
+    const char *icons = getenv("PORT_ICONS"); NSString *key = programKey();
+    if (!icons || !key) return nil;
+    NSString *list = [NSString stringWithContentsOfFile:[NSString stringWithFormat:@"%s/programs.txt", icons] encoding:NSUTF8StringEncoding error:NULL];
+    for (NSString *line in [list componentsSeparatedByString:@"\n"])
+    {
+        NSArray *parts = [line componentsSeparatedByString:@"\t"];
+        if (parts.count == 2 && [parts[0] isEqualToString:key] && [parts[1] length]) return parts[1];
+    }
+    return nil;
+}
+
+// The Dock labels a program that came into it while running after its process name, which for every program here is
+// the loader's, "wine"; the name the engine tells LaunchServices doesn't reach it. CPSSetProcessName is the call Java
+// and Python use for the same thing. The program's own name if Port knows it, otherwise the engine's.
+void nameInDock(void)
+{
+    typedef OSStatus (*for_pid_t)(pid_t, void *);
+    typedef OSStatus (*set_name_t)(void *, const char *);
+    static for_pid_t forPID; static set_name_t setName;
+    if (!setName) { forPID = dlsym(RTLD_DEFAULT, "GetProcessForPID"); setName = dlsym(RTLD_DEFAULT, "CPSSetProcessName"); }
+    if (!forPID || !setName) return;
+    @autoreleasepool {
+        NSString *name = programName();
+        if (!name)
+        {
+            CFTypeRef (*current)(void) = dlsym(RTLD_DEFAULT, "_LSGetCurrentApplicationASN");
+            CFTypeRef (*copy)(int, CFTypeRef, CFStringRef) = dlsym(RTLD_DEFAULT, "_LSCopyApplicationInformationItem");
+            CFStringRef *key = dlsym(RTLD_DEFAULT, "_kLSDisplayNameKey");
+            CFTypeRef app = current ? current() : NULL;
+            if (app && copy && key && *key) name = [(id)copy(-2, app, *key) autorelease];
+        }
+        if (![name isKindOfClass:[NSString class]] || !name.length) return;
+        struct { uint32_t high, low; } psn;
+        if (forPID(getpid(), &psn) == 0) setName(&psn, name.UTF8String);
+    }
+}
+
 static NSString *folder;
 static NSMutableDictionary *pictures;   // by picture name; NSNull when there is none
 
@@ -64,6 +122,7 @@ static void setIconByName(id app, SEL name, id given)
     id chosen = nil;
     @autoreleasepool {
         NSString *wanted = pictureNameForDisplayName();
+        if (!wanted && programKey()) wanted = [@"program-" stringByAppendingString:programKey()];   // see IconStore.refreshPrograms
         if (wanted)
         {
             chosen = pictures[wanted];
