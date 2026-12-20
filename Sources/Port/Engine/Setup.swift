@@ -251,7 +251,7 @@ final class SetupModel {
     }
 
     /// Iridium27.aar.sig, from beside the archive.
-    private static func iridium27Signature() async throws -> Data {
+    fileprivate static func iridium27Signature() async throws -> Data {
         let url = Iridium27Download.signatureURL
         if url.isFileURL {
             guard let data = try? Data(contentsOf: url) else { throw Problem(message: "Iridium 27 has no signature beside it (\(url.lastPathComponent)), so it wasn't installed.") }
@@ -271,7 +271,7 @@ final class SetupModel {
     }
 
     /// Made with Port's update key (scripts/dev/iridium27.sh sign): the same check as Port's own updates.
-    nonisolated private static func verifyIridium27(_ archive: URL, signature: Data) throws {
+    nonisolated fileprivate static func verifyIridium27(_ archive: URL, signature: Data) throws {
         let text = String(decoding: signature, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let publicKey = (Bundle.main.object(forInfoDictionaryKey: "PortUpdateKey") as? String).flatMap({ Data(base64Encoded: $0) }),
               let key = try? Curve25519.Signing.PublicKey(rawRepresentation: publicKey),
@@ -545,7 +545,60 @@ enum Cellar {
         } catch { try? files.removeItem(at: fresh) }   // the one that was there still works
     }
 
-    /// A new engine build makes Wine refresh the cellar the first time anything runs, and that refresh offers to
+    /// Iridium 27 isn't in the app, so a newer one comes by download: when the installed engine is an older release than
+    /// the one this Port expects (`Iridium27Download`), it is downloaded, checked against Port's signature and unpacked
+    /// beside the installed one, as "Iridium 27.update", in the background. `replaceOlderIridium27` puts it in place.
+    /// A development engine ("27 dev"), and a Port pointed at another archive (`iridium27.url`), are left alone.
+    static func fetchNewerIridium27() async {
+        let files = FileManager.default, engine = Paths.iridium27Engine, update = engine.appendingPathExtension("update")
+        func version(_ folder: URL) -> String? {
+            (try? String(contentsOf: folder.appendingPathComponent("version.txt"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard Iridium27Download.isTheRelease, EngineKind.iridium27IsPresent,
+              let installed = version(engine), installed != Iridium27Download.version, !installed.contains("dev"),
+              version(update) != Iridium27Download.version else { return }
+        try? files.removeItem(at: update)
+        let fresh = engine.appendingPathExtension("update-new"), archive = Paths.scratch.appendingPathComponent("Iridium27-update.aar")
+        defer { try? files.removeItem(at: archive); try? files.removeItem(at: fresh) }
+        do {
+            let signature = try await SetupModel.iridium27Signature()
+            let (file, response) = try await URLSession.shared.download(from: Iridium27Download.url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { try? files.removeItem(at: file); return }
+            try? files.removeItem(at: archive)
+            try files.createDirectory(at: Paths.scratch, withIntermediateDirectories: true)
+            try files.moveItem(at: file, to: archive)
+            let size = ((try? files.attributesOfItem(atPath: archive.path))?[.size] as? NSNumber)?.int64Value ?? -1
+            guard Iridium27Download.size == 0 || size == Iridium27Download.size else { return }
+            try await Task.detached { try SetupModel.verifyIridium27(archive, signature: signature) }.value
+            try? files.removeItem(at: fresh)
+            try files.createDirectory(at: fresh, withIntermediateDirectories: true)
+            try await Shell.run("/usr/bin/aa", ["extract", "-d", fresh.path, "-i", archive.path], log: "setup.log")
+            try? await Shell.run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", fresh.path], log: "setup.log")
+            // The signature covers the file, not what it says it is: an older release mustn't pass for this one.
+            guard files.isExecutableFile(atPath: fresh.appendingPathComponent("bin/wine").path),
+                  version(fresh) == Iridium27Download.version else { return }
+            try files.moveItem(at: fresh, to: update)
+            Steam.note("port: Iridium \(Iridium27Download.version) is downloaded, and replaces Iridium \(installed) the next time Steam starts")
+        } catch {
+            Steam.note("port: Iridium \(Iridium27Download.version) couldn't be downloaded yet (\(error.localizedDescription)); Iridium \(installed) stays")
+        }
+    }
+
+    /// Puts a newer Iridium 27 that `fetchNewerIridium27` downloaded in place of the installed one, only while nothing
+    /// runs on it. The one it replaces is kept until the new one is there, and goes back if the move fails.
+    static func replaceOlderIridium27() {
+        let files = FileManager.default, engine = Paths.iridium27Engine
+        let update = engine.appendingPathExtension("update"), old = engine.appendingPathExtension("old")
+        guard files.isExecutableFile(atPath: update.appendingPathComponent("bin/wine").path), !EngineKind.iridium27.isRunning() else { return }
+        try? files.removeItem(at: old)
+        do {
+            try files.moveItem(at: engine, to: old)
+            do { try files.moveItem(at: update, to: engine) } catch { try files.moveItem(at: old, to: engine); throw error }
+            try? files.removeItem(at: old)
+        } catch {}   // the one that was there still works
+    }
+
+
     /// download Mono in a dialog. Doing the refresh here, as maintenance, keeps it silent. Does nothing when the
     /// cellar is already current.
     static func refreshForEngine() async {

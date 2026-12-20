@@ -123,13 +123,19 @@ enum Engine {
         // from USER, so the Mac account's name never reaches Steam or a game. Set from the start: the user's folder
         // and the logins Windows keeps are made under this name.
         env["USER"] = "port"
-        // D3DMetal 4's DLLs are installed in the engine as Wine's own, and win over any a game brings along.
+        // D3DMetal 4's DLLs are builtins (in lib/d3dmetal from 27.2), and win over any a game brings along.
         // Not nvapi64 and nvngx: those stay as the cellar says, so Steam's browser helper keeps them off.
         // steam.exe=d while maintaining: Steam puts itself in Windows' Run list, and Wine 12's wineboot -u starts
         // what is there. Waiting for the cellar to go idle would then wait for a Steam nobody sees.
         // Not vulkan-1 here, which would beat the cellar's own rule: Wine's loader for everything, as on Iridium 26,
         // but Steam's for its browser helper, which draws with it (`WindowsSettings.applyIridium27Defaults`).
         env["WINEDLLOVERRIDES"] = maintenance ? "winemenubuilder.exe=d;steam.exe=d;mscoree,mshtml=" : "winemenubuilder.exe=d;winedbg.exe=d;d3d10,d3d11,d3d12,d3d12core,dxgi=b"
+        // From 27.2 D3DMetal is in a folder of its own, searched before Wine's (patch 0105), as on Iridium 26, and
+        // the programs named next skip it (patch 0106): Rockstar's launcher draws with Direct2D, which D3DMetal has
+        // no device for, so it runs on Wine's own Direct3D, which 0132 lets reach Direct3D 10 on macOS's OpenGL.
+        // In 27.1 D3DMetal was copied over Wine's own, so there was nothing to skip to and the launcher never started.
+        let d3dmetal = engine.appendingPathComponent("lib/d3dmetal")
+        if FileManager.default.fileExists(atPath: d3dmetal.path) { env["WINEDLLPATH"] = d3dmetal.path }
         env["PORT_WINE_DIRECT3D_FOR"] = "launcher.exe;socialclubhelper.exe"   // patch 0106
         // FreeType, GnuTLS and SDL are opened by name. The engine carries its own copies in lib/external
         // (scripts/dev/iridium27.sh pack), so nothing comes from Homebrew, which only a development Mac has.

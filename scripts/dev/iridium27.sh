@@ -17,7 +17,7 @@
 #   scripts/dev/iridium27.sh remove               take the installed engine away again (its cellar stays)
 #
 # [engine] is an installed Wine 12 build put together by engine/work/native/assemble-12.sh; dist12s by default.
-# IRIDIUM27_VERSION names the packed engine (27.1 by default). IRIDIUM27_DEV_LOADER=1 lets pack use the engine's own
+# IRIDIUM27_VERSION names the packed engine (27.2 by default). IRIDIUM27_DEV_LOADER=1 lets pack use the engine's own
 # development-signed loader, which runs on Chase's Mac only; sign refuses such an archive.
 # Nothing here touches Iridium 26 ("Iridium") or either cellar.
 set -euo pipefail
@@ -26,7 +26,7 @@ PORT="$HOME/Library/Application Support/Port"
 DEST="$PORT/Iridium 27"
 REPO=${0:A:h:h:h}
 OUT=${IRIDIUM27_OUT:-$REPO/build/iridium27}
-VERSION=${IRIDIUM27_VERSION:-27.1}
+VERSION=${IRIDIUM27_VERSION:-27.2}
 TAG=iridium-$VERSION
 BREW=${HOMEBREW_PREFIX:-/opt/homebrew}
 LOADER=lib/wine/aarch64-unix/wine.app
@@ -148,8 +148,9 @@ pack)
   ( cd "$STAGE/bin" && for f in *; do [[ $f == wine || $f == wineserver ]] || rm -f "$f"; done )
   find "$STAGE/lib" -name '*.a' -delete                 # import libraries are only for building against Wine
   # Wine's own Windows modules are mostly debug information. Apple's and FEX's are left exactly as they came:
-  # Apple signs nvngx.dll, and games check that signature before they use DLSS.
-  keep=(${(f)"$(ls $N/gptk4/wine/aarch64-windows)"} nvngx.dll xtajit.dll xtajit64.dll)
+  # Apple signs nvngx.dll, and games check that signature before they use DLSS. D3DMetal is in lib/d3dmetal (from
+  # 27.2), which isn't stripped; Apple's translator and FEX are among Wine's.
+  keep=(libcrossarchitecture.dll xtajit.dll xtajit64.dll)
   for arch in aarch64-windows i386-windows; do
     find "$STAGE/lib/wine/$arch" -type f \( -name '*.dll' -o -name '*.exe' -o -name '*.drv' -o -name '*.sys' -o -name '*.ocx' -o -name '*.cpl' \
          -o -name '*.acm' -o -name '*.ax' -o -name '*.ds' -o -name '*.com' -o -name '*.tlb' \) -print0 \

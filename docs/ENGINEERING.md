@@ -128,6 +128,14 @@ release. `EngineKind` is the switch; everything in `Paths` follows the engine in
   games Iridium 26 has installed as APFS clones (instant, no extra room, Iridium 26's copy only read), update Steam.
   Signing in to Steam is the person's, as on first run. `scripts/dev/iridium27.sh install` puts a build in place
   directly, skipping the download.
+- **D3DMetal in a folder of its own.** From 27.2, `lib/d3dmetal` (on `WINEDLLPATH`, searched first), as Iridium 26
+  keeps it. The programs `PORT_WINE_DIRECT3D_FOR` names skip it and get Wine's own Direct3D: Rockstar's launcher
+  draws with Direct2D, which D3DMetal has no device for. Wine 12 offers Direct2D's feature level 10 on macOS's OpenGL
+  4.1 only with engine patch 0132, which leaves out two extensions Apple's OpenGL lacks, as CrossOver does. In 27.1
+  D3DMetal was copied over Wine's own, and the launcher stopped at "Initializing group 1".
+- **Updates.** An installed Iridium 27 older than the one Port names (`Iridium27Download`) is downloaded again in the
+  background (`Cellar.fetchNewerIridium27`) into `Iridium 27.update`, and takes the old one's place before Steam next
+  starts (`Cellar.replaceOlderIridium27`). A development engine ("27 dev") is left alone.
 - **What differs** (`Engine.environment27`): no WINEDLLPATH (D3DMetal 4 is installed as Wine's own DLLs), the
   translators chosen in the registry, `USER=port` so that the Windows user is "port" as on Iridium 26, Steam's
   browser helper drawn in software, Steam started without `-silent` (Wine 12's silent Steam never starts the game).
