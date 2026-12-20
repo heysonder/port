@@ -39,9 +39,15 @@ struct Picture<Missing: View>: View {
         .task(id: key) {
             if let shown = PictureStore.shown(key) { (image, radius, hasFailed) = (shown, 0, false); return }
             (image, hasFailed) = (nil, false)
-            let loaded = await load()
-            guard !Task.isCancelled else { return }
-            guard let loaded else { hasFailed = true; return }
+            var loaded = await load()
+            // Still nothing (offline, or every server failed): show the empty tile, and try once more a little later.
+            if loaded == nil, !Task.isCancelled {
+                hasFailed = true
+                try? await Task.sleep(for: .seconds(8))
+                if !Task.isCancelled { loaded = await load() }
+            }
+            guard !Task.isCancelled, let loaded else { return }
+            hasFailed = false
             PictureStore.keep(loaded, for: key)
             radius = reduceMotion ? 0 : blur
             image = loaded
@@ -105,8 +111,54 @@ enum PictureStore {
     static func load(_ url: URL?, side: Int) async -> CGImage? {
         guard let url else { return nil }
         if url.isFileURL { return await Task.detached(priority: .userInitiated) { (try? Data(contentsOf: url)).flatMap { decode($0, side: side) } }.value }
-        guard let (data, response) = try? await URLSession.shared.data(from: url), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return await Task.detached(priority: .userInitiated) { decode(data, side: side) }.value
+        if let kept = await Task.detached(priority: .userInitiated, operation: { Disk.read(url).flatMap { decode($0, side: side) } }).value { return kept }
+        // Steam's picture servers sometimes drop a request or answer slowly: try again, then its other servers.
+        for (attempt, address) in mirrors(of: url).enumerated() {
+            for retry in 0..<2 {
+                if Task.isCancelled { return nil }
+                if attempt + retry > 0 { try? await Task.sleep(for: .milliseconds(400 * (attempt + retry))) }
+                var request = URLRequest(url: address, timeoutInterval: 15)
+                request.cachePolicy = .returnCacheDataElseLoad
+                guard let (data, response) = try? await URLSession.shared.data(for: request) else { continue }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if status == 404 { break }   // not on this server: the next one may have it
+                guard status == 200, let image = await Task.detached(priority: .userInitiated, operation: { decode(data, side: side) }).value else { continue }
+                Disk.write(data, for: url)
+                return image
+            }
+        }
+        return nil
+    }
+
+    /// The same file on Steam's other picture servers, for community pictures such as achievement icons.
+    private static func mirrors(of url: URL) -> [URL] {
+        let path = url.path
+        let marker = path.hasPrefix("/community_assets/images/apps/") ? "/community_assets/images/apps/"
+            : path.hasPrefix("/steamcommunity/public/images/apps/") ? "/steamcommunity/public/images/apps/" : nil
+        guard let marker, url.host?.contains("steam") == true else { return [url] }
+        let rest = String(path.dropFirst(marker.count))
+        let others = ["https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/",
+                      "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/",
+                      "https://shared.steamstatic.com/community_assets/images/apps/"].compactMap { URL(string: $0 + rest) }
+        return [url] + others.filter { $0 != url }
+    }
+
+    /// Pictures from the web, kept on disk once they have loaded, so a picture shown once doesn't depend on the
+    /// network again. Kept in Port's caches folder, which macOS may empty.
+    private enum Disk {
+        static let folder: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("sh.cmf.port/Pictures", isDirectory: true)
+        static func file(for url: URL) -> URL? {
+            var hash: UInt64 = 14695981039346656037   // FNV-1a: a stable name for the address
+            for byte in url.absoluteString.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
+            return folder?.appendingPathComponent(String(hash, radix: 16))
+        }
+        static func read(_ url: URL) -> Data? { file(for: url).flatMap { try? Data(contentsOf: $0) } }
+        static func write(_ data: Data, for url: URL) {
+            guard let folder, let file = file(for: url) else { return }
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? data.write(to: file, options: .atomic)
+        }
     }
 
     /// Decodes straight to the size needed, so drawing it for the first time doesn't hold up the window.

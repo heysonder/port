@@ -77,6 +77,16 @@ if let index = arguments.firstIndex(of: "--agreements"), index + 1 < arguments.c
     }
     exit(0)
 }
+// Iridium 27's follow-ups, for rehearsing them with PORT_HOME: --iridium backup-size | remove-backup | remove-27
+if let index = arguments.firstIndex(of: "--iridium"), index + 1 < arguments.count {
+    switch arguments[index + 1] {
+    case "backup-size": print(ByteCountFormatter.string(fromByteCount: AppModel.iridium26BackupSize(), countStyle: .file))
+    case "remove-backup": EngineKind.active = .iridium27; if !EngineKind.iridium26.isRunning() { AppModel.deleteFolders(of: .iridium26) }
+    case "remove-27": EngineKind.active = .iridium26; if !EngineKind.iridium27.isRunning() { AppModel.deleteFolders(of: .iridium27) }
+    default: break
+    }
+    exit(0)
+}
 if arguments.contains("--setup") {
     exit(MainActor.assumeIsolated { SetupRehearsal.run() })
 }

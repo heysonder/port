@@ -10,10 +10,74 @@ enum Steam {
     /// Starts Steam, or hands the arguments to the Steam that is already running.
     /// - Parameter newSession: true when this call starts Steam, which also starts a new log.
     static func run(_ arguments: [String], frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double = 1, session: String? = nil, newSession: Bool) throws {
+        let kind = EngineKind.active
+        // Port keeps Steam's windows hidden either way; see `EngineKind.startsSteamSilently`.
+        let arguments = kind.startsSteamSilently ? arguments : arguments.filter { $0 != "-silent" }
+        // The log says which engine wrote it, once there is more than one.
+        if newSession, kind != .iridium26 { try? "port: \(kind.title), \(Paths.engine.path)\n".write(to: Paths.logs.appendingPathComponent("steam.log"), atomically: true, encoding: .utf8) }
         let steam = Shell.process(Paths.wine, ["steam.exe"] + arguments,
                                   environment: Engine.environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session),
-                                  directory: Paths.steam, log: "steam.log", freshLog: newSession)
+                                  directory: Paths.steam, log: "steam.log", freshLog: newSession && kind == .iridium26)
         try steam.run()
+        if newSession, kind == .iridium27 { watchBrowserHelper() }
+    }
+
+    /// On Iridium 27, Steam's browser helper now and then gets stuck as it starts, most often the first time after a
+    /// new engine is installed: it sits at full speed on one core and never starts a process of its own, and after a
+    /// minute or two Steam says "Steamwebhelper is not responding". A healthy helper starts its network process
+    /// within a second, and Steam starts a new helper by itself a few seconds after one ends, which then comes up as
+    /// it should. So a helper that has started nothing after 15 seconds is ended, at most three times, and nobody
+    /// sees the question. Only while Steam is starting: once a helper has started its own processes, this stops.
+    /// - Parameter seconds: how long to keep watching; setup's Steam first spends minutes updating itself.
+    static func watchBrowserHelper(for seconds: TimeInterval = 180) {
+        Task.detached(priority: .utility) {
+            let start = Date()
+            var firstSeen: [Int32: Date] = [:], ended = 0
+            while Date().timeIntervalSince(start) < seconds, ended < 3 {
+                try? await Task.sleep(for: .seconds(2))
+                let snapshot = Engine.snapshot()
+                guard snapshot.isRunning else { return }
+                let helpers = snapshot.programs.filter { Engine.Snapshot.program(of: $0.command).hasSuffix("\\steamwebhelper.exe") }
+                if helpers.contains(where: { $0.command.contains(" --type=") }) { return }   // up and running
+                let mains = helpers.map(\.pid)
+                firstSeen = firstSeen.filter { mains.contains($0.key) }
+                for pid in mains {
+                    let seen = firstSeen[pid] ?? Date()
+                    firstSeen[pid] = seen
+                    guard Date().timeIntervalSince(seen) >= 15 else { continue }
+                    kill(pid, SIGKILL)
+                    firstSeen[pid] = nil
+                    ended += 1
+                    note("port: Steam's browser helper was stuck starting, so it was ended for Steam to start it again")
+                }
+            }
+        }
+    }
+
+    /// Steam's windows are to stay out of sight from now on, even as Steam orders them in; Iridium 27's add-on looks
+    /// at the file each time. A new file each time: one whose windows were asked back (a click on Steam's Dock icon)
+    /// stays let go, however often its date is renewed.
+    static func holdWindowsBack() {
+        try? Data().write(to: Paths.steamStaysBack, options: .atomic)
+    }
+
+    /// Steam's windows are still to stay out of sight. The add-on takes a file older than two minutes for one left
+    /// behind by a Port that quit, so its date is renewed while this holds.
+    static func stillHoldWindowsBack() {
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Paths.steamStaysBack.path)
+    }
+
+    /// Steam's windows can be seen again.
+    static func letWindowsBe() {
+        try? FileManager.default.removeItem(at: Paths.steamStaysBack)
+    }
+
+    /// A line in steam.log, beside what the engine writes there.
+    static func note(_ line: String) {
+        guard let file = try? FileHandle(forWritingTo: Paths.logs.appendingPathComponent("steam.log")) else { return }
+        defer { try? file.close() }
+        _ = try? file.seekToEnd()
+        try? file.write(contentsOf: Data((line + "\n").utf8))
     }
 
     /// The launches that have stopped at a question in one of Steam's windows, such as which cloud save to keep.

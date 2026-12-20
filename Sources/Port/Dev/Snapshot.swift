@@ -21,12 +21,24 @@ enum Snapshot {
         _ = NSApplication.shared
         let size = settings != nil ? NSSize(width: SettingsView.width, height: 620) : NSSize(width: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WIDTH"].flatMap(Double.init) ?? 1040, height: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_HEIGHT"].flatMap(Double.init) ?? (more ? 1500 : 680))
         let uninstalls = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_UNINSTALL"] != nil   // its wall shows the real games' icons
-        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo : uninstalls ? Library.scan() : nil)
+        let library = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_LIBRARY"] != nil   // the real games, as they are, with their icons
+        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo : uninstalls || library ? Library.scan() : nil)
+        if library {
+            _ = IconStore.refresh(model.games.map(\.id), portIcon: "wine-porthole")
+        }
         model.viewing = game
         model.showsMoreInfo = more
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SETUP"] != nil { model.setup.start() }
         SetupView.previewsChoices = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_CHOICES"] != nil
+        SetupView.previewsEngines = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ENGINES"] != nil
+        // With PORT_IRIDIUM=27 on a folder without Iridium 27's cellar: its setup, at this page (0, 1, 2).
+        if let page = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_IRIDIUM_PAGE"].flatMap(Int.init).flatMap(IridiumSetupView.Page.init) { IridiumSetupView.firstPage = page }
         WelcomeView.startsSignIn = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SIGNIN"] != nil
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FAREWELL"] != nil { model.isLeavingIridium27 = true }   // going back from Iridium 27
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_CONSIDERING"] != nil { model.isConsideringIridium27 = true }   // its story, on Iridium 26
+        if let names = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAITING"] {   // the last button, waiting for these games' updates
+            model.previewWaiting(model.isLeavingIridium27 ? .toIridium26(removing: false) : .toIridium27, for: names.split(separator: ",").map(String.init))
+        }
         if let preview {   // the page of a game that isn't installed
             Task { @MainActor in
                 await model.loadDiscover()
@@ -73,6 +85,13 @@ enum Snapshot {
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(more ? 9 : useDemo || game != nil || post != nil ? 4 : 1))   // long enough for poster art to arrive
+        if let app = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_NEWS"].flatMap(Int.init) {   // a game's latest update post
+            Task { @MainActor in
+                if let post = await News.posts(of: app, count: 10).first(where: \.isUpdate) {
+                    model.open(.news(Reading(game: app, name: Library.scan().first { $0.id == app }?.name, post: post)))
+                }
+            }
+        }
         if let wait = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAIT"].flatMap(Double.init) { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)

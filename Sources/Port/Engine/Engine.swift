@@ -7,7 +7,8 @@ enum Engine {
     static let label = "Wine 11.0 · D3DMetal"
 
     static var isInstalled: Bool {
-        FileManager.default.isExecutableFile(atPath: Paths.wine.path)
+        if EngineKind.active == .iridium27 { return EngineKind.iridium27IsPresent }
+        return FileManager.default.isExecutableFile(atPath: Paths.wine.path)
             && FileManager.default.fileExists(atPath: Paths.d3dmetal.appendingPathComponent("external/libd3dshared.dylib").path)
     }
 
@@ -41,6 +42,9 @@ enum Engine {
     ///   - recordsFreezes: has games note in the log what was going on whenever no new frame came for a while.
     ///   - fullScreen: whether a game that fills the screen gets a space of its own.
     static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, renderScale: Double = 1, session: String? = nil, hidden: Bool = false) -> [String: String] {
+        if EngineKind.active == .iridium27 {
+            return environment27(maintenance: maintenance, frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session, hidden: hidden)
+        }
         var env = ProcessInfo.processInfo.environment
         let d3dmetal = Paths.d3dmetal
         env["WINEPREFIX"] = Paths.cellar.path
@@ -79,6 +83,7 @@ enum Engine {
             env["DYLD_INSERT_LIBRARIES"] = companion.path
             env["PORT_GAME_IDS"] = Paths.gameIDs.path
             env["PORT_ICONS"] = Paths.icons.path
+            try? FileManager.default.createDirectory(at: Paths.sessions, withIntermediateDirectories: true)   // the add-on only writes into it
             env["PORT_SESSIONS"] = Paths.sessions.path
             if recordsFreezes { env["PORT_RECORD_FREEZES"] = "1" }
         }
@@ -99,6 +104,79 @@ enum Engine {
         if fullScreen == .desktop, !maintenance, FileManager.default.fileExists(atPath: Paths.classic.appendingPathComponent("x86_64-unix/winemac.so").path) {
             env["WINEDLLPATH"] = [Paths.classic.path, env["WINEDLLPATH"]].compactMap { $0 }.joined(separator: ":")
         }
+        return env
+    }
+
+    /// Iridium 27's environment: what Iridium 26's does, for an engine that has D3DMetal 4 built in, Apple's
+    /// translator for Intel code and no Rosetta. Left out: the second D3DMetal (there is only D3DMetal 4) and
+    /// Classic's window files (Port 1.1's, for Intel). The game resolution and session are patch 0127, motion blur
+    /// and competitive mode patch 0128 (engine/work/native/port-patches/PORTING.md).
+    /// See engine/work/native/steam-ir.sh, the script this was first worked out in.
+    private static func environment27(maintenance: Bool, frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double, session: String?, hidden: Bool) -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        let engine = Paths.engine
+        env["WINEPREFIX"] = Paths.cellar.path
+        env["WINEDEBUG"] = "-all"
+        env["WINEMSYNC"] = "1"   // patch 0125
+        env["MVK_CONFIG_LOG_LEVEL"] = "0"
+        // The Windows user is called "port", as on Iridium 26, where patch 0026 names it. Wine 12 takes the name
+        // from USER, so the Mac account's name never reaches Steam or a game. Set from the start: the user's folder
+        // and the logins Windows keeps are made under this name.
+        env["USER"] = "port"
+        // D3DMetal 4's DLLs are installed in the engine as Wine's own, and win over any a game brings along.
+        // Not nvapi64 and nvngx: those stay as the cellar says, so Steam's browser helper keeps them off.
+        // steam.exe=d while maintaining: Steam puts itself in Windows' Run list, and Wine 12's wineboot -u starts
+        // what is there. Waiting for the cellar to go idle would then wait for a Steam nobody sees.
+        // Not vulkan-1 here, which would beat the cellar's own rule: Wine's loader for everything, as on Iridium 26,
+        // but Steam's for its browser helper, which draws with it (`WindowsSettings.applyIridium27Defaults`).
+        env["WINEDLLOVERRIDES"] = maintenance ? "winemenubuilder.exe=d;steam.exe=d;mscoree,mshtml=" : "winemenubuilder.exe=d;winedbg.exe=d;d3d10,d3d11,d3d12,d3d12core,dxgi=b"
+        env["PORT_WINE_DIRECT3D_FOR"] = "launcher.exe;socialclubhelper.exe"   // patch 0106
+        // FreeType, GnuTLS and SDL are opened by name. The engine carries its own copies in lib/external
+        // (scripts/dev/iridium27.sh pack), so nothing comes from Homebrew, which only a development Mac has.
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = [
+            engine.appendingPathComponent("lib").path,
+            engine.appendingPathComponent("lib/external").path,
+            "/usr/lib",
+        ].joined(separator: ":")
+        // Deadlock turns off building shaders in the background when an NVIDIA card's revision is below 0xA1.
+        // Patch 0107 sets it too, for the games it names a card for; this covers D3DMetal's own card in the rest.
+        env["D3DM_DEVICE_REVISION"] = "0xa1"
+        if frameRateCounter {
+            env["MTL_HUD_ENABLED"] = "1"
+            env["MTL_HUD_ELEMENTS"] = "fps"
+            env["MTL_HUD_ALIGNMENT"] = "topleft"
+            env["MTL_HUD_SCALE"] = "0.1"
+            env["MTL_HUD_OPACITY"] = "0.8"
+            env["MTL_HUD_LOG_ENABLED"] = "1"
+            env["MTL_HUD_LOG_SHADER_ENABLED"] = "1"
+        }
+        // The add-on hides what Port runs by itself. For a game it gives the game its identity for the Games app
+        // (found from the game's command line, as Wine 12 has no Dock-named copies of the loader), its icon, the
+        // play rating and the freeze log.
+        if maintenance || hidden, let companion = Paths.companion {
+            env["DYLD_INSERT_LIBRARIES"] = companion.path
+            env["PORT_HIDE_WINDOWS"] = "1"
+        } else if let companion = Paths.companion {
+            env["DYLD_INSERT_LIBRARIES"] = companion.path
+            env["PORT_GAME_IDS"] = Paths.gameIDs.path
+            env["PORT_ICONS"] = Paths.icons.path
+            try? FileManager.default.createDirectory(at: Paths.sessions, withIntermediateDirectories: true)   // the add-on only writes into it
+            env["PORT_SESSIONS"] = Paths.sessions.path
+            if recordsFreezes { env["PORT_RECORD_FREEZES"] = "1" }
+            // Steam started without -silent shows its windows; the add-on keeps them out of sight while this file is there.
+            env["PORT_STEAM_BACK_FILE"] = Paths.steamStaysBack.path
+        }
+        // Patch 0128: motion blur, armed when a game starts with it on (off costs nothing), and competitive mode,
+        // a file named "competitive" beside this one.
+        env["PORT_MOTION_BLUR_FILE"] = Paths.motionBlur.path
+        // Patch 0107: the games listed there get DLSS on MetalFX, shown as the card PORT_GPU names.
+        env["PORT_METALFX_FILE"] = Paths.metalFX.path
+        env["PORT_GPU"] = GraphicsCard.description
+        if fullScreen != .desktop { env["PORT_FULLSCREEN_SPACE"] = fullScreen.engineSetting }   // patches 0121 to 0124
+        // Patch 0127, Iridium 26's 0042: the game resolution, and the session whose programs agree on one a game
+        // picks from its own menu. Only with a space of its own, as on Iridium 26.
+        if fullScreen != .desktop, renderScale < 1 { env["PORT_RENDER_SCALE"] = String(renderScale) }
+        if fullScreen != .desktop, let session { env["PORT_SESSION"] = session }
         return env
     }
 

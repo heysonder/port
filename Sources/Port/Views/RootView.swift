@@ -23,7 +23,7 @@ struct RootView: View {
 
     @Environment(AppModel.self) private var model
     /// Setup and uninstalling take the whole window, with nothing of the library around them.
-    private var isBare: Bool { model.needsSetup || model.uninstall != nil }
+    private var isBare: Bool { model.needsSetup || model.uninstall != nil || model.isLeavingIridium27 || model.isConsideringIridium27 }
 
     private var usesSidebar: Bool { model.settings.libraryStyle == .sidebar && !isBare }
 
@@ -31,6 +31,10 @@ struct RootView: View {
         Group {
             if let flow = model.uninstall {
                 UninstallView(flow: flow)
+            } else if model.isLeavingIridium27 {
+                IridiumFarewellView().transition(.opacity)
+            } else if model.isConsideringIridium27 {
+                IridiumSetupView().transition(.opacity)   // on Iridium 26, until the move is confirmed
             } else if model.needsSetup {
                 SetupView()
             } else if usesSidebar {
@@ -75,6 +79,7 @@ struct RootView: View {
                 }
             }
         }
+        .onDisappear { model.windowClosed() }   // closed with its close button: see `windowClosed`
         .task {
             ScrollAxis.start()
             ScrollGlide.isOn = model.settings.smoothScrolling

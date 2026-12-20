@@ -56,6 +56,9 @@ enum Drives {
     private static let lock = NSLock()
     private static var cached: (at: Date, drives: [(letter: String, root: String)])?
 
+    /// For a cellar that has just been switched to (`EngineKind`).
+    static func forget() { lock.withLock { cached = nil } }
+
     /// Read from the cellar's `dosdevices`, and again every few seconds: Steam can be given a new library at any time.
     static var all: [(letter: String, root: String)] {
         lock.lock(); defer { lock.unlock() }

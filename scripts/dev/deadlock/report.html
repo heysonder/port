@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock · Port benchmark</title>
+<style>
+:root{--ink:#212420;--sub:#666b65;--edge:#e4e5df;--green:#197364;--rust:#b04826;--paper:#fafaf7;--mono:ui-monospace,"SF Mono",monospace}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1120px,94%);margin:auto;padding:0 12px 60px}
+header,.line,.row,.legend,.actions,.inputs{display:flex;align-items:center;gap:12px}
+header,.line{justify-content:space-between}
+header{height:76px;border-bottom:1px solid var(--edge)}
+header strong{font-size:17px;letter-spacing:-.5px}
+.brand{display:flex;align-items:flex-end;height:19px;gap:3px}
+.brand b{background:var(--ink);width:4px;height:9px;border-radius:1px}
+.brand b:nth-child(2){height:18px}.brand b:nth-child(3){height:13px}
+.muted,small,.label,label,dt{color:var(--sub)}
+small,.label,label{font-size:12px}
+button,select{font:inherit;font-weight:500;font-size:13px;border:1px solid #dcded7;background:white;color:var(--ink);padding:8px 11px;border-radius:6px;cursor:pointer;max-width:100%;line-height:1.25}
+button:hover,select:hover{border-color:#a2a49d;background:#fafbf9}
+button:active{transform:scale(.98)}
+button:focus-visible,select:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.dark{background:#232621;color:white;border-color:#232621;display:flex;align-items:center;gap:8px}
+.dark:hover{background:#383b37}
+.intro{padding:38px 0 27px;align-items:flex-end;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font:normal 54px/1.06 "Iowan Old Style",Georgia,serif;letter-spacing:-2.1px;margin-bottom:8px}
+h2{font-size:17px;letter-spacing:-.38px;font-weight:600}
+.inputs{align-items:flex-end;flex-wrap:wrap}
+label{display:grid;gap:5px}
+select{min-width:125px;max-width:208px}
+#target{min-width:82px}
+.panel{border:1px solid var(--edge);background:white;border-radius:10px;margin-bottom:18px;overflow:hidden}
+.metrics{display:grid;grid-template-columns:repeat(5,1fr);padding:23px 0}
+.metric{padding:0 24px;min-width:0}
+.metric+.metric{border-left:1px solid var(--edge)}
+.metric>div{font-size:36px;letter-spacing:-1.6px;font-weight:500;line-height:1.3;margin:4px 0}
+.metric strong{font-weight:500;font-size:13px}
+.metric span{padding:3px 5px;border-radius:4px;font:500 11px var(--mono)}
+.up{background:#ebf5ee;color:#276749}.down{background:#fcefec;color:#a04229}
+.plot{border-top:1px solid var(--edge);padding:21px 24px 15px}
+.plot>.line{flex-wrap:wrap}
+.legend{gap:18px;font-size:12px;color:var(--sub);flex-wrap:wrap}
+.legend span:before{content:"";display:inline-block;width:13px;height:2px;background:var(--ink);vertical-align:middle;margin-right:6px}
+.legend .gpu:before{background:var(--green)}
+.legend .spike:before{width:7px;height:7px;border-radius:50%;background:var(--rust)}
+.legend .budget:before{height:0;border-top:1px dashed #92968c;background:none}
+.plot button{font-size:12px;padding:5px 9px}
+#graph{position:relative;margin-top:18px}
+canvas{display:block;width:100%;height:250px;cursor:crosshair;touch-action:pan-y}
+#tip{position:absolute;pointer-events:none;color:white;background:#212420f5;border-radius:6px;font:12px/1.75 var(--mono);padding:10px 13px;top:5px;max-width:90%}
+#tip b{font-weight:600;color:#b4e6ce}
+#mark{position:absolute;pointer-events:none;width:1px;top:8px;bottom:28px;background:#747972}
+.note{margin-top:7px;display:flex;justify-content:space-between;gap:12px;color:var(--sub);font-size:12px;flex-wrap:wrap}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.block{padding:22px 24px;min-width:0}
+.block .line{margin-bottom:17px}
+.bar{display:grid;grid-template-columns:86px auto 55px;align-items:center;gap:14px;font-size:13px;margin:12px 0}
+.track{height:8px;border-radius:2px;background:#f2f3ef;overflow:hidden}
+.fill{height:100%;background:#438477}
+.bar:nth-child(n+4) .fill{background:#cd7853}
+.bar :last-child{text-align:right;font:12px var(--mono)}
+#context{margin-top:20px;font-size:13px;color:#555c55}
+#stalls{margin:0 -8px}
+.stall{display:grid;grid-template-columns:52px 1fr auto;align-items:center;gap:8px;background:none;border:0;border-bottom:1px solid #efefeb;width:100%;text-align:left;border-radius:0;padding:9px 8px}
+.stall:hover,.stall.active{background:#f5f5f0}
+.stall:hover{transform:none}
+.stall span{color:var(--sub);font:12px var(--mono)}
+.stall b{font-weight:500;text-align:right}
+#event{font-size:12px;margin:14px 0 0;min-height:34px;color:var(--sub)}
+.sectionTitle{padding:22px 24px 15px;flex-wrap:wrap}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:13px;text-align:right}
+th,td{padding:11px 14px;border-top:1px solid #eeefeb}
+th{font-size:12px;font-weight:500;color:var(--sub);background:#fbfbf8}
+th:first-child,td:first-child{text-align:left;padding-left:24px}
+th:last-child,td:last-child{padding-right:24px}
+td button{border:0;background:none;padding:2px 0;text-align:left;min-width:70px}
+td button:hover{text-decoration:underline;background:none}
+tr.selected{background:#eef6f2;color:#19594d}
+tr.selected button{color:inherit;font-weight:600}
+#all tr:hover{background:#f1f3ee}
+#all tr{cursor:pointer}
+details{padding:0 24px}
+summary{cursor:pointer;font-weight:550;list-style:none;padding:17px 0}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";float:right;font-size:16px}details[open] summary:after{content:"−"}
+details+details{border-top:1px solid var(--edge)}
+dl{display:grid;grid-template-columns:165px 1fr;gap:9px;margin:0 0 19px}
+dd{margin:0;overflow-wrap:anywhere}details p{font-size:13px;color:#4c534b;margin:0 0 15px;max-width:85ch}
+#warning{padding:10px 14px;background:#f8f0dc;color:#815413;border-radius:6px;font-size:13px;margin:0 0 18px}
+[hidden]{display:none!important}
+@media(max-width:900px){.intro{align-items:flex-start;gap:22px;flex-direction:column}.metric{padding:0 14px}.metric>div{font-size:29px}.split{grid-template-columns:1fr;gap:0}.plot>.line{align-items:flex-start}.legend{gap:10px}}
+@media(max-width:640px){main{width:100%;padding:0 13px 24px}header{height:61px}.intro{padding:25px 4px 18px}h1{font-size:43px}.inputs{width:100%;gap:7px;display:grid;grid-template-columns:1fr 1fr auto}.inputs label{min-width:0}select,#target{min-width:0;width:100%;max-width:none}select{padding:8px 5px}.metrics{grid-template-columns:1fr 1fr;row-gap:20px}.metric+.metric{border:0}.metric>div{font-size:30px}.metric:last-child{display:none}.block,.plot,.sectionTitle{padding:18px 14px}.row{gap:8px}.legend{order:3;width:100%}.actions{gap:8px}.label{font-size:11px}canvas{height:217px}header .muted{font-size:12px}.bar{gap:6px}details{padding:0 14px}dl{grid-template-columns:110px 1fr}#event{min-height:0}}
+@media print{body{background:white}.actions,.inputs,header button,#tip,#mark{display:none}.panel{break-inside:avoid}.scroll{overflow:visible}th,td{padding:6px}main{width:100%;padding:0}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="row"><span aria-hidden="true" class="brand"><b></b><b></b><b></b></span><strong>Port</strong><span class="muted">/ &nbsp; Benchmark</span></div>
+  <button class="dark" id="download"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/></svg>Frame CSV</button>
+</header>
+<div class="line intro">
+  <div><h1>Deadlock</h1><p id="scene" class="muted"></p></div>
+  <div class="inputs">
+    <label>Run<select id="choose"></select></label>
+    <label>Compare to<select id="compare"><option value="-1">None</option></select></label>
+    <label>Target<select id="target"><option>30 Hz</option><option selected>60 Hz</option><option>90 Hz</option><option>120 Hz</option><option>144 Hz</option><option>165 Hz</option><option>240 Hz</option></select></label>
+  </div>
+</div>
+<div id="warning" hidden></div>
+<section class="panel">
+  <div id="metrics" class="metrics"></div>
+  <div class="plot">
+    <div class="line">
+      <h2>Frame times</h2>
+      <div class="legend"><span>Frame</span><span class="gpu">GPU</span><span class="spike">Over 25 ms</span><span class="budget" id="budget"></span></div>
+      <div class="actions"><button id="reset" hidden>Reset zoom</button><button id="scale">Full height</button></div>
+    </div>
+    <div id="graph"><canvas id="canvas" tabindex="0" aria-label="Frame times in milliseconds. Arrow keys inspect frames."></canvas><div id="mark" hidden></div><div id="tip" hidden></div></div>
+    <div class="note"><span id="graphInfo"></span><span id="guide">Drag to zoom · Arrows to inspect</span></div>
+  </div>
+</section>
+<div class="split">
+  <section class="panel block">
+    <div class="line"><h2>Frame distribution</h2><small id="within"></small></div>
+    <div id="hist"></div>
+    <p id="context"></p>
+  </section>
+  <section class="panel block">
+    <div class="line"><h2>Slowest frames</h2><small>Select to inspect</small></div>
+    <div id="stalls"></div>
+    <p id="event"></p>
+  </section>
+</div>
+<section class="panel" id="groups" hidden>
+  <div class="line sectionTitle"><h2>Pass medians</h2><small>Range shows the lowest and highest 1% lows</small></div>
+  <div class="scroll"><table><thead><tr><th>Configuration</th><th>Passes</th><th>Avg FPS</th><th>1% low</th><th>Range</th><th>P99 ms</th><th>Over 25 ms / min</th></tr></thead><tbody id="medians"></tbody></table></div>
+</section>
+<section class="panel">
+  <div class="line sectionTitle"><h2>All runs</h2><small id="totals"></small></div>
+  <div class="scroll"><table>
+    <thead><tr><th>Run</th><th>Seconds</th><th>Avg FPS</th><th>1% low</th><th>0.1% low</th><th>P99 ms</th><th>GPU ms</th><th>&gt;25 ms</th><th>&gt;50 ms</th><th>&gt;100 ms</th><th>Peak GiB</th></tr></thead>
+    <tbody id="all"></tbody>
+  </table></div>
+</section>
+<section class="panel">
+  <details><summary>Timing breakdown</summary><div class="scroll"><table><thead><tr><th>Metric</th><th id="current"></th><th id="reference"></th></tr></thead><tbody id="breakdown"></tbody></table></div></details>
+  <details><summary>Capture details</summary><dl id="details"></dl></details>
+  <details><summary>Method</summary>
+    <p>Average FPS is the frame count divided by summed frame intervals. Port’s 1% and 0.1% lows are 1,000 divided by the sorted intervals at indices floor(0.99 × count) and floor(0.999 × count). The breakdown also shows throughput across the slowest 1% of frames. Short captures make tail statistics noisy.</p>
+    <p>The GPU line shows paired Metal HUD times. A short GPU time on a long frame can point to work elsewhere, including submission or presentation waits. It cannot establish a cause. The selected refresh rate only changes the budget line and share within budget.</p>
+    <p>Times along the chart accumulate every measured interval. In compact view, dots at the ceiling include larger spikes. Select a frame to see its actual duration. Console events use whole seconds and approximate HUD timing, so matches within one second are contextual.</p>
+    <p>Saved benchmark windows reproduce the original frame count. Live passes exclude warmup and share a running game. To compare changes, repeat independent launches under the same conditions and alternate the order.</p>
+  </details>
+</section>
+</main>
+<script id="data" type="application/json">/*REPORT*/</script>
+<script>
+/*SCRIPT*/
+</script>
+</body>
+</html>

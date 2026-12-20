@@ -130,15 +130,34 @@ enum GameShortcuts {
     // MARK: Icons
 
     /// The game's Windows icon. Steam downloads it when it installs a game, and notes which one it is in the registry.
+    ///
+    /// Steam does that only when it installs the game, so on Iridium 27 the games brought over from Iridium 26 have no
+    /// icon in its Steam. Their icon then comes from Iridium 26's Steam, which is only read, and Port keeps a copy of it
+    /// under the same name, so the icon is still there once Iridium 26 has been removed, and looks the same on both.
     static func iconFile(for id: Int) -> URL? {
-        guard let registry = try? String(contentsOf: Paths.cellar.appendingPathComponent("system.reg"), encoding: .utf8),
+        if let file = iconFile(for: id, in: Paths.cellar) { return file }
+        guard EngineKind.active != .iridium26 else { return nil }
+        let kept = Paths.icons.appendingPathComponent("Windows/\(id)")
+        if let file = iconFile(for: id, in: Paths.cellar(for: .iridium26)) {
+            let copy = kept.appendingPathComponent(file.lastPathComponent)
+            if !FileManager.default.fileExists(atPath: copy.path) {
+                try? FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+                try? FileManager.default.copyItem(at: file, to: copy)
+            }
+            return file
+        }
+        return (try? FileManager.default.contentsOfDirectory(at: kept, includingPropertiesForKeys: nil))?.first { $0.pathExtension == "ico" }
+    }
+
+    private static func iconFile(for id: Int, in cellar: URL) -> URL? {
+        guard let registry = try? String(contentsOf: cellar.appendingPathComponent("system.reg"), encoding: .utf8),
               let section = registry.range(of: "Uninstall\\\\Steam App \(id)]") else { return nil }
         let rest = registry[section.upperBound...]
         let values = rest[..<(rest.range(of: "\n[")?.lowerBound ?? rest.endIndex)]
         guard let line = values.split(separator: "\n").first(where: { $0.hasPrefix("\"DisplayIcon\"=") }),
               let name = line.components(separatedBy: "\\\\").last?.trimmingCharacters(in: CharacterSet(charactersIn: "\"\r")),
               name.hasSuffix(".ico") else { return nil }
-        let file = Paths.steam.appendingPathComponent("steam/games/\(name)")
+        let file = cellar.appendingPathComponent("drive_c/Program Files (x86)/Steam/steam/games/\(name)")
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
@@ -162,7 +181,9 @@ enum GameShortcuts {
     }
 
     /// Puts the game's icon into an app, and gives what the app's Info.plist has to say about it.
-    static func addIcon(_ art: CGImage, to resources: URL) -> [String: Any] {
+    /// `badge`, when given, goes into the corner as a layer of its own: on a Mac with Icon Composer it is part of the
+    /// real layered icon, lit and shadowed with the rest; otherwise the caller draws it on top.
+    static func addIcon(_ art: CGImage, to resources: URL, badge: CGImage? = nil) -> [String: Any] {
         let file = resources.appendingPathComponent("Game.icns")
         guard let icns = CGImageDestinationCreateWithURL(file as CFURL, UTType.icns.identifier as CFString, 5, nil) else { return [:] }
         for side in [1024, 512, 256, 128, 32] {
@@ -170,7 +191,7 @@ enum GameShortcuts {
             CGImageDestinationAddImage(icns, image, nil)
         }
         guard CGImageDestinationFinalize(icns) else { return [:] }
-        guard let composer = IconComposer.tool, IconComposer.compile(art, with: composer, into: resources) else { return ["CFBundleIconFile": "Game"] }
+        guard let composer = IconComposer.tool, IconComposer.compile(art, with: composer, into: resources, badge: badge) else { return ["CFBundleIconFile": "Game"] }
         return ["CFBundleIconFile": "Game", "CFBundleIconName": IconComposer.name]
     }
 }

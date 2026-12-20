@@ -103,7 +103,42 @@ enum PostText {
         }
         write(rest)
         flush()
-        return pieces
+        return outlined(pieces)
+    }
+
+    /// Patch notes written as plain lines. "- " or "• " starts a line of a list. "[ MAPS ]" names a section, and so does
+    /// a short line just above a list ("Street Brawl Hotfix:", "Mirage:"): a section of its own when none has begun,
+    /// otherwise a heading inside the one it is in.
+    private static func outlined(_ source: [Piece]) -> [Piece] {
+        let pieces: [Piece] = source.map { piece in
+            guard case .text(var text) = piece else { return piece }
+            let line = String(text.characters)
+            let lead = line.prefix { $0 == " " }.count
+            let rest = line.dropFirst(lead)
+            guard let mark = rest.first, "-•*–".contains(mark), rest.dropFirst().first == " " else { return piece }
+            var index = text.characters.startIndex
+            text.characters.formIndex(&index, offsetBy: lead + 2)
+            text.removeSubrange(text.startIndex..<index)
+            return .item(text, mark: "•", depth: 1)
+        }
+        var hasSection = false
+        return pieces.indices.map { index in
+            if case .heading(_, let level) = pieces[index], level <= 2 { hasSection = true }
+            guard case .text(let text) = pieces[index] else { return pieces[index] }
+            let line = String(text.characters).trimmingCharacters(in: .whitespaces)
+            if let section = line.wholeMatch(of: /\[\s*([^\[\]]{1,60}?)\s*\]/)?.1 {
+                hasSection = true
+                let words = section.uppercased() == section ? section.capitalized : String(section)
+                return .heading(AttributedString(words), level: 2)
+            }
+            let nextIsList = index + 1 < pieces.count && { if case .item = pieces[index + 1] { true } else { false } }()
+            if nextIsList, line.count <= 48, !line.hasSuffix("."), !line.hasSuffix("!"), !line.hasSuffix("?") {
+                let name = line.hasSuffix(":") ? String(line.dropLast()) : line
+                defer { hasSection = true }
+                return .heading(AttributedString(name), level: hasSection ? 3 : 2)
+            }
+            return pieces[index]
+        }
     }
 
     /// `name="value"`, or with no name the value right after the tag: `[url=value]`.

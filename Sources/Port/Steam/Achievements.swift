@@ -69,7 +69,7 @@ struct Achievement: Identifiable, Equatable, Sendable {
                 func words(_ name: String) -> String { display.table(name)?.string("english") ?? display.string(name) ?? "" }
                 let time = times?.table(group)?.table("AchievementTimes")?.number(bit)
                 let unlocked = time.flatMap { $0 > 0 ? Date(timeIntervalSince1970: Double($0)) : nil }
-                let icon = display.string(unlocked == nil ? "icon_gray" : "icon") ?? display.string("icon")
+                let icon = (display.string(unlocked == nil ? "icon_gray" : "icon") ?? display.string("icon")).map { $0.contains(".") ? $0 : $0 + ".jpg" }
                 found.append(Achievement(id: "\(game) \(key)", game: game, name: words("name"), detail: words("desc"),
                                          image: icon.flatMap { URL(string: "https://shared.steamstatic.com/community_assets/images/apps/\(game)/\($0)") },
                                          unlocked: unlocked, current: underWay[key]?.current ?? 0, goal: underWay[key]?.goal ?? 0,
