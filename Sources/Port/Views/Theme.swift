@@ -7,6 +7,8 @@ enum Theme {
     static let dim = Color.white.opacity(0.5)
     static let faint = Color.white.opacity(0.3)
     static let live = Color(red: 0.45, green: 0.95, blue: 0.6)
+    /// Something went wrong and wants a look: a launch that got stuck.
+    static let warning = Color(red: 1.0, green: 0.72, blue: 0.3)
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)

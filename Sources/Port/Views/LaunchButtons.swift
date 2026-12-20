@@ -36,7 +36,39 @@ struct LaunchButtons: View {
         } else if state == .quitting, model.slowToQuit.contains(game.id) {   // it isn't getting there by itself
             Button("Force Quit") { model.forceQuit(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
         }
-        if state == .stuck { Text("It got stuck while starting.").font(.system(size: 13)).foregroundStyle(Theme.dim) }
+    }
+}
+
+/// Above a game's buttons when its launch got stuck: what happened, and what the buttons beside it do about it.
+/// Its own panel, so that it reads as news about the game rather than as one more button.
+struct StuckNotice: View {
+    @Environment(AppModel.self) private var model
+    let game: Game
+
+    var body: some View {
+        if model.states[game.id] == .stuck {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(game.name) got stuck while starting")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.95))
+                    Text("It stopped answering before its window opened. Try Again starts it over; Quit Game ends it.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .frame(maxWidth: 420, alignment: .leading)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.warning.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.warning.opacity(0.35), lineWidth: 1))
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+        }
     }
 }
 
