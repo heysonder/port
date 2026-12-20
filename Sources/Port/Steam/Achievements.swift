@@ -98,14 +98,29 @@ struct Achievement: Identifiable, Equatable, Sendable {
     }
 }
 
-private extension Achievement {
-    /// Steam notes some pictures at an address only its own window can open ("steamloopback.host"), once it has
-    /// its own copy of them. The same file is on Steam's picture server under the same name.
+/// The game page's achievements (GameDetails.Achievement) take their pictures from the same rule.
+func achievementPicture(_ address: String?, game: Int) -> URL? { address.flatMap { Achievement.picture($0, game: game) } }
+
+extension Achievement {
+    /// An achievement picture's address as Steam notes it, made one Port can load. Every reader of achievements goes
+    /// through here: the game page once took Steam's notes as they were and showed empty tiles.
+    /// Steam notes a picture it has its own copy of at an address only its own window can open ("steamloopback.host");
+    /// the same file is on Steam's picture server under the same name.
     static func picture(_ address: String, game: Int) -> URL? {
         guard let url = URL(string: address) else { return nil }
-        guard url.host == "steamloopback.host" else { return url }
-        return URL(string: "https://shared.steamstatic.com/community_assets/images/apps/\(game)/\(url.lastPathComponent)")
+        return loadable(url, game: game)
     }
+
+    static func loadable(_ url: URL, game: Int?) -> URL? {
+        guard url.host == "steamloopback.host" else { return url }
+        let parts = url.pathComponents
+        // .../achievements/<game>/<file>: the game is in the address too, should the caller not know it.
+        guard let app = game ?? parts.dropLast().last.flatMap({ Int($0) }) else { return nil }
+        return URL(string: "https://shared.steamstatic.com/community_assets/images/apps/\(app)/\(url.lastPathComponent)")
+    }
+}
+
+private extension Achievement {
 
     init?(_ item: [String: Any], game: Int) {
         guard let id = item["strID"] as? String, let name = item["strName"] as? String, !name.isEmpty else { return nil }

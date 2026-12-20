@@ -5,6 +5,9 @@
 // PORT_GAME_IDS names a file with a line for each game: its Steam folder, a tab, its app id.
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
+#include <CoreGraphics/CGGeometry.h>
+#include <math.h>
 #include <crt_externs.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -132,10 +135,56 @@ static void watchPolicy(CFNotificationCenterRef center, void *observer, CFNotifi
     if (method && !setPolicy) setPolicy = method_setImplementation(method, (IMP)setPolicyByName);
 }
 
+// A helper a game installed beside itself (Rockstar's launcher once the game is up, its sign-in helper) keeps running
+// with no window of its own: on Windows it waits in the tray. Here it took a Dock tile a click did nothing with. Such a
+// program, one Port named (programs.txt) that isn't a game from Steam's library, is in the Dock only while one of its
+// windows is on screen: a second without one takes it out, a window back puts it back.
+static BOOL showsAWindow(id app)
+{
+    id windows = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("windows"));
+    id screens = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("NSScreen"), sel_registerName("screens"));
+    for (id window in windows)
+    {
+        if (!((BOOL (*)(id, SEL))objc_msgSend)(window, sel_registerName("isVisible"))) continue;
+        if (((BOOL (*)(id, SEL))objc_msgSend)(window, sel_registerName("isMiniaturized"))) return YES;   // in the Dock already, and a click brings it back
+        if (((double (*)(id, SEL))objc_msgSend)(window, sel_registerName("alphaValue")) < 0.05) continue;
+        CGRect frame = ((CGRect (*)(id, SEL))objc_msgSend)(window, sel_registerName("frame"));
+        if (frame.size.width < 120 || frame.size.height < 80) continue;   // a tooltip or a tray menu's leftovers
+        for (id screen in screens)
+        {
+            CGRect area = ((CGRect (*)(id, SEL))objc_msgSend)(screen, sel_registerName("frame"));
+            double across = fmin(frame.origin.x + frame.size.width, area.origin.x + area.size.width) - fmax(frame.origin.x, area.origin.x);
+            double down = fmin(frame.origin.y + frame.size.height, area.origin.y + area.size.height) - fmax(frame.origin.y, area.origin.y);
+            if (across >= 60 && down >= 60) return YES;   // the browser's are far off screen
+        }
+    }
+    return NO;
+}
+
+static char without_observer;
+static void dockWhileShown(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)
+{
+    static int without;
+    id app = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+    if (!app) return;
+    [[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+        long policy = ((long (*)(id, SEL))objc_msgSend)(app, sel_registerName("activationPolicy"));
+        if (policy == 2) return;   // prohibited: the engine keeps it out already
+        BOOL shown = showsAWindow(app);
+        without = shown ? 0 : without + 1;
+        if (shown && policy == 1) ((BOOL (*)(id, SEL, long))objc_msgSend)(app, sel_registerName("setActivationPolicy:"), 0);
+        else if (without >= 2 && policy == 0) ((BOOL (*)(id, SEL, long))objc_msgSend)(app, sel_registerName("setActivationPolicy:"), 1);
+    }] forMode:NSRunLoopCommonModes];
+}
+
 static void startIridium27(void)
 {
     @autoreleasepool { programKey(); setBundleName(gameFolder() ?: programName()); }   // now, from the command line as it came: the engine rewrites it later
     startIconByName();
+    BOOL helper = NO;
+    @autoreleasepool { helper = !gameFolder() && programName() != nil; }
+    if (helper) CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &without_observer, dockWhileShown,
+                                                CFSTR("NSApplicationDidFinishLaunchingNotification"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     if (!getenv("PORT_GAME_IDS")) return;
     CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &setPolicy, watchPolicy,
                                     CFSTR("NSApplicationWillFinishLaunchingNotification"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);

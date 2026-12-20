@@ -109,7 +109,8 @@ enum PictureStore {
     }
 
     static func load(_ url: URL?, side: Int) async -> CGImage? {
-        guard let url else { return nil }
+        // An address only Steam's own window can open never loads here: whoever passed one, it means Steam's server.
+        guard let url = url.flatMap({ $0.host == "steamloopback.host" ? Achievement.loadable($0, game: nil) : $0 }) else { return nil }
         if url.isFileURL { return await Task.detached(priority: .userInitiated) { (try? Data(contentsOf: url)).flatMap { decode($0, side: side) } }.value }
         if let kept = await Task.detached(priority: .userInitiated, operation: { Disk.read(url).flatMap { decode($0, side: side) } }).value { return kept }
         // Steam's picture servers sometimes drop a request or answer slowly: try again, then its other servers.
