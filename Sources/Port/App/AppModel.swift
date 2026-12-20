@@ -148,6 +148,8 @@ final class AppModel {
         EngineKind.active = Self.engineToStartWith(settings.engine)
         engineInUse = EngineKind.active
         setup.refresh()
+        // A newer Iridium 27 than the one installed is fetched in the background, and replaces it before Steam next starts.
+        Task.detached(priority: .background) { await Cellar.fetchNewerIridium27() }
         // The engine says so when Command-Q is pressed in a game.
         DistributedNotificationCenter.default().addObserver(forName: .init("PortGameQuitting"), object: nil, queue: .main) { [weak self] note in
             guard let pid = (note.object as? String).flatMap({ Int32($0) }) else { return }
@@ -1294,6 +1296,7 @@ final class AppModel {
         let hider = Engine.keepHidden()
         defer { hider.cancel() }
         await Cellar.replaceOlderEngine()
+        if EngineKind.active == .iridium27 { await Task.detached { Cellar.replaceOlderIridium27() }.value }
         await Task.detached { Cellar.adoptUserName() }.value
         await Cellar.refreshForEngine()
         if EngineKind.active == .iridium27, !Cellar.hasIridium27Defaults { try? await WindowsSettings.applyIridium27Defaults() }
