@@ -76,7 +76,7 @@ NSString *programKey(void)
 }
 
 // The program's own name from Port's list (PORT_ICONS/programs.txt), or nil.
-static NSString *programName(void)
+NSString *programName(void)
 {
     const char *icons = getenv("PORT_ICONS"); NSString *key = programKey();
     if (!icons || !key) return nil;
@@ -87,34 +87,6 @@ static NSString *programName(void)
         if (parts.count == 2 && [parts[0] isEqualToString:key] && [parts[1] length]) return parts[1];
     }
     return nil;
-}
-
-// The Dock labels a program that came into it while running after its process name, which for every program here is
-// the loader's, "wine"; the name the engine tells LaunchServices doesn't reach it. CPSSetProcessName is the call Java
-// and Python use for the same thing. The program's own name if Port knows it, otherwise the engine's.
-void nameInDock(void)
-{
-    typedef OSStatus (*for_pid_t)(pid_t, void *);
-    typedef OSStatus (*set_name_t)(void *, const char *);
-    static for_pid_t forPID; static set_name_t setName;
-    if (!setName) { forPID = dlsym(RTLD_DEFAULT, "GetProcessForPID"); setName = dlsym(RTLD_DEFAULT, "CPSSetProcessName"); }
-    if (!forPID || !setName) return;
-    @autoreleasepool {
-        NSString *name = programName();
-        if (!name)
-        {
-            CFTypeRef (*current)(void) = dlsym(RTLD_DEFAULT, "_LSGetCurrentApplicationASN");
-            CFTypeRef (*copy)(int, CFTypeRef, CFStringRef) = dlsym(RTLD_DEFAULT, "_LSCopyApplicationInformationItem");
-            CFStringRef *key = dlsym(RTLD_DEFAULT, "_kLSDisplayNameKey");
-            CFTypeRef app = current ? current() : NULL;
-            if (app && copy && key && *key) name = [(id)copy(-2, app, *key) autorelease];
-        }
-        if (![name isKindOfClass:[NSString class]] || !name.length) return;
-        struct { uint32_t high, low; } psn;
-        OSStatus found = forPID(getpid(), &psn), named = found ? found : setName(&psn, name.UTF8String);
-        static NSString *told;
-        if (![told isEqualToString:name]) { [told release]; told = [name copy]; fprintf(stderr, "port dock name: %s%s\n", name.UTF8String, named ? " (refused)" : ""); }
-    }
 }
 
 static NSString *folder;

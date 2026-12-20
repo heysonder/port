@@ -14,8 +14,8 @@ void startRecorder(int game);
 void startIcon(const char *name);
 void startIconByName(void);
 NSString *pictureNameForDisplayName(void);
-void nameInDock(void);
 NSString *programKey(void);
+NSString *programName(void);
 
 /// The identifier for this program, or nil when it isn't a game. The engine runs each game under the name of its folder.
 static NSString *findIdentifier(void)
@@ -78,6 +78,32 @@ static void setBundleIdentifier(CFStringRef value)
     if (info && value) CFDictionarySetValue((CFMutableDictionaryRef)info, kCFBundleIdentifierKey, value);
 }
 
+// The program's own name, or the game's folder, goes into the bundle's information before AppKit checks in, so the
+// window list (Mission Control, screen sharing) says "Grand Theft Auto V Enhanced", not "Iridium 27". The Dock's label
+// doesn't follow: it is the loader's file name, "wine", which only a loader of that name changes (Iridium 26 ran each
+// program from a link named after it; inside Wine 12's signed wine.app another name breaks the bundle's seal).
+static void setBundleName(NSString *name)
+{
+    CFMutableDictionaryRef info = (CFMutableDictionaryRef)CFBundleGetInfoDictionary(CFBundleGetMainBundle());
+    if (!info || !name.length) return;
+    CFDictionarySetValue(info, kCFBundleNameKey, (CFStringRef)name);
+    CFDictionarySetValue(info, CFSTR("CFBundleDisplayName"), (CFStringRef)name);
+    CFDictionaryRef local = CFBundleGetLocalInfoDictionary(CFBundleGetMainBundle());
+    if (local) { CFDictionaryRemoveValue((CFMutableDictionaryRef)local, kCFBundleNameKey); CFDictionaryRemoveValue((CFMutableDictionaryRef)local, CFSTR("CFBundleDisplayName")); }
+}
+
+static NSString *gameFolder(void)
+{
+    int argc = *_NSGetArgc(); char **argv = *_NSGetArgv();
+    if (argc < 2) return nil;
+    NSString *command = [NSString stringWithUTF8String:argv[1]];
+    NSRange common = [command rangeOfString:@"\\steamapps\\common\\" options:NSCaseInsensitiveSearch];
+    if (!command || common.location == NSNotFound) return nil;
+    NSString *rest = [command substringFromIndex:NSMaxRange(common)];
+    NSRange slash = [rest rangeOfString:@"\\"];
+    return slash.location == NSNotFound || slash.location == 0 ? nil : [rest substringToIndex:slash.location];
+}
+
 static void checkedIn(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)
 {
     setBundleIdentifier(engineIdentifier);
@@ -98,16 +124,7 @@ static BOOL setPolicyByName(id app, SEL name, long policy)
             if (game.intValue > 0) startRecorder(game.intValue);
         }
     }
-    BOOL result = ((BOOL (*)(id, SEL, long))setPolicy)(app, name, policy);
-    // Named in the Dock each time the program comes into it, and again after the engine has told LaunchServices its
-    // name (it does so then and at 1, 5 and 20 seconds).
-    if (policy == 0)
-    {
-        nameInDock();
-        for (int delay = 1; delay <= 21; delay += delay < 6 ? 5 : 15)
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * NSEC_PER_SEC + NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{ nameInDock(); });
-    }
-    return result;
+    return ((BOOL (*)(id, SEL, long))setPolicy)(app, name, policy);
 }
 
 static void watchPolicy(CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info)
@@ -118,7 +135,7 @@ static void watchPolicy(CFNotificationCenterRef center, void *observer, CFNotifi
 
 static void startIridium27(void)
 {
-    @autoreleasepool { programKey(); }   // now, from the command line as it came: the engine rewrites it later
+    @autoreleasepool { programKey(); setBundleName(gameFolder() ?: programName()); }   // now, from the command line as it came: the engine rewrites it later
     startIconByName();
     if (!getenv("PORT_GAME_IDS")) return;
     CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &setPolicy, watchPolicy,

@@ -36,7 +36,7 @@ struct Game: Identifiable, Hashable {
 
     /// The game is shown an NVIDIA GPU, so it offers DLSS, which the engine runs on Apple's MetalFX. Some games
     /// start up differently on an NVIDIA GPU, so a game is added here once it has been tried.
-    var usesMetalFX: Bool { [1422450].contains(id) }
+    var usesMetalFX: Bool { [1422450, 3240220].contains(id) }   // Deadlock, GTA V Enhanced
 
     /// The install folder as Windows may see it, each with a trailing backslash: "C:\Program Files (x86)\Steam\…\".
     /// A library on another disk is reached through a drive letter of its own, or through Z:, which is the whole Mac,
