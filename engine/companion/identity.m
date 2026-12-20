@@ -15,6 +15,7 @@ void startIcon(const char *name);
 void startIconByName(void);
 NSString *pictureNameForDisplayName(void);
 void nameInDock(void);
+NSString *programKey(void);
 
 /// The identifier for this program, or nil when it isn't a game. The engine runs each game under the name of its folder.
 static NSString *findIdentifier(void)
@@ -117,6 +118,7 @@ static void watchPolicy(CFNotificationCenterRef center, void *observer, CFNotifi
 
 static void startIridium27(void)
 {
+    @autoreleasepool { programKey(); }   // now, from the command line as it came: the engine rewrites it later
     startIconByName();
     if (!getenv("PORT_GAME_IDS")) return;
     CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &setPolicy, watchPolicy,
