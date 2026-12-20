@@ -144,6 +144,8 @@ final class AppModel {
             states[demo[0].id] = .starting("Launching…")
             states[demo[1].id] = .playing
         }
+        // For a snapshot of a launch that got stuck (`PORT_SNAPSHOT_STUCK=1`): the first sample game.
+        if let first = demo?.first, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STUCK"] != nil { states[first.id] = .stuck }
         guard demo == nil else { return }
         EngineKind.active = Self.engineToStartWith(settings.engine)
         engineInUse = EngineKind.active

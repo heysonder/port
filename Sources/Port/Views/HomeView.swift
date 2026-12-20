@@ -78,6 +78,7 @@ struct HomeView: View {
             }
             VStack(alignment: .leading, spacing: 16) {
                 if let line = summary(game) { Text(line).font(.system(size: 13)).foregroundStyle(.white.opacity(0.65)) }
+                StuckNotice(game: game)
                 HStack(spacing: 10) {
                     LaunchButtons(game: game, accent: accent)
                     Button("Game Page") { model.viewing = game.id }.buttonStyle(QuietButton(large: true))
@@ -97,11 +98,15 @@ struct HomeView: View {
                 Task { await GameAccent.fadeIn(for: game.id, orFrom: banner) { accent = $0 } }
             }
             .overlay(alignment: .bottomTrailing) {
-                HStack(spacing: 10) {
-                    Button("Game Page") { model.viewing = game.id }.buttonStyle(QuietButton(large: true))
-                    LaunchButtons(game: game, accent: accent)
+                VStack(alignment: .trailing, spacing: 12) {
+                    StuckNotice(game: game)
+                    HStack(spacing: 10) {
+                        Button("Game Page") { model.viewing = game.id }.buttonStyle(QuietButton(large: true))
+                        LaunchButtons(game: game, accent: accent)
+                    }
                 }
                 .padding(20)
+                .animation(.snappy(duration: 0.3), value: model.states[game.id])
             }
         }
         .padding(.horizontal, 32).padding(.top, 22)

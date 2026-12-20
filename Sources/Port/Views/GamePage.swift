@@ -80,22 +80,26 @@ struct GamePage: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 10) {
-            if let offer { self.offer(offer) } else { LaunchButtons(game: game, accent: accent) }
-            Button(showsMore ? "Less Info" : "More Info") {
-                withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
-            }
-            .buttonStyle(QuietButton(large: true))
-            .help("How it plays, screenshots and features")
-            Spacer(minLength: 0)
-            if !posts.isEmpty {
-                let hasUpdates = posts.contains(where: \.isUpdate)
-                Button(hasUpdates ? "Updates" : "News") {
-                    model.open(.news(Reading(game: game.id, name: game.name, posts: posts)))
+        VStack(alignment: .leading, spacing: 12) {
+            StuckNotice(game: game)
+            HStack(spacing: 10) {
+                if let offer { self.offer(offer) } else { LaunchButtons(game: game, accent: accent) }
+                Button(showsMore ? "Less Info" : "More Info") {
+                    withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
                 }
-                .buttonStyle(QuietButton(large: true)).transition(.opacity)
-                .help(hasUpdates ? "What changed in the game, and other news from its makers" : "What its makers have posted")
+                .buttonStyle(QuietButton(large: true))
+                .help("How it plays, screenshots and features")
+                Spacer(minLength: 0)
+                if !posts.isEmpty {
+                    let hasUpdates = posts.contains(where: \.isUpdate)
+                    Button(hasUpdates ? "Updates" : "News") {
+                        model.open(.news(Reading(game: game.id, name: game.name, posts: posts)))
+                    }
+                    .buttonStyle(QuietButton(large: true)).transition(.opacity)
+                    .help(hasUpdates ? "What changed in the game, and other news from its makers" : "What its makers have posted")
+                }
             }
+            .animation(.snappy(duration: 0.3), value: model.states[game.id])
         }
     }
 
