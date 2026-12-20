@@ -80,8 +80,7 @@ static void setBundleIdentifier(CFStringRef value)
 
 // The program's own name, or the game's folder, goes into the bundle's information before AppKit checks in, so the
 // window list (Mission Control, screen sharing) says "Grand Theft Auto V Enhanced", not "Iridium 27". The Dock's label
-// doesn't follow: it is the loader's file name, "wine", which only a loader of that name changes (Iridium 26 ran each
-// program from a link named after it; inside Wine 12's signed wine.app another name breaks the bundle's seal).
+// is the bundle's folder: the engine runs such a program from a copy of wine.app named after it (port_choose_loader).
 static void setBundleName(NSString *name)
 {
     CFMutableDictionaryRef info = (CFMutableDictionaryRef)CFBundleGetInfoDictionary(CFBundleGetMainBundle());
@@ -154,7 +153,9 @@ __attribute__((constructor)) static void start(void)
     char path[4096] = ""; uint32_t size = sizeof(path);
     @autoreleasepool { identifier = findIdentifier(); }
     if (!_NSGetExecutablePath(path, &size) && strstr(path, "/port-dock-names/Steam (Port)")) startIcon("steam");
-    BOOL iridium27 = strstr(path, "/wine.app/Contents/") != NULL;
+    // wine.app, or a copy of it named after the program (the engine's port_choose_loader), beside the engine's libraries.
+    size_t length = strlen(path);
+    BOOL iridium27 = strstr(path, "/aarch64-unix/") && length > 24 && !strcmp(path + length - 24, ".app/Contents/MacOS/wine");
     if (iridium27) startIridium27();   // its icon is chosen by the program's name there
     if (!identifier) return;
     if (!iridium27) startIcon(strrchr(identifier.UTF8String, '.') + 1);
