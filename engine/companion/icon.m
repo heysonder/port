@@ -59,7 +59,7 @@ NSString *pictureNameForDisplayName(void)
 
 // A program installed outside Steam (a game's own launcher) is found by its Windows path, the first argument on
 // Iridium 27, as Port keys it (IconStore.programKey): FNV-1a, 64 bits, of the path in lower case.
-static NSString *programKey(void)
+NSString *programKey(void)
 {
     static NSString *key; static BOOL looked;
     if (looked) return key;
@@ -71,6 +71,7 @@ static NSString *programKey(void)
     uint64_t hash = 0xcbf29ce484222325ULL;
     for (const unsigned char *c = (const unsigned char *)path.UTF8String; *c; c++) hash = (hash ^ *c) * 0x100000001b3ULL;
     key = [[NSString alloc] initWithFormat:@"%016llx", hash];
+    if (getenv("PORT_COMPANION_DEBUG")) fprintf(stderr, "port program: %s %s\n", path.UTF8String, key.UTF8String);
     return key;
 }
 
@@ -110,7 +111,9 @@ void nameInDock(void)
         }
         if (![name isKindOfClass:[NSString class]] || !name.length) return;
         struct { uint32_t high, low; } psn;
-        if (forPID(getpid(), &psn) == 0) setName(&psn, name.UTF8String);
+        OSStatus found = forPID(getpid(), &psn), named = found ? found : setName(&psn, name.UTF8String);
+        static NSString *told;
+        if (![told isEqualToString:name]) { [told release]; told = [name copy]; fprintf(stderr, "port dock name: %s%s\n", name.UTF8String, named ? " (refused)" : ""); }
     }
 }
 
