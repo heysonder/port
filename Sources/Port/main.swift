@@ -101,4 +101,5 @@ if arguments.contains("--update") {   // what Update and Reopen does, for rehear
     }
     RunLoop.main.run()
 }
+Installer.ejectDiskImage()
 PortApp.main()
