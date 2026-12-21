@@ -20,11 +20,15 @@ struct GameInfo {
         try Data(lines.joined(separator: [0x0A])).write(to: file, options: .atomic)
     }
 
+    var listsAddons: Bool {
+        searchPaths?.contains { index in entry(index).map { $0.key == "game" && $0.path == "citadel/addons" } ?? false } ?? false
+    }
+
     /// The file with the addons folder in the list, or nil if it is there already.
     func listingAddons() throws -> GameInfo? {
         guard let paths = searchPaths else { throw Self.unfamiliar }
         let entries = paths.compactMap { index in entry(index).map { (index: index, key: $0.key, path: $0.path) } }
-        if entries.contains(where: { $0.key == "game" && $0.path == "citadel/addons" }) { return nil }
+        if listsAddons { return nil }
         guard let citadel = entries.first(where: { $0.key == "game" && $0.path == "citadel" }) else { throw Self.unfamiliar }
         let core = entries.first { $0.key == "game" && $0.path == "core" }
 

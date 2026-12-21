@@ -38,8 +38,8 @@ struct ModsPanel: View {
         .confirmationDialog("Remove \(removing?.name ?? "this mod")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { mod in
             Button("Remove", role: .destructive) { model.changeMods(of: game) { await $0.remove(mod, from: game) } }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Its files are deleted from the game. To keep it for later, turn it off instead.")
+        } message: { mod in
+            Text("Its files are deleted from the game. To keep it for later, turn it off instead." + (mod.canAddAgain ? "" : " Port can’t put this one back."))
         }
     }
 
@@ -57,17 +57,15 @@ struct ModsPanel: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(mod.name).font(.system(size: 13.5, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                Text(ByteCountFormatter.string(fromByteCount: mod.size, countStyle: .file) + (mod.canChange ? "" : " · A map, added by hand"))
+                Text(ByteCountFormatter.string(fromByteCount: mod.size, countStyle: .file) + (mod.detail.map { " · " + $0 } ?? ""))
                     .font(.system(size: 11.5)).foregroundStyle(Theme.dim)
             }
             .opacity(mod.isOn ? 1 : 0.55)
             Spacer(minLength: 8)
-            if mod.canChange {
-                Button { removing = mod } label: { Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
-                    .buttonStyle(.plain).help("Remove").accessibilityLabel("Remove \(mod.name)")
-                Toggle(mod.name, isOn: Binding(get: { mod.isOn }, set: { on in model.changeMods(of: game) { await $0.turn(mod, on: on, in: game) } }))
-                    .toggleStyle(.switch).controlSize(.small).labelsHidden()
-            }
+            Button { removing = mod } label: { Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("Remove").accessibilityLabel("Remove \(mod.name)")
+            Toggle(mod.name, isOn: Binding(get: { mod.isOn }, set: { on in model.changeMods(of: game) { await $0.turn(mod, on: on, in: game) } }))
+                .toggleStyle(.switch).controlSize(.small).labelsHidden()
         }
         .disabled(isChanging || waitsFor != nil)
         .padding(.horizontal, 14).padding(.vertical, 10)

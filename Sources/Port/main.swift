@@ -93,7 +93,7 @@ if let index = arguments.firstIndex(of: "--mods"), index + 2 < arguments.count, 
         default: print("No such mod, or nothing Port knows how to do."); exit(1)
         }
     } catch { print("failed: \(error.localizedDescription)"); exit(1) }
-    rules.mods(in: folder).forEach { print("\($0.id)\t\($0.isOn ? "on" : "off")\t\($0.size)\t\($0.name)\($0.canChange ? "" : "\t(by hand)")") }
+    rules.mods(in: folder).forEach { print("\($0.id)\t\($0.isOn ? "on" : "off")\t\($0.size)\t\($0.name)\($0.detail.map { "\t(\($0))" } ?? "")") }
     exit(0)
 }
 // Iridium 27's follow-ups, for rehearsing them with PORT_HOME: --iridium backup-size | remove-backup | remove-27

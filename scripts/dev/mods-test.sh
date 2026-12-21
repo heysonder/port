@@ -25,5 +25,13 @@ cp "$2" $C/gameinfo.gi; p mend >/dev/null; ok "mended after an update" 'grep -q 
 for i in 1 2 3 4 5; do p remove pak0$i >/dev/null; done; ok "gameinfo back to the byte" 'cmp $C/gameinfo.gi "$STOCK"'; ok "nothing of Port's left" '[[ -z $(ls -A $C/addons) ]]'
 cp "$3" $C/gameinfo.gi; mkdir -p $C/addons/maps; vpk $C/addons/maps/dl_hideout.vpk sol
 p add "$S/a/Red_Haze.vpk"; p remove pak01; ok "Project Sol untouched" 'cmp $C/gameinfo.gi "$SOL" && [[ -f $C/addons/maps/dl_hideout.vpk ]]'
+M=$C/addons/maps; vpk $M/dl_midtown.vpk sol2; touch $C/gameinfo.gi.project_sol_backup
+p | tee $W/o; ok "Project Sol is one mod" '[[ $(wc -l < $W/o) -eq 1 ]] && grep -q "maps.on.*Project Sol" $W/o'
+p off maps | tee $W/o; ok "maps off" '[[ -f $M/dl_midtown.vpk.off && -f $M/dl_hideout.vpk.off ]] && grep -q "maps.off" $W/o && cmp $C/gameinfo.gi "$SOL"'
+p on maps | tee $W/o; ok "maps on" '[[ -f $M/dl_midtown.vpk && -f $M/dl_hideout.vpk ]] && grep -q "maps.on" $W/o'
+cp "$STOCK" $C/gameinfo.gi; p mend | tee $W/o; ok "maps are off after an update" 'grep -q "maps.off" $W/o && cmp $C/gameinfo.gi "$STOCK"'
+p add "$S/a/Red_Haze.vpk" | tee $W/o; ok "and stay off when a mod is added" 'grep -q "maps.off" $W/o && grep -q "pak01.on" $W/o'
+p on maps | tee $W/o; ok "and can be turned on again" 'grep -q "maps.on" $W/o'; p remove pak01 >/dev/null; ok "still looked for" 'grep -q "added by Port" $C/gameinfo.gi'
+p off maps >/dev/null; ok "gameinfo back to the byte again" 'cmp $C/gameinfo.gi "$STOCK"'
 echo "SearchPaths { }" > $C/gameinfo.gi; p add "$S/a/Red_Haze.vpk" && echo "FAIL odd gameinfo accepted" || ok "odd gameinfo refused, nothing copied" '[[ ! -f $C/addons/pak01_dir.vpk ]]'
 echo "work folder: $W"

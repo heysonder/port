@@ -7,8 +7,10 @@ struct Mod: Identifiable, Hashable, Sendable {
     let name: String
     let size: Int64
     var isOn: Bool
-    /// False for one that Port shows and leaves alone.
-    var canChange = true
+    /// What there is to say about it besides its size.
+    var detail: String?
+    /// False for one that Port can turn off and remove, but couldn't put back.
+    var canAddAgain = true
 }
 
 /// How one game takes mods: which files, where they go, and what has to be told about them. Games have nothing in

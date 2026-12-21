@@ -9,6 +9,7 @@ struct DeadlockMods: ModRules {
 
     private static let offEnding = ".off"
     private static let recordName = "port-mods.json"
+    private static let mapsID = "maps"
 
     private func citadel(_ folder: URL) -> URL { folder.appendingPathComponent("game/citadel", isDirectory: true) }
     private func addons(_ folder: URL) -> URL { citadel(folder).appendingPathComponent("addons", isDirectory: true) }
@@ -42,7 +43,11 @@ struct DeadlockMods: ModRules {
     }
 
     private func files(of id: String, in folder: URL) -> [URL] {
-        names(in: addons(folder)).filter { number($0) == id }.map { addons(folder).appendingPathComponent($0) }
+        if id == Self.mapsID {
+            let place = addons(folder).appendingPathComponent("maps")
+            return names(in: place).filter { $0.lowercased().hasSuffix(".vpk") || $0.lowercased().hasSuffix(".vpk" + Self.offEnding) }.sorted().map { place.appendingPathComponent($0) }
+        }
+        return names(in: addons(folder)).filter { number($0) == id }.map { addons(folder).appendingPathComponent($0) }
     }
 
     func mods(in folder: URL) -> [Mod] {
@@ -53,16 +58,35 @@ struct DeadlockMods: ModRules {
             return Mod(id: id, name: note?.name ?? main.replacingOccurrences(of: Self.offEnding, with: ""),
                        size: files(of: id, in: folder).reduce(0) { $0 + size($1) }, isOn: !main.lowercased().hasSuffix(Self.offEnding))
         }
-        return numbered + maps(folder)
+        return numbered + (maps(folder).map { [$0] } ?? [])
     }
 
-    /// Whole maps that somebody put in by hand, as Project Sol's are. Port shows them and leaves them alone: a map has to
-    /// match the version of the game it is played with.
-    private func maps(_ folder: URL) -> [Mod] {
-        let place = addons(folder).appendingPathComponent("maps")
-        return names(in: place).filter { $0.lowercased().hasSuffix(".vpk") }.sorted().map {
-            Mod(id: "maps/" + $0, name: String($0.dropLast(4)), size: size(place.appendingPathComponent($0)), isOn: true, canChange: false)
-        }
+    /// Whole maps, which somebody put in by hand, as one mod: Project Sol is two of them, and they belong together. A map
+    /// has to match the version of the game it is played with, so after an update that made the game stop looking for
+    /// mods they are off, until they are turned on again.
+    private func maps(_ folder: URL) -> Mod? {
+        let files = self.files(of: Self.mapsID, in: folder)
+        guard !files.isEmpty else { return nil }
+        let isSol = FileManager.default.fileExists(atPath: citadel(folder).appendingPathComponent("gameinfo.gi.project_sol_backup").path)   // its installer leaves this
+        let names = files.map { $0.lastPathComponent.replacingOccurrences(of: Self.offEnding, with: "").replacingOccurrences(of: ".vpk", with: "") }
+        let isListed = (try? GameInfo(citadel(folder)))?.listsAddons ?? false
+        return Mod(id: Self.mapsID, name: isSol ? "Project Sol" : names.joined(separator: ", "), size: files.reduce(0) { $0 + size($1) },
+                   isOn: isListed && files.contains { !$0.lastPathComponent.lowercased().hasSuffix(Self.offEnding) },
+                   detail: files.count == 1 ? "Replaces a map" : "Replaces \(files.count) maps", canAddAgain: false)
+    }
+
+    /// Makes the game look for mods. If it had stopped, maps left from before the update stay off.
+    private func startLooking(_ folder: URL) throws {
+        guard let info = try GameInfo(citadel(folder)).listingAddons() else { return }
+        for map in files(of: Self.mapsID, in: folder) { try rename(map, on: false) }
+        try info.save()
+    }
+
+    private func rename(_ file: URL, on: Bool) throws {
+        let name = file.lastPathComponent, isOn = !name.lowercased().hasSuffix(Self.offEnding)
+        guard isOn != on else { return }
+        let new = on ? String(name.dropLast(Self.offEnding.count)) : name + Self.offEnding
+        try FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appendingPathComponent(new))
     }
 
     // MARK: Changing it
@@ -81,7 +105,7 @@ struct DeadlockMods: ModRules {
             }
         }
         // Looked at before anything is copied, so that a file Port can't work with leaves the game as it was.
-        let info = try GameInfo(citadel(folder)).listingAddons()
+        _ = try GameInfo(citadel(folder)).listingAddons()
         try FileManager.default.createDirectory(at: addons(folder), withIntermediateDirectories: true)
         let existing = names(in: addons(folder))
         let taken = Set(existing.compactMap(number))
@@ -105,7 +129,7 @@ struct DeadlockMods: ModRules {
                 notes[id] = Note(name: title, size: size(main))
             }
             try write(notes, folder)
-            try info?.save()
+            try startLooking(folder)
         } catch {
             copied.forEach { try? FileManager.default.removeItem(at: $0) }
             throw error
@@ -113,16 +137,16 @@ struct DeadlockMods: ModRules {
     }
 
     func turn(_ mod: Mod, on: Bool, in folder: URL) throws {
-        guard mod.canChange, let main = files(of: mod.id, in: folder).first(where: { $0.lastPathComponent.lowercased().hasPrefix(mod.id + "_dir") }) else { return }
         // Before the mod is on, so that it never says it is on in a game that doesn't look for it.
-        if on { try GameInfo(citadel(folder)).listingAddons()?.save() }
-        let to = addons(folder).appendingPathComponent("\(mod.id)_dir.vpk" + (on ? "" : Self.offEnding))
-        if to.lastPathComponent != main.lastPathComponent { try FileManager.default.moveItem(at: main, to: to) }
+        if on { try startLooking(folder) }
+        // One in parts is off when the file that lists them is.
+        for file in files(of: mod.id, in: folder) where mod.id == Self.mapsID || file.lastPathComponent.lowercased().hasPrefix(mod.id + "_dir") {
+            try rename(file, on: on)
+        }
         if !on { try stopLookingIfEmpty(folder) }
     }
 
     func remove(_ mod: Mod, from folder: URL) throws {
-        guard mod.canChange else { return }
         for file in files(of: mod.id, in: folder) { try FileManager.default.removeItem(at: file) }
         var notes = self.notes(folder)
         if notes.removeValue(forKey: mod.id) != nil { try write(notes, folder) }
@@ -132,7 +156,7 @@ struct DeadlockMods: ModRules {
     func mend(_ folder: URL) throws {
         let notes = self.notes(folder)
         guard !notes.isEmpty, mods(in: folder).contains(where: { $0.isOn && notes[$0.id] != nil }) else { return }
-        try GameInfo(citadel(folder)).listingAddons()?.save()
+        try startLooking(folder)
     }
 
     /// With no mod left on, `gameinfo.gi` goes back to how Valve wrote it, unless somebody else changed it.
