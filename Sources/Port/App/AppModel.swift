@@ -132,6 +132,7 @@ final class AppModel {
     var question: Question?
     private var quitWatch: Task<Void, Never>?
     private var steamHider: Task<Void, Never>?
+    private var steamRaiser: Task<Void, Never>?
     /// The person opened Steam, or Steam was let forward to ask something: its windows are left as Steam wants them.
     private var steamWasOpened = false
     private var steamBackTender: Task<Void, Never>?
@@ -213,32 +214,36 @@ final class AppModel {
     /// True while something is starting, so the window checks more often.
     var isBusy: Bool { !launchStarted.isEmpty || states.values.contains(.quitting) }
 
-    /// The answers on their way to Steam: which save to keep, for each game whose launch is being made again.
-    private var saveAnswers: [Int: SteamDoor.Keep] = [:]
-    /// The launches that Steam's log says are waiting to be told which save to keep.
-    private var saveConflicts: Set<Int> = []
+    /// The answers on their way to Steam about cloud saves, for each game whose launch is being made again.
+    private var cloudAnswers: [Int: SteamDoor.Reply] = [:]
+    /// The launches that Steam's log says have stopped at a question about cloud saves.
+    private var cloudQuestions: [Int: SteamDoor.CloudQuestion] = [:]
     /// What each game was last started with, to start it the same way again.
     private var startedWith: [Int: [String]] = [:]
     /// Whether the Steam that starts next has the door open, and whether the one running has. See `SteamDoor`.
     private var opensDoorNext = false
     private var doorIsOpen = false
 
-    /// A launch has stopped to be told which save to keep. The first time, Port asks. The second time is the launch
-    /// made again after the answer, with Steam's door open: the answer is handed over and the game starts.
-    private func askAboutSaves(_ game: Game) {
-        guard let keep = saveAnswers.removeValue(forKey: game.id) else {
+    /// A launch has stopped at a question about cloud saves. The first time, Port asks. The second time is the launch
+    /// made again after the answer, with Steam's door open: the answer is handed over and the game starts. A launch made
+    /// again can stop at the other question instead, which the answer isn't for: then Port asks that one.
+    private func askAboutCloud(_ game: Game, _ question: SteamDoor.CloudQuestion) {
+        guard let reply = cloudAnswers.removeValue(forKey: game.id), reply.question == question else {
             Task {
-                let times = await Task.detached { Steam.saveTimes(of: game.id) }.value
+                let times = question == .conflict ? await Task.detached { Steam.saveTimes(of: game.id) }.value : (mac: nil, cloud: nil)
                 guard launchStarted[game.id] != nil else { return }   // called off meanwhile
                 NSApp.activate()
-                open(.saveConflict(SaveConflict(game: game.id, name: game.name, mac: times.mac, cloud: times.cloud)))
+                switch question {
+                case .conflict: open(.saveConflict(SaveConflict(game: game.id, name: game.name, mac: times.mac, cloud: times.cloud)))
+                case .syncFailed: open(.syncFailed(game: game.id, name: game.name))
+                }
             }
             return
         }
         Task {
             for _ in 0..<10 {   // the door opens a little after Steam's log speaks
-                if let waiting = await SteamDoor.waiting().first(where: { $0.game == game.id && $0.isSaveConflict }) {
-                    if await SteamDoor.answer(waiting, keep: keep) { return }
+                if let waiting = await SteamDoor.waiting().first(where: { $0.game == game.id && $0.cloudQuestion == question }) {
+                    if await SteamDoor.answer(waiting, with: reply) { return }
                     break
                 }
                 try? await Task.sleep(for: .milliseconds(700))
@@ -248,17 +253,29 @@ final class AppModel {
         }
     }
 
-    /// The player chose a save. Steam only takes the answer through its door, and the door is only opened for
-    /// this: Steam is started again with it open and the launch is made again. With another game open, which a
-    /// restart would close, Steam's own window asks.
-    func answer(_ conflict: SaveConflict, keep: SteamDoor.Keep) {
+    /// The player answered. Steam only takes the answer through its door, and the door is only opened for this: Steam
+    /// is started again with it open and the launch is made again. With another game open, which a restart would
+    /// close, Steam's own window asks.
+    func answer(_ id: Int, with reply: SteamDoor.Reply) {
         closePanel()
-        let id = conflict.game
         guard launchStarted[id] != nil, let game = games.first(where: { $0.id == id }) else { return }
-        saveAnswers[id] = keep
-        if doorIsOpen { asksInSteam.insert(id); return askAboutSaves(game) }
-        guard openGames(except: id).isEmpty, let arguments = startedWith[id] else { saveAnswers[id] = nil; return showSteam() }
-        opensDoorNext = true
+        cloudAnswers[id] = reply
+        if doorIsOpen { asksInSteam.insert(id); return askAboutCloud(game, reply.question) }
+        if !launchAgain(id, openingDoor: true) { cloudAnswers[id] = nil; showSteam() }
+    }
+
+    /// Syncing failed and the player wants it tried again: with a Steam started afresh, as one that has lost its
+    /// connection fails every time. Should it fail again, Port asks again.
+    func syncAgain(_ id: Int) {
+        closePanel()
+        guard launchStarted[id] != nil else { return }
+        if !launchAgain(id, openingDoor: false) { showSteam() }
+    }
+
+    /// Restarts Steam and makes a launch again as it was made. False when that would close another game.
+    private func launchAgain(_ id: Int, openingDoor: Bool) -> Bool {
+        guard openGames(except: id).isEmpty, let arguments = startedWith[id] else { return false }
+        opensDoorNext = openingDoor
         asksInSteam.remove(id)
         askedOfRunningSteam[id] = nil
         askedAgain[id] = nil
@@ -274,16 +291,17 @@ final class AppModel {
             await runSteam(arguments)
         }
         states[id] = .starting("Restarting Steam…")
+        return true
     }
 
-    func askInSteam(_ conflict: SaveConflict) {
+    func askInSteam() {
         closePanel()
         showSteam()
     }
 
     /// The panel was closed without an answer: Port stops waiting for the launch.
-    func dontPlay(_ conflict: SaveConflict) {
-        guard !isDemo, let game = games.first(where: { $0.id == conflict.game }) else { return }
+    func dontPlay(_ id: Int) {
+        guard !isDemo, let game = games.first(where: { $0.id == id }) else { return }
         if doorIsOpen {
             Task { if let waiting = await SteamDoor.waiting().first(where: { $0.game == game.id }) { await SteamDoor.cancel(waiting) } }
         }
@@ -330,10 +348,10 @@ final class AppModel {
         setup.refresh()
         guard setup.isComplete else { return }
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
-        let (scanned, snapshot, questions, heard, conflicts) = await Task.detached(priority: .utility) {
-            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed), Steam.launchesWithSaveConflict(handed))
+        let (scanned, snapshot, questions, heard, aboutCloud) = await Task.detached(priority: .utility) {
+            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed), Steam.launchesWithCloudQuestion(handed))
         }.value
-        saveConflicts = conflicts
+        cloudQuestions = aboutCloud
         let found = keepingBrieflyMissing(scanned)
         if found != games {
             games = found
@@ -467,7 +485,7 @@ final class AppModel {
                 if questions.contains(id) {
                     // Steam won't go on until this is answered, so stop hiding it. Once is enough: it may be moved aside.
                     if asksInSteam.insert(id).inserted {
-                        if settings.asksForSteam, saveConflicts.contains(id) { askAboutSaves(game) } else { showSteam() }
+                        if settings.asksForSteam, let question = cloudQuestions[id] { askAboutCloud(game, question) } else { showSteam() }
                     }
                     launchStarted[id] = now
                     states[id] = .starting("Steam needs an answer")
@@ -632,10 +650,13 @@ final class AppModel {
         askedAgain[game.id] = nil
         sawSteam.remove(game.id)
         asksInSteam.remove(game.id)
-        saveAnswers[game.id] = nil
+        cloudAnswers[game.id] = nil
         // Settings reach games through Steam's environment, so a Steam that Port didn't start with the
-        // current ones has to be restarted first.
-        let restart = engineIsRunning && (!sessionIsCurrent || accepted != nil)
+        // current ones has to be restarted first. So does one that has been signed out from elsewhere, unless that
+        // would close another game: it doesn't sign in again by itself, and the game would start without Steam.
+        let signedOut = engineIsRunning && openGames(except: game.id).isEmpty && Steam.wasSignedOutElsewhere
+        if signedOut { Steam.note("port: Steam was signed out by a sign-in elsewhere, so it is started again") }
+        let restart = engineIsRunning && (!sessionIsCurrent || accepted != nil || signedOut)
         if restart { restartsSteam.insert(game.id) } else { restartsSteam.remove(game.id) }
         states[game.id] = starting(game.id, at: steamIsRunning && !restart ? .game : .steam)
         let quiet = settings.keepSteamInBackground && Steam.hasSignedIn
@@ -1299,6 +1320,7 @@ final class AppModel {
         let hider = Engine.keepHidden()
         defer { hider.cancel() }
         await Cellar.replaceOlderEngine()
+        IconStore.nameSteam()
         Task.detached(priority: .utility) { _ = IconStore.refreshPrograms() }   // programs a game installed since
         if EngineKind.active == .iridium27 { await Task.detached { Cellar.replaceOlderIridium27() }.value }
         await Task.detached { Cellar.adoptUserName() }.value
@@ -1318,12 +1340,40 @@ final class AppModel {
         // Steam leaves the Dock while it is hidden, and macOS won't unhide an app that isn't in the Dock on
         // another app's say-so. The engine listens for this and unhides Steam itself.
         DistributedNotificationCenter.default().postNotificationName(.init("PortShowSteam"), object: nil, userInfo: nil, deliverImmediately: true)
+        bringSteamForward()
+    }
+
+    /// Puts Steam's window in front once it is there. Being let out of hiding isn't enough: the add-on turned down
+    /// Steam's own wish to come forward while its windows were kept back, Steam doesn't ask twice, and macOS only lets
+    /// the app in front, which is Port, hand that place over. Without this a question of Steam's sat behind Port's
+    /// window with nothing but a new Dock icon to tell of it. Does nothing while the person is in another app.
+    private func bringSteamForward() {
+        steamRaiser?.cancel()
+        steamRaiser = Task {
+            let end = Date().addingTimeInterval(20)
+            while !Task.isCancelled, Date() < end {
+                if NSApp.isActive {
+                    let ready = await Task.detached(priority: .userInitiated) {
+                        Engine.snapshot(noOlderThan: 1).steam.filter { Engine.hasWindow([$0]) }
+                    }.value
+                    guard !Task.isCancelled else { return }
+                    if NSApp.isActive, let app = Engine.apps().first(where: { ready.contains($0.processIdentifier) }) {
+                        NSApp.yieldActivation(to: app)
+                        app.activate(from: .current, options: .activateAllWindows)
+                    }
+                } else if steamApps().contains(where: \.isActive) {
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+        }
     }
 
     /// While a game starts, Steam would otherwise flash its window; keep its apps hidden for a while. On Iridium 27
     /// the add-on keeps Steam's windows from showing at all meanwhile, and from bringing Steam back out of hiding.
     private func keepSteamHidden(for duration: Duration) {
         steamHider?.cancel()
+        steamRaiser?.cancel()
         steamWasOpened = false
         Steam.holdWindowsBack()
         tendSteamWindows()

@@ -389,7 +389,7 @@ private struct AdvancedSettings: View {
             Section("Experiments") {
                 Toggle(isOn: $model.settings.asksForSteam) {
                     Text("Ask Steam's questions in Port")
-                    Text("When a game has two different saves, Port asks which to keep instead of showing Steam's window. Steam restarts once to take the answer.")
+                    Text("When a game has two different saves, or they can't be synced, Port asks what to do instead of showing Steam's window. Steam restarts once to take the answer.")
                 }
                 // Both engines: on Iridium 27 (patch 0128) it is the two frames in hand; its mouse is Wine's own.
                 Toggle(isOn: $model.settings.competitive) {

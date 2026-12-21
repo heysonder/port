@@ -10,6 +10,8 @@ enum Panel: Equatable {
     case agreements(game: Int, name: String, list: [Agreement])
     /// Which of a game's two saves to keep, asked for Steam.
     case saveConflict(SaveConflict)
+    /// A game's saves couldn't be synced, asked for Steam.
+    case syncFailed(game: Int, name: String)
 }
 
 extension AppModel {
@@ -70,6 +72,7 @@ struct PanelView: View {
         case .update(let update): UpdatePanel(update: update)
         case .agreements(let game, let name, let list): AgreementPanel(game: game, name: name, list: list)
         case .saveConflict(let conflict): SaveConflictPanel(conflict: conflict)
+        case .syncFailed(let game, let name): SyncFailedPanel(game: game, name: name)
         }
     }
 }

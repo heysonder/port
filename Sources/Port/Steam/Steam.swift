@@ -102,8 +102,19 @@ enum Steam {
         return time >= start.addingTimeInterval(-2)
     }
 
-    private static func recentLog() -> String? {
-        guard let file = try? FileHandle(forReadingFrom: Paths.steam.appendingPathComponent("logs/console_log.txt")) else { return nil }
+    /// Whether the running Steam has been signed out by the same account signing in somewhere else, which Steam for Mac
+    /// on this Mac does as it starts. Steam stays signed out after that until it is started again: cloud saves don't
+    /// sync, and games find no Steam to connect to.
+    static var wasSignedOutElsewhere: Bool { recentLog("connection_log.txt").map(isSignedOutElsewhere) ?? false }
+
+    /// Told from the last sign-in or sign-out in Steam's connection log.
+    static func isSignedOutElsewhere(log: String) -> Bool {
+        let last = log.split(whereSeparator: \.isNewline).last { $0.contains("RecvMsgClientLoggedOff(") || $0.contains("RecvMsgClientLogOnResponse(") }
+        return last.map { $0.contains("RecvMsgClientLoggedOff(") && $0.contains("Session Replaced") } ?? false
+    }
+
+    private static func recentLog(_ name: String = "console_log.txt") -> String? {
+        guard let file = try? FileHandle(forReadingFrom: Paths.steam.appendingPathComponent("logs/\(name)")) else { return nil }
         defer { try? file.close() }
         let end = (try? file.seekToEnd()) ?? 0
         try? file.seek(toOffset: end > 65536 ? end - 65536 : 0)
@@ -123,20 +134,26 @@ enum Steam {
         guard let line = log.split(whereSeparator: \.isNewline).last(where: { $0.contains("GameAction [AppID \(id),") }),
               line.contains("waiting for user response") else { return false }
         guard let time = logTime.date(from: String(line.dropFirst().prefix(19))) else { return false }
-        return time >= start.addingTimeInterval(-2) && now.timeIntervalSince(time) > (line.contains(saveConflictMark) ? 0 : 5)
+        return time >= start.addingTimeInterval(-2) && now.timeIntervalSince(time) > (cloudQuestion(in: line) != nil ? 0 : 5)
     }
 
-    /// How Steam's log names a launch that has stopped because the save here and the one in Steam Cloud disagree.
-    private static let saveConflictMark = "SynchronizingCloud \"cloudconflict\""
+    /// The question about cloud saves that a line of Steam's log says a launch has stopped at, if it does.
+    private static func cloudQuestion(in line: some StringProtocol) -> SteamDoor.CloudQuestion? {
+        guard line.contains("waiting for user response") else { return nil }
+        return SteamDoor.CloudQuestion.allCases.first { line.contains("SynchronizingCloud \"\($0.rawValue)\"") }
+    }
 
-    /// Of the launches waiting for an answer, the ones waiting to be told which save to keep.
-    static func launchesWithSaveConflict(_ launches: [Int: Date]) -> Set<Int> {
-        guard !launches.isEmpty, let log = recentLog() else { return [] }
-        return Set(launches.filter { id, start in
+    /// Of the launches waiting for an answer, the ones stopped at a question about cloud saves, and which.
+    static func launchesWithCloudQuestion(_ launches: [Int: Date]) -> [Int: SteamDoor.CloudQuestion] {
+        guard !launches.isEmpty, let log = recentLog() else { return [:] }
+        var found: [Int: SteamDoor.CloudQuestion] = [:]
+        for (id, start) in launches {
             guard let line = log.split(whereSeparator: \.isNewline).last(where: { $0.contains("GameAction [AppID \(id),") }),
-                  line.contains(saveConflictMark), let time = logTime.date(from: String(line.dropFirst().prefix(19))) else { return false }
-            return time >= start.addingTimeInterval(-2)
-        }.keys)
+                  let question = cloudQuestion(in: line), let time = logTime.date(from: String(line.dropFirst().prefix(19))),
+                  time >= start.addingTimeInterval(-2) else { continue }
+            found[id] = question
+        }
+        return found
     }
 
     /// When a game's saves were last changed on this Mac and in Steam Cloud, from the record Steam keeps of each

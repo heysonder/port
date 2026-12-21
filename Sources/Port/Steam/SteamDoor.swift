@@ -9,7 +9,7 @@ import Foundation
 /// Every program on this Mac can use the door while it is open, and Steam has no narrower one. So it is kept shut:
 /// Port learns of a question from Steam's log, asks in its own window, and only then starts Steam again with the
 /// door open, to hand over the answer. The Steam after that one starts with the door shut again. See
-/// `AppModel.answer(_:keep:)`.
+/// `AppModel.answer(_:with:)`.
 enum SteamDoor {
     /// A launch that has stopped for an answer.
     struct Waiting: Equatable, Sendable {
@@ -20,11 +20,27 @@ enum SteamDoor {
         /// What about it, such as `cloudconflict`.
         let details: String
 
-        var isSaveConflict: Bool { request == "SynchronizingCloud" && details == "cloudconflict" }
+        var cloudQuestion: CloudQuestion? { request == "SynchronizingCloud" ? CloudQuestion(rawValue: details) : nil }
     }
 
-    /// What can be said to a save conflict. The names are Steam's.
-    enum Keep: String, Sendable { case mac = "KeepLocal", cloud = "KeepRemote" }
+    /// What Steam stops a launch to ask about cloud saves, as far as Port can ask it instead. The names are Steam's.
+    enum CloudQuestion: String, CaseIterable, Sendable {
+        /// The save on this Mac and the one in Steam Cloud disagree.
+        case conflict = "cloudconflict"
+        /// Steam Cloud couldn't be reached, or a file couldn't be copied: "Unable to Sync".
+        case syncFailed = "syncfailed"
+    }
+
+    /// What can be said to those. The names are Steam's.
+    enum Reply: String, Sendable {
+        case keepMac = "KeepLocal", keepCloud = "KeepRemote"
+        /// Play without syncing.
+        case playAnyway = "IgnoreCloud"
+
+        /// The question this answers. Steam takes any reply to either, and "play anyway" must never settle a conflict
+        /// the player hasn't been asked about.
+        var question: CloudQuestion { self == .playAnyway ? .syncFailed : .conflict }
+    }
 
     private static var marker: URL { Paths.steam.appendingPathComponent(".cef-enable-remote-debugging") }
     private static let address = "http://127.0.0.1:8080/json"
@@ -54,9 +70,9 @@ enum SteamDoor {
         }
     }
 
-    /// Tells Steam which save to keep, and the launch goes on. False when Steam could not be told.
-    static func answer(_ waiting: Waiting, keep: Keep) async -> Bool {
-        await evaluate("SteamClient.Apps.ContinueGameAction(\(waiting.action), '\(keep.rawValue)'), 'told'") as? String == "told"
+    /// Hands Steam the answer, and the launch goes on. False when Steam could not be told.
+    static func answer(_ waiting: Waiting, with reply: Reply) async -> Bool {
+        await evaluate("SteamClient.Apps.ContinueGameAction(\(waiting.action), '\(reply.rawValue)'), 'told'") as? String == "told"
     }
 
     /// Calls the launch off, as Cancel in Steam's own window does.
