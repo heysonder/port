@@ -105,12 +105,18 @@ enum Steam {
     /// Whether the running Steam has been signed out by the same account signing in somewhere else, which Steam for Mac
     /// on this Mac does as it starts. Steam stays signed out after that until it is started again: cloud saves don't
     /// sync, and games find no Steam to connect to.
-    static var wasSignedOutElsewhere: Bool { recentLog("connection_log.txt").map(isSignedOutElsewhere) ?? false }
+    /// - Parameter start: when the running Steam was started, if Port knows. The log goes on from one Steam to the next,
+    ///   and one that is still signing in has nothing newer in it than how the last one ended.
+    static func wasSignedOutElsewhere(since start: Date?) -> Bool {
+        recentLog("connection_log.txt").map { isSignedOutElsewhere(since: start, log: $0) } ?? false
+    }
 
     /// Told from the last sign-in or sign-out in Steam's connection log.
-    static func isSignedOutElsewhere(log: String) -> Bool {
+    static func isSignedOutElsewhere(since start: Date?, log: String) -> Bool {
         let last = log.split(whereSeparator: \.isNewline).last { $0.contains("RecvMsgClientLoggedOff(") || $0.contains("RecvMsgClientLogOnResponse(") }
-        return last.map { $0.contains("RecvMsgClientLoggedOff(") && $0.contains("Session Replaced") } ?? false
+        guard let last, last.contains("RecvMsgClientLoggedOff("), last.contains("Session Replaced") else { return false }
+        guard let start else { return true }
+        return logTime.date(from: String(last.dropFirst().prefix(19))).map { $0 >= start.addingTimeInterval(-2) } ?? false
     }
 
     private static func recentLog(_ name: String = "console_log.txt") -> String? {

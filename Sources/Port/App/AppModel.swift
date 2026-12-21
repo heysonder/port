@@ -654,7 +654,7 @@ final class AppModel {
         // Settings reach games through Steam's environment, so a Steam that Port didn't start with the
         // current ones has to be restarted first. So does one that has been signed out from elsewhere, unless that
         // would close another game: it doesn't sign in again by itself, and the game would start without Steam.
-        let signedOut = engineIsRunning && openGames(except: game.id).isEmpty && Steam.wasSignedOutElsewhere
+        let signedOut = engineIsRunning && openGames(except: game.id).isEmpty && Steam.wasSignedOutElsewhere(since: steamStarted)
         if signedOut { Steam.note("port: Steam was signed out by a sign-in elsewhere, so it is started again") }
         let restart = engineIsRunning && (!sessionIsCurrent || accepted != nil || signedOut)
         if restart { restartsSteam.insert(game.id) } else { restartsSteam.remove(game.id) }
