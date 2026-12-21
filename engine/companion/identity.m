@@ -177,12 +177,20 @@ static void dockWhileShown(CFNotificationCenterRef center, void *observer, CFNot
     }] forMode:NSRunLoopCommonModes];
 }
 
+// Steam's own helper is named in that list too, for the Dock's label. The engine already keeps it in the Dock only while
+// it has a window to show (port_watchWindows), and two of them deciding would undo each other.
+static BOOL isSteamHelper(void)
+{
+    const char *path = *_NSGetArgc() > 1 ? (*_NSGetArgv())[1] : NULL;
+    return path && strcasestr(path, "\\steamwebhelper.exe") != NULL;
+}
+
 static void startIridium27(void)
 {
     @autoreleasepool { programKey(); setBundleName(gameFolder() ?: programName()); }   // now, from the command line as it came: the engine rewrites it later
     startIconByName();
     BOOL helper = NO;
-    @autoreleasepool { helper = !gameFolder() && programName() != nil; }
+    @autoreleasepool { helper = !gameFolder() && programName() != nil && !isSteamHelper(); }
     if (helper) CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &without_observer, dockWhileShown,
                                                 CFSTR("NSApplicationDidFinishLaunchingNotification"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     if (!getenv("PORT_GAME_IDS")) return;

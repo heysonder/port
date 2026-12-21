@@ -44,7 +44,7 @@ enum IconStore {
         let files = FileManager.default, drive = Paths.cellar.appendingPathComponent("drive_c")
         try? files.createDirectory(at: Paths.icons, withIntermediateDirectories: true)
         let tool = IconComposer.tool == nil ? "drawn" : "layered", style = style
-        var names: [String] = [], changed = false
+        var names = steamNames, changed = false
         for top in ["Program Files", "Program Files (x86)"] {
             let root = drive.appendingPathComponent(top)
             guard let walker = files.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey], options: [.skipsHiddenFiles]) else { continue }
@@ -61,9 +61,29 @@ enum IconStore {
                 changed = updateProgram("program-\(key)", "\(version) \(tool) \(style) \(size)") { picture(inside: file).flatMap { rendered($0) } } || changed
             }
         }
-        let list = Paths.icons.appendingPathComponent("programs.txt"), text = names.sorted().joined(separator: "\n") + "\n"
-        if (try? String(contentsOf: list, encoding: .utf8)) != text { try? text.write(to: list, atomically: true, encoding: .utf8) }
+        let text = names.sorted().joined(separator: "\n") + "\n"
+        if (try? String(contentsOf: programList, encoding: .utf8)) != text { try? text.write(to: programList, atomically: true, encoding: .utf8) }
         return changed
+    }
+
+    private static var programList: URL { Paths.icons.appendingPathComponent("programs.txt") }
+
+    /// The lines for Steam's browser helper, which owns every window Steam shows. Iridium 27 runs a program from a copy
+    /// of its loader named as the list says, and the Dock calls it by that; without a line it says "wine". The name is
+    /// the one the engine gives it everywhere else, which tells it from Steam for Mac. Which of the two folders Steam
+    /// runs it from depends on the Windows version it sees, and neither is there before Steam's first update.
+    private static var steamNames: [String] {
+        ["cef.win64", "cef.win7x64"].map { "\(programKey("c:\\Program Files (x86)\\Steam\\bin\\cef\\\($0)\\steamwebhelper.exe"))\tSteam (Port)" }
+    }
+
+    /// Puts Steam's lines in the list at once, for a Steam about to start: `refreshPrograms` looks through every
+    /// program first and can finish after Steam is up.
+    static func nameSteam() {
+        let lines = ((try? String(contentsOf: programList, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        let missing = steamNames.filter { !lines.contains($0) }
+        guard !missing.isEmpty else { return }
+        try? FileManager.default.createDirectory(at: Paths.icons, withIntermediateDirectories: true)
+        try? ((lines + missing).sorted().joined(separator: "\n") + "\n").write(to: programList, atomically: true, encoding: .utf8)
     }
 
     /// FNV-1a, 64 bits, of the Windows path in lower case, in hex: engine/companion/icon.m works it out the same way.

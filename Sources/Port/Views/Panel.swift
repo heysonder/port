@@ -11,6 +11,8 @@ enum Panel: Equatable {
     /// Which of a game's two saves to keep, asked for Steam.
     case saveConflict(SaveConflict)
     case mods(Game)
+    /// A game's saves couldn't be synced, asked for Steam.
+    case syncFailed(game: Int, name: String)
 }
 
 extension AppModel {
@@ -73,6 +75,7 @@ struct PanelView: View {
         case .agreements(let game, let name, let list): AgreementPanel(game: game, name: name, list: list)
         case .saveConflict(let conflict): SaveConflictPanel(conflict: conflict)
         case .mods(let game): ModsPanel(game: model.games.first { $0.id == game.id } ?? game)   // as it is now
+        case .syncFailed(let game, let name): SyncFailedPanel(game: game, name: name)
         }
     }
 }

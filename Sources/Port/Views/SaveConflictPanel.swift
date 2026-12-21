@@ -7,7 +7,7 @@ struct SaveConflictPanel: View {
     let conflict: SaveConflict
 
     @State private var icon: CGImage?
-    @State private var chosen: SteamDoor.Keep?
+    @State private var chosen: SteamDoor.Reply?
     /// Whether one of the buttons dealt with it. Closing the panel any other way calls the launch off, so that it
     /// isn't left waiting behind a question nobody can see.
     @State private var settled = false
@@ -28,21 +28,21 @@ struct SaveConflictPanel: View {
                     }
                 }
                 HStack(spacing: 12) {
-                    choice(.mac, symbol: "laptopcomputer", title: "This Mac", date: conflict.mac)
-                    choice(.cloud, symbol: "icloud", title: "Steam Cloud", date: conflict.cloud)
+                    choice(.keepMac, symbol: "laptopcomputer", title: "This Mac", date: conflict.mac)
+                    choice(.keepCloud, symbol: "icloud", title: "Steam Cloud", date: conflict.cloud)
                 }
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(28)
         } buttons: {
-            Button("Ask in Steam") { settled = true; model.askInSteam(conflict) }.buttonStyle(QuietButton(large: true))
+            Button("Ask in Steam") { settled = true; model.askInSteam() }.buttonStyle(QuietButton(large: true))
         }
         .task { icon = await Task.detached { [game = conflict.game] in GameShortcuts.icon(for: game, side: 112) }.value }
         .onAppear { chosen = conflict.newer }
-        .onDisappear { if !settled { model.dontPlay(conflict) } }
+        .onDisappear { if !settled { model.dontPlay(conflict.game) } }
     }
 
-    private func choice(_ keep: SteamDoor.Keep, symbol: String, title: String, date: Date?) -> some View {
+    private func choice(_ keep: SteamDoor.Reply, symbol: String, title: String, date: Date?) -> some View {
         let isChosen = chosen == keep
         return Button { chosen = keep } label: {
             VStack(alignment: .leading, spacing: 10) {
@@ -74,8 +74,8 @@ struct SaveConflictPanel: View {
     }
 
     private var play: some View {
-        Button(chosen == .cloud ? "Play with Cloud Save" : "Play with Mac Save") {
-            if let chosen { settled = true; model.answer(conflict, keep: chosen) }
+        Button(chosen == .keepCloud ? "Play with Cloud Save" : "Play with Mac Save") {
+            if let chosen { settled = true; model.answer(conflict.game, with: chosen) }
         }
         .buttonStyle(SolidButton()).keyboardShortcut(.defaultAction).disabled(chosen == nil)
     }
@@ -89,8 +89,8 @@ struct SaveConflict: Equatable {
     let cloud: Date?
 
     /// Nil when Steam gave no times, or the same one twice: then nothing is chosen for the player.
-    var newer: SteamDoor.Keep? {
+    var newer: SteamDoor.Reply? {
         guard let mac, let cloud, mac != cloud else { return nil }
-        return mac > cloud ? .mac : .cloud
+        return mac > cloud ? .keepMac : .keepCloud
     }
 }
