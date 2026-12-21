@@ -24,9 +24,11 @@ struct DeadlockMods: ModRules {
     }
 
     private func write(_ notes: [String: Note], _ folder: URL) throws {
+        let record = addons(folder).appendingPathComponent(Self.recordName)
+        if notes.isEmpty { return try FileManager.default.removeItem(at: record) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(notes).write(to: addons(folder).appendingPathComponent(Self.recordName), options: .atomic)
+        try encoder.encode(notes).write(to: record, options: .atomic)
     }
 
     private func names(in url: URL) -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? [] }
