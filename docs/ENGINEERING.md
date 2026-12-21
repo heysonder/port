@@ -221,5 +221,7 @@ macOS presents no frames otherwise.
   (Steam app 1671340). It clicks through the game's menus from inside Wine, since macOS blocks synthetic clicks.
 - `launch-test.sh <app id> <exe> <launches>` opens and closes a game over and over and records any launch that hangs
   before its window appears. It waits for the Mac to be idle and stops when someone touches it.
+- `mods-test.sh <Port> <gameinfo.gi> <edited gameinfo.gi>` tries adding, turning off and removing Deadlock mods in a made-up
+  game folder.
 - `menu-test.sh <app id> <exe> <seconds to load> <key> <presses>` opens and closes a game's menu and reports how evenly
   the frames around each press were drawn.
