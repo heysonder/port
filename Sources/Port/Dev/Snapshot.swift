@@ -67,6 +67,7 @@ enum Snapshot {
                                                      name: Library.scan().first { $0.id == app }?.name ?? "Game",
                                                      mac: Date().addingTimeInterval(-52 * 60), cloud: Date().addingTimeInterval(-26 * 3600)))
         }
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_MODS"] != nil, let game = model.viewedGame { model.panel = .mods(game) }   // with --game
         if let app = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_AGREEMENTS"].flatMap(Int.init) {   // a game's license panel
             model.panel = .agreements(game: app, name: Library.scan().first { $0.id == app }?.name ?? "Game", list: Agreements.all(for: app))
         }

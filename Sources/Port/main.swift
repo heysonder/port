@@ -77,6 +77,25 @@ if let index = arguments.firstIndex(of: "--agreements"), index + 1 < arguments.c
     }
     exit(0)
 }
+// A game's mods, in any copy of its folder: --mods <app id> <folder> [add <file> | on <mod> | off <mod> | remove <mod> | mend]
+if let index = arguments.firstIndex(of: "--mods"), index + 2 < arguments.count, let rules = Int(arguments[index + 1]).flatMap(ModGames.rules) {
+    let folder = URL(fileURLWithPath: arguments[index + 2], isDirectory: true)
+    let action = arguments.dropFirst(index + 3).first, subject = arguments.dropFirst(index + 4).first
+    let mod = rules.mods(in: folder).first { $0.id == subject }
+    do {
+        switch (action, subject, mod) {
+        case ("add", let file?, _): try rules.add(URL(fileURLWithPath: file), to: folder)
+        case ("on", _, let mod?): try rules.turn(mod, on: true, in: folder)
+        case ("off", _, let mod?): try rules.turn(mod, on: false, in: folder)
+        case ("remove", _, let mod?): try rules.remove(mod, from: folder)
+        case ("mend", _, _): try rules.mend(folder)
+        case (nil, _, _): break
+        default: print("No such mod, or nothing Port knows how to do."); exit(1)
+        }
+    } catch { print("failed: \(error.localizedDescription)"); exit(1) }
+    rules.mods(in: folder).forEach { print("\($0.id)\t\($0.isOn ? "on" : "off")\t\($0.size)\t\($0.name)\($0.canChange ? "" : "\t(by hand)")") }
+    exit(0)
+}
 // Iridium 27's follow-ups, for rehearsing them with PORT_HOME: --iridium backup-size | remove-backup | remove-27
 if let index = arguments.firstIndex(of: "--iridium"), index + 1 < arguments.count {
     switch arguments[index + 1] {

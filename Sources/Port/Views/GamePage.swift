@@ -55,6 +55,7 @@ struct GamePage: View {
             }
         }
         .onAppear { if let known = GameAccent.known[game.id] { accent = known } }
+        .takesMods(for: game, when: offer == nil && game.isInstalled)
         .toolbarBackground(.visible, for: .windowToolbar)   // the bar stays, with the banner behind it
         .confirmationDialog("Uninstall \(game.name)?", isPresented: $confirmsUninstall) {
             Button("Uninstall", role: .destructive) { model.delete(game) }
@@ -68,6 +69,7 @@ struct GamePage: View {
             report = PlayReport.load(for: game.id)
             details = await GameDetails.load(for: game.id)
         }
+        .task(id: game.id) { await model.mods.look(at: game) }
         .task(id: game.id) {
             posts = News.kept(for: game.id) ?? []   // shown at once when it was fetched before
             let found = await News.recentPosts(of: game.id)
@@ -132,6 +134,7 @@ struct GamePage: View {
             ("Reviews", offer?.reviews),
             ("Size", offer == nil ? nil : owned?.sizeLabel),
             (Self.onThisMac, game.sizeOnDisk > 0 ? game.sizeLabel : nil),
+            (Self.mods, offer == nil && game.sizeOnDisk > 0 ? model.mods.summary(for: game.id) : nil),
             ("Genre", joined(details.genres)),
         ] + makers + [
             (details.isUnreleased ? "Coming" : "Released", details.released),
@@ -142,6 +145,8 @@ struct GamePage: View {
                     Text(row.0).font(.system(size: 11.5)).foregroundStyle(Theme.dim)
                     if row.0 == Self.onThisMac {
                         storage(row.1 ?? "")
+                    } else if row.0 == Self.mods {
+                        modsButton(row.1 ?? "")
                     } else {
                         Text(row.1 ?? "").font(.system(size: 13, weight: .medium)).lineLimit(2)
                     }
@@ -160,6 +165,20 @@ struct GamePage: View {
     }
 
     private static let onThisMac = "On this Mac"
+    private static let mods = "Mods"
+
+    /// How many mods the game has, which opens them.
+    private func modsButton(_ summary: String) -> some View {
+        Button { model.open(.mods(game)) } label: {
+            HStack(spacing: 5) {
+                Text(summary).font(.system(size: 13, weight: .medium))
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Add mods, or turn them on and off")
+    }
 
     /// The game's size, which opens what can be done with its files.
     private func storage(_ size: String) -> some View {

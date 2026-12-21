@@ -102,6 +102,10 @@ The app is Swift and SwiftUI, and is the only part most people see.
 - **Installing** (`Cellar.requestInstall`). See below: Port leaves Steam a note and Steam does the download.
 - **The pages** (`Store`, `News`, `Achievements`, `Artwork`). Descriptions, pictures and news come from Steam's public
   store pages; achievements and play time from Steam's files.
+- **Mods** (`Mods`, `ModRules`). A game Port has rules for has a Mods entry on its page, and takes mods dropped there.
+  Each game's rules are a type of their own, listed in `ModGames`; Deadlock's (`DeadlockMods`) copies `.vpk` files into
+  `game/citadel/addons` and lists that folder in `gameinfo.gi` with lines marked as Port's (`GameInfo`). An update of
+  the game can undo that, so Port looks again whenever it looks at the library. Nothing in a download is ever run.
 - **Updates** (`Updater`). Port asks GitHub for the latest release and checks its signature before installing it.
 
 ## 7. The add-on beside each game
@@ -164,6 +168,7 @@ Sources/Port/
   main.swift            the app's window, plus two developer entry points (--snapshot, --setup)
   App/                  AppModel (state and actions), Settings
   Engine/               running Wine, first-run setup, registry settings, cellar housekeeping
+  Mods/                 adding mods to games, with rules for each game
   Steam/                talking to Steam, reading its library, poster art, store search
   Views/                the window: library, setup, settings and install popovers
   Support/              file locations, running other programs

@@ -15,6 +15,7 @@ final class AppModel {
     }
 
     let setup = SetupModel()
+    let mods = Mods()
     private(set) var games: [Game] = []
     private(set) var states: [Int: GameState] = [:]
     private(set) var steamIsRunning = false
@@ -354,6 +355,14 @@ final class AppModel {
             awaitingSession = false
         }
         updateStates(snapshot, questions: questions, heard: heard)
+        // Also while a game is only starting: Steam may have updated it a moment ago, and it hasn't read its files yet.
+        await mods.mend(games.filter { game in
+            guard game.isInstalled, !game.isUpdating else { return false }
+            switch states[game.id] {
+            case nil, .starting: return true
+            case .playing, .quitting, .stuck: return false
+            }
+        })
         watchExits(snapshot)
         GameMode.set(states.values.contains(.playing))
         updateDiscord()

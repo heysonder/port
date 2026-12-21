@@ -10,6 +10,7 @@ enum Panel: Equatable {
     case agreements(game: Int, name: String, list: [Agreement])
     /// Which of a game's two saves to keep, asked for Steam.
     case saveConflict(SaveConflict)
+    case mods(Game)
 }
 
 extension AppModel {
@@ -61,6 +62,7 @@ struct PanelFrame<Content: View, Buttons: View>: View {
 }
 
 struct PanelView: View {
+    @Environment(AppModel.self) private var model
     let panel: Panel
 
     var body: some View {
@@ -70,6 +72,7 @@ struct PanelView: View {
         case .update(let update): UpdatePanel(update: update)
         case .agreements(let game, let name, let list): AgreementPanel(game: game, name: name, list: list)
         case .saveConflict(let conflict): SaveConflictPanel(conflict: conflict)
+        case .mods(let game): ModsPanel(game: model.games.first { $0.id == game.id } ?? game)   // as it is now
         }
     }
 }
