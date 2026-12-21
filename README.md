@@ -2,7 +2,7 @@
 
 Play Windows Steam games on your Mac.
 
-![beta](https://img.shields.io/badge/status-beta-orange) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue) ![AI was used](https://img.shields.io/badge/AI-was%20used-8A2BE2)
+![beta](https://img.shields.io/badge/status-beta-orange) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
 
 ![Port's Home page](docs/images/home.png)
 
@@ -59,6 +59,8 @@ while they run. Nothing is emulated, and Windows is never installed.
 - **[Building and releasing](docs/RELEASING.md)**
 
 ## Credits
+
+Made by Chase, built with [Claude](https://claude.com).
 
 Port is a small layer on a great deal of other people's work. Thank you to:
 
