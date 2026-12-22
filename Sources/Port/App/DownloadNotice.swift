@@ -1,9 +1,10 @@
 import AppKit
 import UserNotifications
 
-/// Port's own notification for a game that has finished downloading. Steam shows one too, and has no setting for only
-/// that one. Its files are left alone: Steam's agreement doesn't allow changing them. It has no sound of its own: `DownloadSound` is played beside it, also where macOS shows no
-/// notification because the user said no or is in a Focus.
+/// Port's own notification for a game that has finished downloading. It has no sound of its own: `DownloadSound` is
+/// played beside it, also where macOS shows no notification because the user said no or is in a Focus.
+/// Steam shows one too, and has no setting for only that one. Its files are left alone: its agreement doesn't allow
+/// changing them.
 @MainActor
 final class DownloadNotice: NSObject, UNUserNotificationCenterDelegate {
     static let shared = DownloadNotice()
