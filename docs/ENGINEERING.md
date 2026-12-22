@@ -216,6 +216,10 @@ needing an update. Steam reads those only as it starts, so Port restarts it, onc
 account doesn't have yet is added first, by starting Steam with `-silent +app_license_request <app ID>`; one that has to
 be bought opens the store in the browser.
 
+A game's page can write a report that it didn't work (`ProblemReport`): the game, what went wrong, the versions of Port,
+the engine and macOS, the Mac's chip and memory, and a note if the player adds one. The panel shows all of it and copies
+it. Port sends nothing.
+
 ## Developer tools
 
 `scripts/dev/` measures and drives a running game. They need the screen unlocked and the display awake, because

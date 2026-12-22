@@ -60,6 +60,7 @@ struct StuckNotice: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.dim)
                         .fixedSize(horizontal: false, vertical: true)
+                    Button("Report This…") { model.open(.report(game)) }.buttonStyle(QuietButton()).padding(.top, 6)
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 10)

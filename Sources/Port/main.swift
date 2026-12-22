@@ -105,6 +105,13 @@ if let index = arguments.firstIndex(of: "--mods"), index + 2 < arguments.count, 
     rules.mods(in: folder).forEach { print("\($0.id)\t\($0.isOn ? "on" : "off")\t\($0.size)\t\($0.name)\($0.detail.map { "\t(\($0))" } ?? "")") }
     exit(0)
 }
+// The report about a game that didn't work, as its player would see it: --report <app id> <problem> [note]
+if let index = arguments.firstIndex(of: "--report"), index + 2 < arguments.count, let app = Int(arguments[index + 1]),
+   let problem = ProblemReport.Problem(rawValue: arguments[index + 2]) {
+    let game = Library.scan().first { $0.id == app } ?? .notInstalled(app, "Game")
+    print(ProblemReport(game: game, problem: problem, note: arguments.dropFirst(index + 3).first ?? "", speed: PlayReport.load(for: app)).text)
+    exit(0)
+}
 // Iridium 27's follow-ups, for rehearsing them with PORT_HOME: --iridium backup-size | remove-backup | remove-27
 if let index = arguments.firstIndex(of: "--iridium"), index + 1 < arguments.count {
     switch arguments[index + 1] {

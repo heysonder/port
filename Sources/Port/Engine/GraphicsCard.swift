@@ -31,7 +31,7 @@ enum GraphicsCard {
         }
     }
 
-    private static var chip: String {
+    static var chip: String {
         var size = 0
         sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
         guard size > 0 else { return "Apple GPU" }

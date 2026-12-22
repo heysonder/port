@@ -45,7 +45,11 @@ final class AppModel {
             if settings.engine != oldValue.engine, !isDemo { Task { await refresh() } }   // `followEngineChoice`
         }
     }
-    var error: String? { didSet { if error != nil, oldValue == nil, settings.problemSound, !isDemo { Sounds.play(Sounds.problem) } } }
+    var error: String? { didSet { if error == nil { failedToStart = nil }; if error != nil, oldValue == nil, settings.problemSound, !isDemo { Sounds.play(Sounds.problem) } } }
+    /// The game `error` is about, when it is one that didn't start.
+    private(set) var failedToStart: Game?
+    /// Games that didn't start, or were over soon after, the last time they were played since Port was opened. Their page offers to report it.
+    private(set) var troubled: Set<Int> = []
     /// The settings popover; the toolbar button and ⌘, both open it.
     /// The Discover page is showing, for finding something to install.
     var isDiscovering = false { didSet { if !isDiscovering { previewing = nil } } }
@@ -474,6 +478,7 @@ final class AppModel {
             let processes = snapshot.processes(of: game)
             if callingOff[id] != nil { states[id] = nil; continue }
             guard !processes.isEmpty else {
+                if let seen = firstSeen[id] { if now.timeIntervalSince(seen) < 180 { troubled.insert(id) } else { troubled.remove(id) } }
                 firstSeen[id] = nil
                 windowSeen.remove(id)
                 quitAsked[id] = nil
@@ -531,6 +536,8 @@ final class AppModel {
                 } else if now.timeIntervalSince(started) > 120 {
                     launchStarted[id] = nil
                     states[id] = nil
+                    failedToStart = game
+                    troubled.insert(id)
                     error = "\(game.name) didn't start. Open Steam to see what it needs."
                 } else {
                     states[id] = starting(id, at: steamIsUp ? .game : .steam)
