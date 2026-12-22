@@ -91,14 +91,26 @@ private struct GeneralSettings: View {
                     }
                 }
             }
-            Section("Around your Mac") {
+            Section("Sounds") {
                 Picker(selection: $model.settings.downloadSound) {
                     ForEach(DownloadSound.allCases, id: \.self) { Text($0.title).tag($0) }
                 } label: {
-                    Text("Download finished sound")
+                    Text("Download finished")
                     Text("Plays when a new game is ready. Choose one to hear it.")
                 }
                 .onChange(of: model.settings.downloadSound) { _, sound in sound.play() }
+                Toggle(isOn: $model.settings.questionSound) {
+                    Text("Steam needs an answer")
+                    Text("Plays when a game can't start until you answer a question.")
+                }
+                .onChange(of: model.settings.questionSound) { _, isOn in if isOn { Sounds.play(Sounds.question) } }
+                Toggle(isOn: $model.settings.problemSound) {
+                    Text("Something went wrong")
+                    Text("A puzzled hum when Port has a problem to tell you about.")
+                }
+                .onChange(of: model.settings.problemSound) { _, isOn in if isOn { Sounds.play(Sounds.problem) } }
+            }
+            Section("Around your Mac") {
                 Toggle(isOn: $model.settings.showInGamesApp) {
                     Text("Show games in the Games app")
                     Text("Each installed game also gets its own icon in Spotlight, and opens through Port.")

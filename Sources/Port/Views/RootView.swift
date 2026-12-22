@@ -36,7 +36,7 @@ struct RootView: View {
             } else if model.isConsideringIridium27 {
                 IridiumSetupView().transition(.opacity)   // on Iridium 26, until the move is confirmed
             } else if model.needsSetup {
-                SetupView()
+                SetupView().modifier(StagedSetup())
             } else if usesSidebar {
                 SidebarLibrary()
             } else if model.isDiscovering {

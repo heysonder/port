@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 /// What Port plays when a game has finished downloading.
 enum DownloadSound: String, Codable, CaseIterable {
@@ -18,12 +18,5 @@ enum DownloadSound: String, Codable, CaseIterable {
         }
     }
 
-    /// The sound under way. A sound that nothing holds on to stops, and trying several shouldn't pile them up.
-    @MainActor private static var playing: NSSound?
-
-    @MainActor func play() {
-        Self.playing?.stop()
-        Self.playing = Bundle.main.url(forResource: "sound-\(rawValue)", withExtension: "mp3").flatMap { NSSound(contentsOf: $0, byReference: true) }
-        Self.playing?.play()
-    }
+    @MainActor func play() { if self != .none { Sounds.play("sound-\(rawValue)") } }
 }

@@ -119,6 +119,11 @@ struct Settings: Codable, Equatable {
     var showInGamesApp = true
     /// Played when a game has finished downloading.
     var downloadSound = DownloadSound.deepWater
+    /// Played when Steam has stopped at a question, and when Port has a problem to tell of.
+    var questionSound = true
+    var problemSound = true
+    /// Music while Port is being set up. The setup pages have a button for it.
+    var setupMusic = true
     /// Look on GitHub now and then for a newer Port.
     var checksForUpdates = true
     /// How you rated games yourself, by app id. Goes before what Port measured.
@@ -153,6 +158,9 @@ struct Settings: Codable, Equatable {
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
         downloadSound = (try? values.decode(DownloadSound.self, forKey: .downloadSound)) ?? .deepWater
+        questionSound = (try? values.decode(Bool.self, forKey: .questionSound)) ?? true
+        problemSound = (try? values.decode(Bool.self, forKey: .problemSound)) ?? true
+        setupMusic = (try? values.decode(Bool.self, forKey: .setupMusic)) ?? true
         checksForUpdates = (try? values.decode(Bool.self, forKey: .checksForUpdates)) ?? true
         ratings = (try? values.decode([Int: PlayRating].self, forKey: .ratings)) ?? [:]
         appIcon = (try? values.decode(AppIcon.self, forKey: .appIcon)) ?? .portHole

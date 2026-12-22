@@ -99,7 +99,28 @@ enum Snapshot {
         if let wait = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAIT"].flatMap(Double.init) { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
+        if let screen = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STAGE"] {   // setup's colours around it, as on a screen: sea or iridium
+            try? stage(around: image, size: size, colors: screen == "iridium" ? BackdropView.iridium : BackdropView.sea)?.write(to: URL(fileURLWithPath: path))
+            return
+        }
         try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    private static func stage(around window: NSBitmapImageRep, size: NSSize, colors: [NSColor]) -> Data? {
+        let screen = NSRect(x: 0, y: 0, width: 1728, height: 1117), view = BackdropView(frame: screen)
+        view.show(colors)
+        view.layer?.sublayers?.forEach { $0.removeAllAnimations() }
+        guard let picture = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(screen.width), pixelsHigh: Int(screen.height), bitsPerSample: 8, samplesPerPixel: 4,
+                                             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+              let context = NSGraphicsContext(bitmapImageRep: picture) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = context
+        view.layer?.render(in: context.cgContext)
+        let place = NSRect(x: (screen.width - size.width) / 2, y: (screen.height - size.height) / 2, width: size.width, height: size.height)
+        NSBezierPath(roundedRect: place, xRadius: 12, yRadius: 12).addClip()
+        window.draw(in: place)
+        return picture.representation(using: .png, properties: [:])
     }
 }
 

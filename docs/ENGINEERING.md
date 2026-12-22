@@ -94,6 +94,7 @@ The app is Swift and SwiftUI, and is the only part most people see.
 - **First-time setup** (`Setup`). Installs Rosetta if needed, unpacks the engine that ships inside the app, creates the
   cellar, applies a few registry settings, then runs Steam's installer and its first update with every window hidden.
   A step whose result is already on disk is skipped, so a failed setup picks up where it stopped.
+  Slow colours fill the screen behind the window meanwhile, with quiet music (`SetupStage`), only while Port is in front.
 - **Starting things** (`Engine`, `Steam`). Everything is started the same way: the engine's `wine` with an environment
   that names the cellar, turns on msync, and points at D3DMetal. A game is started by asking Steam for it:
   `steam.exe -silent -applaunch <app id>`.

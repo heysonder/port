@@ -45,7 +45,7 @@ final class AppModel {
             if settings.engine != oldValue.engine, !isDemo { Task { await refresh() } }   // `followEngineChoice`
         }
     }
-    var error: String?
+    var error: String? { didSet { if error != nil, oldValue == nil, settings.problemSound, !isDemo { Sounds.play(Sounds.problem) } } }
     /// The settings popover; the toolbar button and ⌘, both open it.
     /// The Discover page is showing, for finding something to install.
     var isDiscovering = false { didSet { if !isDiscovering { previewing = nil } } }
@@ -238,6 +238,7 @@ final class AppModel {
                 let times = question == .conflict ? await Task.detached { Steam.saveTimes(of: game.id) }.value : (mac: nil, cloud: nil)
                 guard launchStarted[game.id] != nil else { return }   // called off meanwhile
                 NSApp.activate()
+                soundQuestion()
                 switch question {
                 case .conflict: open(.saveConflict(SaveConflict(game: game.id, name: game.name, mac: times.mac, cloud: times.cloud)))
                 case .syncFailed: open(.syncFailed(game: game.id, name: game.name))
@@ -255,8 +256,12 @@ final class AppModel {
                 guard launchStarted[game.id] != nil else { return }
             }
             showSteam()   // Steam couldn't be told: its own window asks, as it always has
+            soundQuestion()
         }
     }
+
+    /// Whoever pressed Play may have looked away by now.
+    private func soundQuestion() { if settings.questionSound { Sounds.play(Sounds.question) } }
 
     /// The player answered. Steam only takes the answer through its door, and the door is only opened for this: Steam
     /// is started again with it open and the launch is made again. With another game open, which a restart would
@@ -511,7 +516,7 @@ final class AppModel {
                 if questions.contains(id) {
                     // Steam won't go on until this is answered, so stop hiding it. Once is enough: it may be moved aside.
                     if asksInSteam.insert(id).inserted {
-                        if settings.asksForSteam, let question = cloudQuestions[id] { askAboutCloud(game, question) } else { showSteam() }
+                        if settings.asksForSteam, let question = cloudQuestions[id] { askAboutCloud(game, question) } else { showSteam(); soundQuestion() }
                     }
                     launchStarted[id] = now
                     states[id] = .starting("Steam needs an answer")
