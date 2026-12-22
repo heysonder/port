@@ -31,7 +31,7 @@ enum Snapshot {
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SETUP"] != nil { model.setup.start() }
         SetupView.previewsChoices = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_CHOICES"] != nil
         SetupView.previewsEngines = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ENGINES"] != nil
-        // With PORT_IRIDIUM=27 on a folder without Iridium 27's cellar: its setup, at this page (0, 1, 2).
+        // With PORT_SNAPSHOT_CONSIDERING: the story of the move to Iridium 27, at this page (0, 1, 2).
         if let page = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_IRIDIUM_PAGE"].flatMap(Int.init).flatMap(IridiumSetupView.Page.init) { IridiumSetupView.firstPage = page }
         WelcomeView.startsSignIn = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SIGNIN"] != nil
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FAREWELL"] != nil { model.isLeavingIridium27 = true }   // going back from Iridium 27

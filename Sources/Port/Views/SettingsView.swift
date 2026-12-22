@@ -300,7 +300,7 @@ private struct AdvancedSettings: View {
         if model.engineInUse == .iridium27 {
             return model.hasIridium26Backup
                 ? "Iridium 26 is kept as a backup, as it was on the day you moved, until you remove it."
-                : "The Iridium 26 backup has been removed."
+                : "There is no Iridium 26 backup on this Mac."
         }
         if !model.iridium27IsAvailable { return "Iridium 27 needs macOS \(Iridium27Download.minimumMacOS) or later." }
         return "Iridium 27 is new: faster in Counter-Strike 2 and Deadlock so far. Your games, saves and sign-in come with you, and Iridium 26 stays as a backup."

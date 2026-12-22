@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Moving to Iridium 27: what it is, why it is better, what moving means, then the same setup as Port's first run
 /// into Iridium 27's own cellar, which ends by bringing everything over from Iridium 26 (`Cellar.moveFromIridium26`).
-/// Each page has a picture of its own on the right, not the wall of covers.
+/// Each page has a picture of its own on the right, not the wall of covers. Only for a move: a first setup with
+/// Iridium 27 has the same few pages as one with Iridium 26 (`SetupView`).
 struct IridiumSetupView: View {
     @Environment(AppModel.self) private var model
     enum Page: Int { case pitch, how, deal }
@@ -150,7 +151,7 @@ struct IridiumFarewellView: View {
         let backup = model.hasIridium26Backup
         Opening(title: "Go back to\nIridium 26?",
                 detail: backup ? "Port goes back to your Iridium 26 backup, as it was on the day you moved\(movedOn.map { ", \($0)" } ?? "")."
-                               : "The Iridium 26 backup was removed, so Port sets Iridium 26 up fresh: you sign in again, and games download again.",
+                               : "There is no Iridium 26 backup on this Mac, so Port sets Iridium 26 up fresh: you sign in again, and games download again.",
                 backdrop: AnyView(Color.clear)) {
             VStack(alignment: .leading, spacing: 14) {
                 if backup {

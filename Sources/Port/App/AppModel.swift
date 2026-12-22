@@ -1075,6 +1075,8 @@ final class AppModel {
     }
 
     /// Iridium 26's folders, kept as they were on the day of the move. Gone once removed.
+    /// Iridium 27's setup is a move from Iridium 26, and not Port's first setup on this Mac.
+    var isMovingToIridium27: Bool { engineInUse == .iridium27 && Paths.hasIridium26Steam }
     var hasIridium26Backup: Bool { FileManager.default.fileExists(atPath: Paths.cellar(for: .iridium26).path) }
 
     /// What removing the backup would free: its folders, less the games Iridium 27 still has clones of, whose space

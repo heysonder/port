@@ -16,7 +16,7 @@ final class SetupModel {
             case .engine: EngineKind.active == .iridium27 ? "Downloading Iridium 27" : "Installing the engine"
             case .cellar: "Preparing the cellar"
             case .steam: "Installing Steam"
-            case .move: "Bringing your games, saves and sign-in"
+            case .move: Paths.hasIridium26Steam ? "Bringing your games, saves and sign-in" : "Finishing up"
             case .update: "Updating Steam"
             }
         }

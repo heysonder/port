@@ -14,7 +14,7 @@ struct SetupView: View {
         let setup = model.setup
         ZStack {   // one view whatever the page, so that what is around the pages carries on as they change
             Group {
-                if model.engineInUse == .iridium27 { IridiumSetupView() }   // its own story, and its own picture
+                if model.isMovingToIridium27 { IridiumSetupView() }   // from Iridium 26: its own story, and its own picture
                 else if setup.isOnScreen { progress }
                 else if setup.failure != nil { failed }
                 else if isPickingEngine { engines }
@@ -25,7 +25,7 @@ struct SetupView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {   // the covers are drawn once, behind every page
-            if model.engineInUse != .iridium27 {
+            if !model.isMovingToIridium27 {
                 ArtWall().opacity(isQuiet ? 0.3 : 0.9).animation(.easeInOut(duration: 1.2), value: isQuiet)
                     .ignoresSafeArea(edges: [.top, .bottom, .trailing])
             }
@@ -35,10 +35,18 @@ struct SetupView: View {
     /// Any page but the first turns the covers down.
     private var isQuiet: Bool { model.setup.isOnScreen || model.setup.failure != nil || isPickingEngine || isChoosing }
     private let clear = AnyView(Color.clear)
+    private var isOn27: Bool { model.engineInUse == .iridium27 }
+
+    /// After Iridium 27 couldn't be set up. If something of it still runs, Port stops that first and changes over then.
+    private func useIridium26() {
+        model.chooseEngineForSetup(.iridium26)
+        if model.engineInUse == .iridium26 { model.setup.start() }
+    }
 
     private var start: some View {
         Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", backdrop: clear) {
             Button("Set Up") {
+                pickedEngine = model.engineInUse
                 withAnimation(.easeOut(duration: 0.5)) { if EngineKind.iridium27IsAvailable { isPickingEngine = true } else { isChoosing = true } }
             }
             .buttonStyle(SolidButton())
@@ -46,7 +54,7 @@ struct SetupView: View {
     }
 
     private var choices: some View {
-        Opening(title: "Make it yours.", detail: "You can change all of this later in Settings.", backdrop: clear) {
+        Opening(title: "Make it yours.", detail: isOn27 ? "You can change all of this later in Settings, and switch to Iridium 26 if a game won't start." : "You can change all of this later in Settings.", backdrop: clear) {
             SetupChoices()
             HStack(spacing: 10) {
                 Button("Install") { withAnimation(.easeOut(duration: 0.5)) { model.setup.start() } }.buttonStyle(SolidButton())
@@ -73,8 +81,9 @@ struct SetupView: View {
             HStack(spacing: 10) {
                 Button("Continue") {
                     withAnimation(.easeOut(duration: 0.5)) {
-                        if pickedEngine == .iridium27 { model.chooseEngineForSetup(.iridium27) }   // its own setup takes over
-                        else { model.chooseEngineForSetup(.iridium26); isPickingEngine = false; isChoosing = true }
+                        model.chooseEngineForSetup(pickedEngine)
+                        isPickingEngine = false
+                        isChoosing = true
                     }
                 }
                 .buttonStyle(SolidButton())
@@ -134,7 +143,7 @@ struct SetupView: View {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         Capsule().fill(Theme.raised)
-                        Capsule().fill(.white).frame(width: max(4, geometry.size.width * shown))
+                        Capsule().fill(isOn27 ? AnyShapeStyle(Iridium.sheen) : AnyShapeStyle(.white)).frame(width: max(4, geometry.size.width * shown))
                     }
                 }
                 .frame(height: 4)
@@ -157,6 +166,7 @@ struct SetupView: View {
             HStack(spacing: 10) {
                 Button("Try Again") { model.setup.start() }.buttonStyle(SolidButton())
                 Button("Show Log") { model.reveal(Paths.logs.appendingPathComponent("setup.log")) }.buttonStyle(QuietButton(large: true))
+                if isOn27 { Button("Use Iridium 26 Instead") { useIridium26() }.buttonStyle(QuietButton(large: true)) }
             }
         }
     }
@@ -200,7 +210,9 @@ private struct SetupChoices: View {
                 }
             }
             VStack(spacing: 12) {
-                choice("Show games in Spotlight and the Games app", $model.settings.showInGamesApp)
+                if model.engineInUse == .iridium26 {   // Iridium 27's games stay out of the Games app
+                    choice("Show games in Spotlight and the Games app", $model.settings.showInGamesApp)
+                }
                 choice("Show what you're playing on Discord", $model.settings.showOnDiscord)
                 choice("Show an FPS counter in games", $model.settings.frameRateCounter)
             }

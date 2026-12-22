@@ -95,6 +95,7 @@ The app is Swift and SwiftUI, and is the only part most people see.
   cellar, applies a few registry settings, then runs Steam's installer and its first update with every window hidden.
   A step whose result is already on disk is skipped, so a failed setup picks up where it stopped.
   A see-through sheet of slow colours blurs the rest of the screen meanwhile, with quiet music (`SetupStage`), only while Port is in front.
+  A first setup has the same pages for either engine. The longer story of Iridium 27 (`IridiumSetupView`) is only for moving to it from Iridium 26.
 - **Starting things** (`Engine`, `Steam`). Everything is started the same way: the engine's `wine` with an environment
   that names the cellar, turns on msync, and points at D3DMetal. A game is started by asking Steam for it:
   `steam.exe -silent -applaunch <app id>`.

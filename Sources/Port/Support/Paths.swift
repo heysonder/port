@@ -82,6 +82,10 @@ enum Paths {
     static func cellar(for kind: EngineKind) -> URL {
         home.appendingPathComponent(kind == .iridium27 ? "Cellar 27" : "Cellar")
     }
+    /// Whether Iridium 26 was ever set up here, so that there is something to move to Iridium 27.
+    static var hasIridium26Steam: Bool {
+        FileManager.default.fileExists(atPath: cellar(for: .iridium26).appendingPathComponent("drive_c/Program Files (x86)/Steam/steamui.dll").path)
+    }
     /// What Windows programs see as the C: drive.
     static var drive: URL { cellar.appendingPathComponent("drive_c") }
     static var steam: URL { drive.appendingPathComponent("Program Files (x86)/Steam") }
