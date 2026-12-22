@@ -138,15 +138,16 @@ struct StatusBar: View {
     private var status: String {
         for game in model.games {
             switch model.states[game.id] {
-            case .starting(let message): return "\(game.name) · \(message)"
+            // What is being waited for, when that isn't the game itself: Steam, or an update of the game.
+            case .starting(let message): return message.contains("Steam") || message.hasPrefix("Updating") ? message : "Starting \(game.name)"
             case .playing: return "Playing \(game.name)"
-            case .quitting: return "\(game.name) · Quitting…"
-            case .stuck: return "\(game.name) got stuck while starting"
+            case .quitting: return "Quitting \(game.name)"
+            case .stuck: return "\(game.name) is stuck"
             case nil: continue
             }
         }
-        if model.steamIsInBackground { return "Port's Steam is ready" }
-        if model.steamIsRunning { return "Port's Steam is running" }
+        if model.steamIsInBackground { return "Steam ready" }
+        if model.steamIsRunning { return "Steam running" }
         if model.engineIsRunning { return "Engine running" }
         return "Idle"
     }
@@ -168,11 +169,10 @@ struct StatusBar: View {
                 Circle()
                     .fill(model.engineIsRunning ? AnyShapeStyle(Theme.live) : AnyShapeStyle(Color.white.opacity(0.28)))
                     .frame(width: 6, height: 6)
-                    .shadow(color: model.engineIsRunning ? Theme.live.opacity(0.7) : .clear, radius: 4)
                 Text(status)
                     .foregroundStyle(.white.opacity(model.engineIsRunning ? 0.85 : 0.55))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
                 if model.engineIsRunning {
                     Button { model.askToStop() } label: {
                         Image(systemName: "stop.fill").font(.system(size: 8, weight: .bold))
@@ -180,7 +180,7 @@ struct StatusBar: View {
                             .background(Color.white.opacity(0.12), in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.leading, 2).padding(.trailing, -4)
+                    .padding(.leading, 2).padding(.trailing, -7)   // as far from the pill's end as from its top and bottom
                     .help("Stop Port's Steam and every game")
                 }
             }
