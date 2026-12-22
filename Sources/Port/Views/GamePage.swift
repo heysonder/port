@@ -118,6 +118,10 @@ struct GamePage: View {
                 }
             }
             .animation(.snappy(duration: 0.3), value: model.states[game.id])
+            if model.confirmingInSteam == game.id, !model.games.contains(where: { $0.id == game.id }) {
+                Text("Steam needs you to confirm this one. Click Install in its window.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim).transition(.opacity)
+            }
         }
     }
 
@@ -133,11 +137,12 @@ struct GamePage: View {
                 .help(model.states.isEmpty ? "Downloads it to this Mac" : "The download starts when you quit your game")
         } else if model.adding == offer.id {
             Button {} label: { BusyLabel(text: "Adding to Your Account…", isBusy: true, color: accent.text) }.buttonStyle(style)
+        } else if model.catalog?.licensed.contains(offer.id) == true {
+            Button("Install") { if let game = OwnedGame(licensed: offer) { model.install(game) } else { model.install(offer.id) } }
+                .buttonStyle(style).help("It's on your Steam account. Downloads it to this Mac")
         } else if offer.isFree {
             Button("Get") { model.get(offer) }.buttonStyle(style).disabled(model.adding != nil)
                 .help("Adds it to your Steam account and installs it")
-        } else if model.catalog?.licensed.contains(offer.id) == true {
-            Button("Install") { model.install(offer.id) }.buttonStyle(style).help("Opens in Steam")
         } else if let page = offer.storePage {
             if let price = offer.price, let discount = offer.discount, discount > 0, let was = offer.originalPrice {
                 // On sale: the cut at the button's green end, then what it cost before, crossed out, and what it costs now.

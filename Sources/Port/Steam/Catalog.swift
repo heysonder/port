@@ -13,6 +13,17 @@ struct OwnedGame: Identifiable, Hashable {
     var sizeLabel: String? { size > 0 ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : nil }
 }
 
+extension OwnedGame {
+    /// A game that is on the account though Steam has nothing cached about it: named after its store page, in a folder
+    /// of that name. Steam keeps a game in the folder its record names.
+    init?(licensed game: StoreGame) {
+        let unwanted = CharacterSet(charactersIn: "/\\:*?\"<>|™®©").union(.controlCharacters)
+        let folder = game.name.components(separatedBy: unwanted).joined().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        guard !folder.isEmpty else { return nil }
+        self.init(id: game.id, name: game.name, folder: folder, size: 0, poster: game.poster)
+    }
+}
+
 /// What Steam has cached about the account: which apps it may use, and what each one is.
 struct Catalog {
     var licensed: Set<Int> = []

@@ -1045,21 +1045,42 @@ final class AppModel {
         guard adding == nil else { return }
         guard states.isEmpty else { error = "Quit your game first. Steam has to start again to add \(game.name)."; return }
         adding = game.id
+        confirmingInSteam = nil
         Task {
             defer { adding = nil }
+            if let owned = await turnsUp(game, within: 0) { return install(owned) }   // on the account from before
             await warmUp?.value
             if engineIsRunning { await stopAndWait() }
             steamIsOnlyForGames = true
             keepSteamHidden(for: .seconds(45))
             await runSteam(["-silent", "+app_license_request", String(game.id)])
-            for _ in 0..<45 {
-                try? await Task.sleep(for: .seconds(1))
-                let found = await Task.detached(priority: .userInitiated) { Catalog.load() }.value
-                catalog = found
-                if let owned = found.games.first(where: { $0.id == game.id }) { return install(owned) }
-            }
+            if let owned = await turnsUp(game, within: 15) { return install(owned) }
+            // Steam may keep a new license to itself until it closes, and only writes it down when it closes by itself.
+            let stops = stopsAsked
+            await runSteam(["-shutdown"])
+            if let owned = await turnsUp(game, within: 20, orUntilSteamCloses: true) { return install(owned) }
+            guard stops == stopsAsked else { return }   // stopped by hand meanwhile
+            confirmingInSteam = game.id
             install(game.id)
         }
+    }
+
+    /// The free game that Steam's own window is asking about, so that its page can say why Steam came up.
+    private(set) var confirmingInSteam: Int?
+
+    /// Looks for a game among those on the account, at once and then once a second. Steam can have the license written
+    /// down without the game's details; those are then made up from the store's.
+    private func turnsUp(_ game: StoreGame, within seconds: Int, orUntilSteamCloses: Bool = false) async -> OwnedGame? {
+        for second in 0...seconds {
+            if second > 0 { try? await Task.sleep(for: .seconds(1)) }
+            let hasClosed = orUntilSteamCloses ? await Task.detached { Engine.snapshot().steam.isEmpty }.value : false
+            let found = await Task.detached(priority: .userInitiated) { Catalog.load() }.value
+            catalog = found
+            if let owned = found.games.first(where: { $0.id == game.id }) { return owned }
+            if found.licensed.contains(game.id), let owned = OwnedGame(licensed: game) { return owned }
+            if hasClosed { return nil }
+        }
+        return nil
     }
 
     /// Asks Steam to install an app; Steam shows its own confirmation. For one the account doesn't have yet.
