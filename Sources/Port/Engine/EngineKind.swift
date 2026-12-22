@@ -82,11 +82,11 @@ enum EngineKind: String, Codable, CaseIterable {
 /// below; the defaults key `iridium27.url` points a development build at another archive (a file:// address is
 /// unpacked where it is), whose signature is next to it with .sig added and is checked all the same.
 enum Iridium27Download {
-    static let version = "27.4"
-    static let tag = "iridium-27.4"
+    static let version = "27.5"
+    static let tag = "iridium-27.5"
     /// Bytes of the download, and of the engine unpacked; 0 until `sign` has written them (sizes then go unchecked).
-    static let size: Int64 = 232055629
-    static let unpackedSize: Int64 = 1205596160
+    static let size: Int64 = 232059497
+    static let unpackedSize: Int64 = 1205604352
     /// The newest macOS any of its programs was built for.
     static let minimumMacOS = "27.3"
 
