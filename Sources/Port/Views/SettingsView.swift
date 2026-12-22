@@ -113,7 +113,7 @@ private struct GeneralSettings: View {
             Section("Around your Mac") {
                 Toggle(isOn: $model.settings.downloadNotice) {
                     Text("Show a notification when a game is ready")
-                    Text("Port's own, instead of Steam's. Steam's comes and goes the next time Steam starts.")
+                    Text("Port's own, when a new game has finished downloading. Click it to open the game's page.")
                 }
                 .onChange(of: model.settings.downloadNotice) { _, isOn in if isOn { DownloadNotice.shared.askPermission() } }
                 Toggle(isOn: $model.settings.showInGamesApp) {

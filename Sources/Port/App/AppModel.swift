@@ -1334,8 +1334,6 @@ final class AppModel {
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             settings.tellEngineAboutCompetitive()
-            let isQuiet = settings.downloadNotice   // one notification for a finished download, not two
-            await Task.detached(priority: .userInitiated) { SteamNotices.setDownloadComplete(quiet: isQuiet) }.value
             SteamDoor.set(open: opensDoorNext)   // open for one Steam only, the one that is to be told an answer
             (doorIsOpen, opensDoorNext) = (opensDoorNext, false)
             Library.tellEngineAboutMetalFX(games)

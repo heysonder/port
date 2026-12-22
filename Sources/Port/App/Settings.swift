@@ -119,7 +119,7 @@ struct Settings: Codable, Equatable {
     var showInGamesApp = true
     /// Played when a game has finished downloading.
     var downloadSound = DownloadSound.deepWater
-    /// Port's own notification for that, in place of Steam's (`DownloadNotice`).
+    /// Port's own notification for that (`DownloadNotice`).
     var downloadNotice = true
     /// Played when Steam has stopped at a question, and when Port has a problem to tell of.
     var questionSound = true

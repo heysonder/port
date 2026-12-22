@@ -99,9 +99,8 @@ The app is Swift and SwiftUI, and is the only part most people see.
 - **Starting things** (`Engine`, `Steam`). Everything is started the same way: the engine's `wine` with an environment
   that names the cellar, turns on msync, and points at D3DMetal. A game is started by asking Steam for it:
   `steam.exe -silent -applaunch <app id>`.
-- **Finished downloads** (`DownloadNotice`, `DownloadSound`, `SteamNotices`). Port plays its own sound and shows its own
-  notification, and turns off only that one of Steam's, by changing a few letters in Steam's interface script in the
-  cellar before Steam starts. Steam has no setting for it alone.
+- **Finished downloads** (`DownloadNotice`, `DownloadSound`). Port plays its own sound and shows its own notification.
+  Steam's own can't be turned off alone, and changing Steam's files is not allowed by its agreement, so Port doesn't.
 - **The library** (`Library`, `Catalog`). Port reads Steam's own files in the cellar to know what is installed and
   what the account owns. It never asks for your password; you sign in on Steam's window.
 - **Installing** (`Cellar.requestInstall`). See below: Port leaves Steam a note and Steam does the download.

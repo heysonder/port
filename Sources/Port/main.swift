@@ -66,10 +66,6 @@ if arguments.contains("--steam-door") {   // says what Port hears through Steam'
     done.wait()
     exit(0)
 }
-if let index = arguments.firstIndex(of: "--steam-notices"), index + 2 < arguments.count {   // quiet | loud, in any copy of Steam's steamui folder
-    SteamNotices.setDownloadComplete(quiet: arguments[index + 1] == "quiet", in: URL(fileURLWithPath: arguments[index + 2], isDirectory: true))
-    exit(0)
-}
 if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {
     let game = arguments.firstIndex(of: "--game").flatMap { $0 + 1 < arguments.count ? Int(arguments[$0 + 1]) : nil }
     MainActor.assumeIsolated { Snapshot.render(to: arguments[index + 1], demo: arguments.contains("--demo"), install: arguments.contains("--install"),
