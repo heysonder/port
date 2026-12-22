@@ -1,0 +1,34 @@
+wined3d: feature level 10 on macOS's OpenGL
+
+Direct2D needs it, and Rockstar's launcher needs Direct2D.
+
+Source: Port, after CrossOver (HACK 23019).
+
+diff --git a/dlls/wined3d/adapter_gl.c b/dlls/wined3d/adapter_gl.c
+--- a/dlls/wined3d/adapter_gl.c
++++ b/dlls/wined3d/adapter_gl.c
+@@ -1249,8 +1249,9 @@ static enum wined3d_feature_level feature_level_from_caps(const struct wined3d_g
+     shader_model = min(shader_model, max(shader_caps->hs_version, 4));
+     shader_model = min(shader_model, max(shader_caps->ds_version, 4));
+ 
++    /* Port: ARB_polygon_offset_clamp isn't required, as in CrossOver. macOS lacks it, and Direct2D needs level
++     * 10_0. */
+     if (gl_info->supported[WINED3D_GL_VERSION_3_2]
+-            && gl_info->supported[ARB_POLYGON_OFFSET_CLAMP]
+             && gl_info->supported[ARB_SAMPLER_OBJECTS])
+     {
+         if (shader_model >= 5
+diff --git a/dlls/wined3d/glsl_shader.c b/dlls/wined3d/glsl_shader.c
+--- a/dlls/wined3d/glsl_shader.c
++++ b/dlls/wined3d/glsl_shader.c
+@@ -11332,8 +11332,8 @@ static unsigned int shader_glsl_get_shader_model(const struct wined3d_gl_info *g
+ {
+     BOOL shader_model_4 = gl_info->glsl_version >= MAKEDWORD_VERSION(1, 50)
+             && gl_info->supported[ARB_SHADER_BIT_ENCODING]
+-            && gl_info->supported[ARB_TEXTURE_SWIZZLE]
+-            && gl_info->supported[EXT_SHADER_INTEGER_MIX];
++            && gl_info->supported[ARB_TEXTURE_SWIZZLE];
++    /* Port: EXT_shader_integer_mix isn't required, as in CrossOver (HACK 23019). macOS lacks it. */
+ 
+     if (shader_model_4
+             && gl_info->supported[ARB_COMPUTE_SHADER]

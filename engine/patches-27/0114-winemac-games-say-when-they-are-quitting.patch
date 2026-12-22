@@ -1,0 +1,43 @@
+winemac.drv: games say when they are quitting
+
+Posts the PortGameQuitting notification, so that Port can show it.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -312,6 +312,16 @@ static NSString* WineLocalizedString(unsigned int stringID)
+         }
+     }
+ 
++    /* Port: lets Port show that a game is quitting. */
++    - (void) port_sayQuitting
++    {
++        [[NSDistributedNotificationCenter defaultCenter]
++            postNotificationName:@"PortGameQuitting"
++                          object:[NSString stringWithFormat:@"%d", getpid()]
++                        userInfo:nil
++              deliverImmediately:YES];
++    }
++
+     // Port: asks the window to close, and ends the program if it is still up after five seconds.
+     - (void) port_quit:(id)sender
+     {
+@@ -336,6 +346,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
+             return;
+         }
+ 
++        [self port_sayQuitting];
+         [(WineWindow*)window windowShouldClose:window];
+         [window retain];
+         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+@@ -2303,6 +2314,8 @@ static NSString* WineLocalizedString(unsigned int stringID)
+     {
+         NSApplicationTerminateReply ret = NSTerminateNow;
+         NSAppleEventManager* m = [NSAppleEventManager sharedAppleEventManager];
++
++        [self port_sayQuitting];
+         NSAppleEventDescriptor* desc = [m currentAppleEvent];
+         macdrv_event* event;
+         WineEventQueue* queue;

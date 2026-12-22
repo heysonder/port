@@ -1,0 +1,101 @@
+winemac.drv: a full-screen window fits its display
+
+Handles windows that are slightly too low, or sized for a larger display.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -73,6 +73,7 @@
+     BOOL port_wantsOut;         // the program made its window smaller on the way in
+     BOOL port_leftSpace;        // the user took it out; it stays out until it is made smaller
+     int port_corrections;       // times the program was told its size again
++    BOOL port_arriving;         // telling the program the size of its space
+     NSRect port_spaceFrame;     // where the window has to stay
+ 
+     int draggingPhase;
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -1844,7 +1844,27 @@ static inline BOOL stage_manager_enabled(void)
+     - (BOOL) port_fills:(NSRect)contentRect
+     {
+         if (port_space && port_staysBelowNotch() && NSContainsRect(contentRect, port_spaceFrame)) return TRUE;
+-        return screen_covered_by_rect(contentRect, [NSScreen screens]) != nil;
++        if (screen_covered_by_rect(contentRect, [NSScreen screens]) != nil) return TRUE;
++        /* macOS can leave the window a menu bar's height too low if it had a title bar before going full screen. */
++        NSScreen* own = self.screen;
++        if (port_usesSpaces() && own && !port_space && !([self styleMask] & NSWindowStyleMaskTitled))
++        {
++            NSRect seen = port_seen_frame(own);
++            CGFloat low = NSMaxY(seen) - NSMaxY(contentRect);
++            if (NSEqualSizes(contentRect.size, seen.size) && NSMinX(contentRect) == NSMinX(seen) && low > 0 && low <= 40)
++                return TRUE;
++        }
++        return FALSE;
++    }
++
++    /* Whether the window covers its own screen, sticks out of it, and covers no other. */
++    - (BOOL) port_overflowsScreen
++    {
++        NSScreen* own = self.screen;
++        if (!own || !NSContainsRect(self.frame, [own frame]) || NSEqualRects(self.frame, [own frame])) return FALSE;
++        for (NSScreen* screen in [NSScreen screens])
++            if (screen != own && NSContainsRect(self.frame, [screen frame])) return FALSE;
++        return TRUE;
+     }
+ 
+     - (BOOL) port_canEnterSpace
+@@ -1857,7 +1877,9 @@ static inline BOOL stage_manager_enabled(void)
+                /* A game may have saved the size of the whole screen earlier. */
+                && (NSEqualSizes(self.frame.size, port_seen_frame(self.screen).size)
+                    || (port_staysBelowNotch() && (NSEqualSizes(self.frame.size, self.screen.frame.size)
+-                                                  || port_is_nearly_seen(self.frame.size, self.screen))))
++                                                  || port_is_nearly_seen(self.frame.size, self.screen)))
++                   /* Or bigger than its screen: a size saved on a larger display. */
++                   || [self port_overflowsScreen])
+                && ![[WineApplicationController sharedController] areDisplaysCaptured]
+                /* Without separate spaces, a full-screen space turns every other display black. */
+                && ([[NSScreen screens] count] == 1 || [NSScreen screensHaveSeparateSpaces]);
+@@ -1872,13 +1894,16 @@ static inline BOOL stage_manager_enabled(void)
+             [self performSelector:@selector(port_enterSpace) withObject:nil afterDelay:0.5];
+     }
+ 
++    - (void) port_arrived { port_arriving = FALSE; }
++
+     - (void) port_enterSpace
+     {
+         if (![self port_canEnterSpace]) return;
+         port_space = TRUE;
+         port_wantsOut = FALSE;
+         port_corrections = 0;
+-        port_spaceFrame = port_staysBelowNotch() ? port_seen_frame(self.screen) : self.frame;
++        /* The screen's size, since a game can keep a size from another display. */
++        port_spaceFrame = port_staysBelowNotch() ? port_seen_frame(self.screen) : self.screen ? self.screen.frame : self.frame;
+         [self adjustFullScreenBehavior:[self collectionBehavior]];
+         [self setLevel:NSNormalWindowLevel];
+         [super toggleFullScreen:nil];
+@@ -3009,7 +3034,12 @@ static inline BOOL stage_manager_enabled(void)
+         if (port_space)
+         {
+             [self setFrameAndWineFrame:port_spaceFrame];
+-            if (port_staysBelowNotch()) [self windowDidResize:nil skipSizeMove:TRUE];
++            /* Tell the program the size of its space, whatever size it had in mind. */
++            port_arriving = TRUE;
++            [self windowDidResize:nil skipSizeMove:TRUE];
++            /* Later reports replace this one in the queue, so they must say the same. */
++            [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(port_arrived) object:nil];
++            [self performSelector:@selector(port_arrived) withObject:nil afterDelay:2.0];
+             [[WineApplicationController sharedController] adjustWindowLevels];
+             fprintf(stderr, "port space: in, %.0f x %.0f, level %ld\n", NSWidth(self.frame), NSHeight(self.frame), (long)[self level]);
+         }
+@@ -3133,7 +3163,7 @@ static inline BOOL stage_manager_enabled(void)
+         }
+ 
+         [self postWindowFrameChanged:frame
+-                          fullscreen:!port_space && ([self styleMask] & NSWindowStyleMaskFullScreen) != 0
++                          fullscreen:port_arriving || (!port_space && ([self styleMask] & NSWindowStyleMaskFullScreen) != 0)
+                             resizing:[self inLiveResize]
+                         skipSizeMove:skipSizeMove];
+ 

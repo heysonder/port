@@ -1,0 +1,54 @@
+winemac.drv: shadows for frameless windows
+
+Keeps the shadow that goes with rounded corners apart from the one Windows asks for.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -283,6 +283,8 @@ static inline BOOL stage_manager_enabled(void)
+ 
+ @interface WineWindow ()
+ 
++@property (nonatomic) BOOL port_wantsShadow;  /* Port: Windows asked for a shadow */
++
+ @property (readwrite, nonatomic) BOOL disabled;
+ @property (readwrite, nonatomic) BOOL noForeground;
+ @property (readwrite, nonatomic) BOOL preventsAppActivation;
+@@ -877,6 +879,8 @@ static inline BOOL stage_manager_enabled(void)
+ 
+ @implementation WineWindow
+ 
++    @synthesize port_wantsShadow;
++
+     static WineWindow* causing_becomeKeyWindow;
+ 
+     @synthesize disabled, noForeground, preventsAppActivation, floating, fullscreen, fakingClose, closing, latentParentWindow, hwnd, queue;
+@@ -922,6 +926,7 @@ static inline BOOL stage_manager_enabled(void)
+         window->savedContentMinSize = NSZeroSize;
+         window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
+         window->resizable = wf->resizable;
++        window.port_wantsShadow = wf->shadow;
+ 
+         [window registerForDraggedTypes:@[@"public.data" /* UTTypeData */, @"public.content" /* UTTypeContent */]];
+ 
+@@ -1097,8 +1102,9 @@ static inline BOOL stage_manager_enabled(void)
+         }
+ 
+         resizable = wf->resizable;
++        self.port_wantsShadow = wf->shadow;
+         [self adjustFeaturesForState];
+-        [self setHasShadow:wf->shadow];
++        [self setHasShadow:self.port_wantsShadow || [[self contentView] layer].cornerRadius > 0];
+     }
+ 
+     // Indicates if the window would be visible if the app were not hidden.
+@@ -1946,6 +1952,7 @@ static inline BOOL stage_manager_enabled(void)
+ 
+         layer.cornerRadius = round ? radius : 0;
+         layer.masksToBounds = round;
++        [self setHasShadow:self.port_wantsShadow || round];
+         [self checkTransparency];
+         [self invalidateShadow];
+     }

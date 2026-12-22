@@ -7,7 +7,7 @@
 <p align="center"><b>Play Windows Steam games on your Mac</b></p>
 
 <p align="center">
-  <a href="https://github.com/heysonder/port/releases/latest/download/Port.dmg"><b>⬇ Download Port</b></a>
+  <a href="https://github.com/heysonder/port/releases/latest/download/Port.dmg"><b>Download Port</b></a>
   &nbsp;·&nbsp;
   <a href="#features">Features</a>
   &nbsp;·&nbsp;

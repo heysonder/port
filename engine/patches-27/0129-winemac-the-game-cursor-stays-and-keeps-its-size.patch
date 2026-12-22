@@ -1,0 +1,116 @@
+winemac.drv: a game's cursor stays and keeps its size
+
+The Mac arrow could replace it, and it was too large at smaller resolutions.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -877,6 +877,9 @@ static BOOL port_dock_wanted;
+         [self updateFullscreenWindows];
+         [self adjustWindowLevels];
+         [WineWindow port_spaceChanged];
++        /* Port: a change of space can leave the macOS arrow showing. */
++        cursorIsCurrent = FALSE;
++        [self updateCursor:FALSE];
+     }
+ 
+     - (void) sendDisplaysChanged:(BOOL)activating
+@@ -1079,7 +1082,8 @@ static BOOL port_dock_wanted;
+                 cursorHidden = TRUE;
+             }
+ 
+-            if (!cursorIsCurrent)
++            /* Port: AppKit puts its arrow back at times, so set the game's cursor again when it was replaced. */
++            if (!cursorIsCurrent || (cursor && [NSCursor currentCursor] != cursor && [NSApp isActive]))
+             {
+                 [cursor set];
+                 cursorIsCurrent = TRUE;
+@@ -1140,13 +1144,15 @@ static BOOL port_dock_wanted;
+         NSDictionary* frame = cursorFrames[cursorFrame];
+         CGImageRef cgimage = (CGImageRef)frame[@"image"];
+         CGSize size = CGSizeMake(CGImageGetWidth(cgimage), CGImageGetHeight(cgimage));
+-        NSImage* image = [[NSImage alloc] initWithCGImage:cgimage size:NSSizeFromCGSize(cgsize_mac_from_win(size))];
++        double scale = port_cursor_pixels_per_point();
++        NSImage* image = [[NSImage alloc] initWithCGImage:cgimage size:NSMakeSize(size.width / scale, size.height / scale)];
+         CFDictionaryRef hotSpotDict = (CFDictionaryRef)frame[@"hotSpot"];
+         CGPoint hotSpot;
+ 
+         if (!CGPointMakeWithDictionaryRepresentation(hotSpotDict, &hotSpot))
+             hotSpot = CGPointZero;
+-        hotSpot = cgpoint_mac_from_win(hotSpot);
++        hotSpot.x /= scale;
++        hotSpot.y /= scale;
+         self.cursor = [[[NSCursor alloc] initWithImage:image hotSpot:NSPointFromCGPoint(hotSpot)] autorelease];
+         [image release];
+         [self unhideCursor];
+@@ -1945,11 +1951,14 @@ static BOOL port_dock_wanted;
+                  type == NSEventTypeOtherMouseDown || type == NSEventTypeOtherMouseUp)
+         {
+             [self handleMouseButton:anEvent];
++            /* Port: AppKit puts its arrow back after this returns, so look again once it is done. */
++            dispatch_async(dispatch_get_main_queue(), ^{ [self updateCursor:FALSE]; });
+             ret = mouseCaptureWindow && ![windowsBeingDragged count];
+         }
+         else if (type == NSEventTypeScrollWheel)
+         {
+             [self handleScrollWheel:anEvent];
++            dispatch_async(dispatch_get_main_queue(), ^{ [self updateCursor:FALSE]; });
+             ret = mouseCaptureWindow != nil;
+         }
+         else if (type == NSEventTypeKeyDown)
+@@ -2392,6 +2401,10 @@ static BOOL port_dock_wanted;
+         // movement deltas are invalidated.  Make sure the next mouse move event
+         // starts over from an absolute baseline.
+         forceNextMouseMoveAbsolute = TRUE;
++
++        /* Port: macOS shows its own cursor while another program is active. */
++        cursorIsCurrent = FALSE;
++        [self updateCursor:FALSE];
+     }
+ 
+     - (void)applicationDidResignActive:(NSNotification *)notification
+diff --git a/dlls/winemac.drv/gdi.c b/dlls/winemac.drv/gdi.c
+--- a/dlls/winemac.drv/gdi.c
++++ b/dlls/winemac.drv/gdi.c
+@@ -49,6 +49,7 @@ static bool device_data_valid;  /* do the above variables have up-to-date values
+ bool retina_on = false;
+ double port_render_scale = 1;
+ double port_render_scale_y = 1;
++double port_cursor_dpi_scale = 0;
+ 
+ static pthread_mutex_t device_data_mutex = PTHREAD_MUTEX_INITIALIZER;
+ 
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -139,6 +139,16 @@ static inline double port_pixels_per_point_y(void)
+     return (retina_on ? 2.0 : 1.0) * port_render_scale_y;
+ }
+ 
++/* Port: the system DPI over 96, set as a cursor is given. */
++extern double port_cursor_dpi_scale;
++
++/* Port: a cursor is drawn for the system DPI, whatever share of the display the game draws. */
++static inline double port_cursor_pixels_per_point(void)
++{
++    if (!retina_enabled) return 1;
++    return port_cursor_dpi_scale >= 1 ? port_cursor_dpi_scale : 2;
++}
++
+ static inline int port_shares_all(void)
+ {
+     return port_render_scale == 1 && port_render_scale_y == 1;
+diff --git a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
+--- a/dlls/winemac.drv/mouse.c
++++ b/dlls/winemac.drv/mouse.c
+@@ -729,6 +729,8 @@ void macdrv_SetCursor(HWND hwnd, HCURSOR cursor)
+ 
+     TRACE("%p %p\n", hwnd, cursor);
+ 
++    port_cursor_dpi_scale = NtUserGetSystemDpiForProcess(NULL) / 96.0;
++
+     if (cursor)
+     {
+         ICONINFOEXW info;

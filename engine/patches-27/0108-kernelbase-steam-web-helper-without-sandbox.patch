@@ -1,0 +1,42 @@
+kernelbase: start Steam's web helper without its sandbox
+
+The sandbox doesn't work under Wine on macOS, and Steam's window stays black.
+
+Source: Port.
+
+diff --git a/dlls/kernelbase/process.c b/dlls/kernelbase/process.c
+--- a/dlls/kernelbase/process.c
++++ b/dlls/kernelbase/process.c
+@@ -602,6 +602,32 @@ BOOL WINAPI DECLSPEC_HOTPATCH CreateProcessInternalW( HANDLE token, const WCHAR
+         tidy_cmdline = p;
+     }
+ 
++    /* Port: Steam's web helper can't run its sandbox under Wine on macOS, and a separate GPU process crashes. */
++    /* Rockstar's helper runs on Wine's own Direct3D, where GPU drawing leaves its window blank. */
++    if (tidy_cmdline && (wcsstr( tidy_cmdline, L"steamwebhelper.exe" ) || wcsstr( tidy_cmdline, L"SocialClubHelper.exe" ))
++        && !wcsstr( tidy_cmdline, L"--type=" ) && !wcsstr( tidy_cmdline, L"--no-sandbox" ))
++    {
++        static const WCHAR software[] = L" --no-sandbox --in-process-gpu --disable-gpu --disable-d3d11"
++                                        L" --enable-unsafe-swiftshader --use-gl=angle --use-angle=swiftshader-webgl";
++        static const WCHAR gpu[] = L" --no-sandbox --in-process-gpu";
++        const WCHAR *extra = wcsstr( tidy_cmdline, L"steamwebhelper.exe" ) ? gpu : software;
++        WCHAR override[1024];
++        /* PORT_STEAM_CEF_ARGS replaces these flags, for testing. */
++        DWORD override_len = GetEnvironmentVariableW( L"PORT_STEAM_CEF_ARGS", override, ARRAY_SIZE(override) );
++        const WCHAR *args = (override_len && override_len < ARRAY_SIZE(override)) ? override : extra;
++        SIZE_T len = lstrlenW( tidy_cmdline ) + lstrlenW( args ) + 2;
++        WCHAR *with_args = RtlAllocateHeap( GetProcessHeap(), 0, len * sizeof(WCHAR) );
++
++        if (with_args)
++        {
++            lstrcpyW( with_args, tidy_cmdline );
++            lstrcatW( with_args, L" " );
++            lstrcatW( with_args, args );
++            if (tidy_cmdline != cmd_line) RtlFreeHeap( GetProcessHeap(), 0, tidy_cmdline );
++            tidy_cmdline = with_args;
++        }
++    }
++
+     /* Warn if unsupported features are used */
+ 
+     if (flags & (IDLE_PRIORITY_CLASS | HIGH_PRIORITY_CLASS | REALTIME_PRIORITY_CLASS |

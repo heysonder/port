@@ -1,0 +1,34 @@
+winemac.drv: pictures the size of the window on Retina
+
+D3DMetal takes the view's size as pixels, so only a quarter of the picture showed.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -858,6 +858,24 @@ static inline BOOL stage_manager_enabled(void)
+         [super setRetinaMode:mode];
+     }
+ 
++    /* Port: D3DMetal reads the frame from its own thread and takes it as pixels; AppKit reads it on the main
++     * thread. */
++    - (NSRect) frame
++    {
++        NSRect frame = [super frame];
++
++        if (![NSThread isMainThread])
++        {
++            CGFloat scale = self.layer.contentsScale;
++            if (scale > 1)
++            {
++                frame.size.width *= scale;
++                frame.size.height *= scale;
++            }
++        }
++        return frame;
++    }
++
+     - (CALayer*) makeBackingLayer
+     {
+         CAMetalLayer *layer = [CAMetalLayer layer];

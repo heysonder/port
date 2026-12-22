@@ -1,0 +1,91 @@
+winemac.drv: rounded corners for frameless windows
+
+Programs that draw their own frame, such as Steam, had square corners.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -308,6 +308,7 @@ static inline BOOL stage_manager_enabled(void)
+ @property (retain, nonatomic) CAShapeLayer* contentViewMaskLayer;
+ 
+     - (void) setShape:(CGPathRef)newShape;
++    - (void) port_updateCorners;
+ 
+     - (void) updateForGLSubviews;
+ 
+@@ -994,6 +995,8 @@ static inline BOOL stage_manager_enabled(void)
+     {
+         NSUInteger style = [self styleMask];
+ 
++        [self port_updateCorners];
++
+         if (style & NSWindowStyleMaskClosable)
+             [[self standardWindowButton:NSWindowCloseButton] setEnabled:!self.disabled];
+         if (style & NSWindowStyleMaskMiniaturizable)
+@@ -1910,10 +1913,47 @@ static inline BOOL stage_manager_enabled(void)
+         }
+     }
+ 
++    /* Port: rounds the corners of windows that draw their own frame, as macOS does for its own. Leaves out
++     * full-screen, shaped, see-through and small windows. */
++    - (void) port_updateCorners
++    {
++        static CGFloat radius;
++        WineContentView* view = self.contentView;
++        CALayer* layer = [view layer];
++        NSRect frame = [self frame];
++        NSRect screen = self.screen ? self.screen.frame : NSZeroRect;
++        BOOL round;
++
++        if (!layer) return;
++        if (!radius)
++        {
++            /* The system's own radius if it will say, otherwise a close match. */
++            SEL sel = NSSelectorFromString(@"_cornerRadius");
++            NSWindow* probe = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300)
++                                                           styleMask:NSWindowStyleMaskTitled
++                                                             backing:NSBackingStoreBuffered
++                                                               defer:YES] autorelease];
++            if ([probe respondsToSelector:sel])
++                radius = ((CGFloat (*)(id, SEL))[probe methodForSelector:sel])(probe, sel);
++            if (radius < 6 || radius > 40) radius = 16;
++        }
++
++        round = !([self styleMask] & NSWindowStyleMaskTitled) && !([self styleMask] & NSWindowStyleMaskFullScreen)
++                && !layer.mask && ![view hasShape] && !self.usePerPixelAlpha
++                && NSWidth(frame) >= 400 && NSHeight(frame) >= 300
++                && !(NSWidth(frame) >= NSWidth(screen) && NSHeight(frame) >= NSHeight(screen));
++        if (round == (layer.cornerRadius > 0)) return;
++
++        layer.cornerRadius = round ? radius : 0;
++        layer.masksToBounds = round;
++        [self checkTransparency];
++        [self invalidateShadow];
++    }
++
+     - (BOOL) needsTransparency
+     {
+         WineContentView *view = self.contentView;
+-        return self.contentView.layer.mask || [view hasShape] || self.usePerPixelAlpha ||
++        return self.contentView.layer.cornerRadius > 0 || self.contentView.layer.mask || [view hasShape] || self.usePerPixelAlpha ||
+                 (gl_surface_mode == GL_SURFACE_BEHIND && [view hasGLDescendant]);
+     }
+ 
+@@ -1956,6 +1996,7 @@ static inline BOOL stage_manager_enabled(void)
+ 
+         [self checkTransparency];
+         [self checkEmptyShaped];
++        [self port_updateCorners];
+     }
+ 
+     - (void) makeFocused:(BOOL)activate
+@@ -2797,6 +2838,7 @@ static inline BOOL stage_manager_enabled(void)
+ 
+     - (void)windowDidResize:(NSNotification *)notification skipSizeMove:(BOOL)skipSizeMove
+     {
++        [self port_updateCorners];
+         NSRect frame = self.wine_fractionalFrame;
+ 
+         if ([self inLiveResize])

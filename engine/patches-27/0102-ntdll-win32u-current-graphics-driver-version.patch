@@ -1,0 +1,200 @@
+ntdll, win32u: a current graphics driver version, and NVIDIA's multi-draw calls
+
+Games call D3DMetal's driver version out of date, so report 999.99. Also adds two NvAPI draw calls
+that D3DMetal 4 lacks and Deadlock draws its world with.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -1083,11 +1083,154 @@ static int find_name_in_exports( HMODULE module, const IMAGE_EXPORT_DIRECTORY *e
+  * Find an exported function by name.
+  * The loader_section must be locked while calling this function.
+  */
++
++#ifdef __x86_64__
++/* Port: D3DMetal reports an NVIDIA driver that games call out of date. Report 999.99, as DXMT does. */
++static void * (__cdecl *port_real_nvapi_query)( unsigned int id );
++static int (__cdecl *port_real_nvapi_version)( unsigned int *version, char *branch );
++
++static int __cdecl port_nvapi_version( unsigned int *version, char *branch )
++{
++    int ret = port_real_nvapi_version( version, branch );
++
++    if (!ret && version && *version < 99999)
++    {
++        *version = 99999;
++        if (branch) strcpy( branch, "r999_99" );
++    }
++    return ret;
++}
++
++/* Port: D3DMetal's nvapi64 lacks these two multi-draw calls, which some games use on NVIDIA cards. Draw the
++ * records one at a time. */
++static int __cdecl port_nvapi_multi_draw_indexed( void ***context, UINT count, void *args, UINT offset, UINT stride )
++{
++    UINT i;
++
++    if (!context || !args) return -5;       /* NVAPI_INVALID_ARGUMENT */
++    for (i = 0; i < count; i++)
++        ((void (WINAPI *)(void *, void *, UINT))(*context)[39 /* DrawIndexedInstancedIndirect */])( context, args, offset + i * stride );
++    return 0;
++}
++
++static int __cdecl port_nvapi_multi_draw( void ***context, UINT count, void *args, UINT offset, UINT stride )
++{
++    UINT i;
++
++    if (!context || !args) return -5;
++    for (i = 0; i < count; i++)
++        ((void (WINAPI *)(void *, void *, UINT))(*context)[40 /* DrawInstancedIndirect */])( context, args, offset + i * stride );
++    return 0;
++}
++
++static void * __cdecl port_nvapi_query( unsigned int id )
++{
++    void *func = port_real_nvapi_query( id );
++
++    if (!func)
++    {
++        if (id == 0x59e890f9) return port_nvapi_multi_draw_indexed;
++        if (id == 0xd4e26bbf) return port_nvapi_multi_draw;
++        WARN( "port nvapi: no answer for %08x\n", id );
++    }
++    if (id != 0x2926aaad /* NvAPI_SYS_GetDriverAndBranchVersion */ || !func) return func;
++    port_real_nvapi_version = func;
++    return port_nvapi_version;
++}
++
++/* Port: D3DMetal's CheckInterfaceSupport succeeds but leaves the driver version at -1. */
++static HRESULT (WINAPI *port_real_interface_support)( void *adapter, const GUID *iid, LARGE_INTEGER *version );
++
++static HRESULT WINAPI port_interface_support( void *adapter, const GUID *iid, LARGE_INTEGER *version )
++{
++    HRESULT ret = port_real_interface_support( adapter, iid, version );
++
++    if (ret >= 0 && version && version->QuadPart == -1)
++    {
++        version->HighPart = 32 << 16;                /* 32.0.19.9999, which is 999.99 */
++        version->LowPart  = 19 << 16 | 9999;
++    }
++    return ret;
++}
++
++static void port_fix_adapters( HRESULT ret, void ***factory )
++{
++    static LONG done;
++    void ***adapter = NULL, **vtbl;
++    SIZE_T size = sizeof(void *);
++    void *page;
++    ULONG old;
++
++    if (ret < 0 || !factory || InterlockedExchange( &done, 1 )) return;
++    if (((HRESULT (WINAPI *)(void *, unsigned int, void **))(*factory)[7 /* EnumAdapters */])( factory, 0, (void **)&adapter ) < 0 || !adapter)
++        return;
++    vtbl = *adapter;
++    page = &vtbl[9 /* CheckInterfaceSupport */];
++    if (vtbl[9] != (void *)port_interface_support &&
++        !NtProtectVirtualMemory( NtCurrentProcess(), &page, &size, PAGE_READWRITE, &old ))
++    {
++        port_real_interface_support = vtbl[9];
++        vtbl[9] = port_interface_support;
++        NtProtectVirtualMemory( NtCurrentProcess(), &page, &size, old, &old );
++    }
++    else WARN( "could not write the DXGI adapter's method table\n" );
++    ((ULONG (WINAPI *)(void *))(*adapter)[2])( adapter );
++}
++
++static HRESULT (WINAPI *port_real_factory)( const GUID *iid, void **factory );
++static HRESULT (WINAPI *port_real_factory1)( const GUID *iid, void **factory );
++static HRESULT (WINAPI *port_real_factory2)( UINT flags, const GUID *iid, void **factory );
++
++static HRESULT WINAPI port_factory( const GUID *iid, void **factory )
++{
++    HRESULT ret = port_real_factory( iid, factory );
++    port_fix_adapters( ret, factory ? *factory : NULL );
++    return ret;
++}
++
++static HRESULT WINAPI port_factory1( const GUID *iid, void **factory )
++{
++    HRESULT ret = port_real_factory1( iid, factory );
++    port_fix_adapters( ret, factory ? *factory : NULL );
++    return ret;
++}
++
++static HRESULT WINAPI port_factory2( UINT flags, const GUID *iid, void **factory )
++{
++    HRESULT ret = port_real_factory2( flags, iid, factory );
++    port_fix_adapters( ret, factory ? *factory : NULL );
++    return ret;
++}
++
++/* Port: replaces the few exports above as a program imports or looks them up. */
++static void *port_wrap_export( HMODULE module, const IMAGE_EXPORT_DIRECTORY *exports, const char *name, void *proc )
++{
++    if (!proc) return proc;
++    if (name[0] == 'n' && !strcmp( name, "nvapi_QueryInterface" ))
++    {
++        if (proc != (void *)port_nvapi_query) port_real_nvapi_query = proc;
++        return port_nvapi_query;
++    }
++    if (name[0] != 'C' || strncmp( name, "CreateDXGIFactory", 17 ) || !exports->Name ||
++        _stricmp( get_rva( module, exports->Name ), "dxgi.dll" )) return proc;
++    if (!name[17]) { port_real_factory = proc; return port_factory; }
++    if (!strcmp( name + 17, "1" )) { port_real_factory1 = proc; return port_factory1; }
++    if (!strcmp( name + 17, "2" )) { port_real_factory2 = proc; return port_factory2; }
++    return proc;
++}
++#else
++static void *port_wrap_export( HMODULE module, const IMAGE_EXPORT_DIRECTORY *exports, const char *name, void *proc )
++{
++    return proc;
++}
++#endif
++
+ static NTSTATUS find_named_export( const struct import_context *context, const char *name, int hint,
+                                    FARPROC *proc )
+ {
+     const WORD *ordinals = get_rva( context->module, context->exports->AddressOfNameOrdinals );
+     const DWORD *names = get_rva( context->module, context->exports->AddressOfNames );
++    NTSTATUS status;
+     int ordinal;
+ 
+     /* first check the hint */
+@@ -1095,13 +1238,19 @@ static NTSTATUS find_named_export( const struct import_context *context, const c
+     {
+         char *ename = get_rva( context->module, names[hint] );
+         if (!strcmp( ename, name ))
+-            return find_ordinal_export( context, ordinals[hint], proc );
++        {
++            if (!(status = find_ordinal_export( context, ordinals[hint], proc )))
++                *proc = port_wrap_export( context->module, context->exports, name, *proc );
++            return status;
++        }
+     }
+ 
+     /* then do a binary search */
+     if ((ordinal = find_name_in_exports( context->module, context->exports, name )) == -1)
+         return STATUS_PROCEDURE_NOT_FOUND;
+-    return find_ordinal_export( context, ordinal, proc );
++    if (!(status = find_ordinal_export( context, ordinal, proc )))
++        *proc = port_wrap_export( context->module, context->exports, name, *proc );
++    return status;
+ }
+ 
+ 
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -1144,7 +1144,8 @@ static const char* driver_vendor_to_version( UINT16 vendor )
+     case 0x8086: /* Intel */    return "35.0.101.6314";
+     case 0x1002: /* AMD */      return "35.0.21025.1024";
+     case 0x10de: /* Nvidia */   return "35.0.15.6094";
+-    default:                    return "35.0.10.1000";
++    /* Port: games read the last five digits as the NVIDIA driver version, here 999.99. */
++    default:                    return "32.0.19.9999";
+     }
+ }
+ 

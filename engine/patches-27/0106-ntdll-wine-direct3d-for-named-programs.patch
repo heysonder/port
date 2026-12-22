@@ -1,0 +1,67 @@
+ntdll: Wine's own Direct3D for named programs
+
+Programs listed in PORT_WINE_DIRECT3D_FOR skip D3DMetal. Rockstar's launcher needs Direct2D, which
+D3DMetal has no device for.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1107,6 +1107,39 @@ static NTSTATUS open_builtin_pe_file( const char *name, OBJECT_ATTRIBUTES *attr,
+ }
+ 
+ 
++/* Port: this program is listed in PORT_WINE_DIRECT3D_FOR */
++static BOOL port_wine_dlls_only;
++
++/* Port: PORT_WINE_DIRECT3D_FOR lists programs (lower case, ';' between them) that skip WINEDLLPATH and so run on
++ * Wine's Direct3D. Some launchers need Direct2D, which D3DMetal has no device for. */
++static void port_check_wine_dlls_only( const UNICODE_STRING *nt_name )
++{
++    const char *list = getenv( "PORT_WINE_DIRECT3D_FOR" );
++    unsigned int i, len = nt_name->Length / sizeof(WCHAR), start = 0;
++    char name[64];
++
++    if (!list || !*list) return;
++    for (i = 0; i < len; i++) if (nt_name->Buffer[i] == '/' || nt_name->Buffer[i] == '\\') start = i + 1;
++    len -= start;
++    if (!len || len >= sizeof(name)) return;
++    for (i = 0; i < len; i++)
++    {
++        WCHAR c = nt_name->Buffer[start + i];
++        if (c > 127) return;
++        name[i] = (c >= 'A' && c <= 'Z') ? c + 'a' - 'A' : c;
++    }
++    name[len] = 0;
++    while (*list)
++    {
++        const char *end = strchr( list, ';' );
++        size_t n = end ? (size_t)(end - list) : strlen( list );
++        if (n == len && !memcmp( list, name, len )) { port_wine_dlls_only = TRUE; return; }
++        list += n;
++        if (*list) list++;
++    }
++}
++
++
+ /***********************************************************************
+  *           find_builtin_dll
+  */
+@@ -1193,6 +1226,7 @@ static NTSTATUS find_builtin_dll( UNICODE_STRING *nt_name, ANSI_STRING *exp_name
+ 
+     for (i = 0; dll_paths[i]; i++)
+     {
++        if (port_wine_dlls_only && dll_paths[i] != dll_dir) continue;
+         ptr = file + pos;
+         ptr = prepend( ptr, pe_dir, strlen(pe_dir) );
+         ptr = prepend( ptr, dll_paths[i], strlen(dll_paths[i]) );
+@@ -1428,6 +1462,8 @@ NTSTATUS load_main_exe( UNICODE_STRING *nt_name, USHORT load_machine )
+ 
+     if (loadorder == LO_DISABLED) NtTerminateProcess( GetCurrentProcess(), status );
+ 
++    port_check_wine_dlls_only( nt_name );
++
+     InitializeObjectAttributes( &attr, nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
+     if (!get_nt_and_unix_names( &attr, &true_nt_name, &unix_name, FILE_OPEN, FALSE ))
+         status = open_dll_file( unix_name, &attr, &mapping );

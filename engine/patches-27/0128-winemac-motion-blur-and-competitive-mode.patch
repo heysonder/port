@@ -1,0 +1,568 @@
+winemac.drv: motion blur and competitive mode
+
+Both are off unless Port turns them on, and then cost nothing.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -874,6 +874,549 @@ static inline BOOL stage_manager_enabled(void)
+ @end
+ 
+ 
++#include <stdlib.h>
++#include <unistd.h>
++#include <os/lock.h>
++#import <objc/runtime.h>
++
++/* Port: motion blur, drawn into each frame before it is presented. PORT_MOTION_BLUR=<ms> sets how much and
++ * PORT_MOTION_BLUR_MODE picks "blend" (mix recent frames) or "flow" (smear along the motion).
++ * PORT_MOTION_BLUR_FILE names a file with "off", "blend <ms>" or "flow <ms>", reread while the game runs. Nothing
++ * is hooked unless blur is on at the start. */
++
++#define BLUR_FRAMES 8
++
++static double blur_window;      /* seconds; 0 is off */
++static BOOL blur_flow;
++static BOOL blur_debug;
++static const char *blur_file;
++
++/* True when blur can be turned on in this process. */
++static BOOL blur_available(void)
++{
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        const char *value = getenv("PORT_MOTION_BLUR");
++        const char *mode = getenv("PORT_MOTION_BLUR_MODE");
++        const char *file = getenv("PORT_MOTION_BLUR_FILE");
++        double ms = value ? atof(value) : 0;
++        if (ms > 0) blur_window = (ms > 200 ? 200 : ms) / 1000.0;
++        blur_flow = mode && !strcmp(mode, "flow");
++        if (file && file[0]) blur_file = strdup(file);
++        blur_debug = getenv("PORT_MOTION_BLUR_DEBUG") != NULL;
++        if (blur_file && blur_window <= 0)   /* armed only if the file says on now */
++        {
++            char line[64] = "", how[16] = "";
++            double ms = 0;
++            FILE *f = fopen(blur_file, "r");
++            if (f) { if (fgets(line, sizeof(line), f)) sscanf(line, "%15s %lf", how, &ms); fclose(f); }
++            if (!((!strcmp(how, "blend") || !strcmp(how, "flow")) && ms > 0)) { free((void *)blur_file); blur_file = NULL; }
++            else NSLog(@"port blur: armed (%s %.0f ms at the start)", how, ms);
++        }
++    });
++    return blur_window > 0 || blur_file;
++}
++
++/* Called for every frame; reads the file at most twice a second. */
++static BOOL blur_enabled(void)
++{
++    static CFTimeInterval last_read;
++    static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
++
++    if (!blur_available()) return NO;
++    if (blur_file && os_unfair_lock_trylock(&lock))
++    {
++        CFTimeInterval now = CACurrentMediaTime();
++        if (now - last_read > 0.5)
++        {
++            char line[64] = "";
++            FILE *f = fopen(blur_file, "r");
++            last_read = now;
++            if (f)
++            {
++                double ms = 0;
++                char mode[16] = "";
++                if (fgets(line, sizeof(line), f)) sscanf(line, "%15s %lf", mode, &ms);
++                fclose(f);
++                if (ms > 200) ms = 200;
++                BOOL flow = !strcmp(mode, "flow");
++                double window = (flow || !strcmp(mode, "blend")) && ms > 0 ? ms / 1000.0 : 0;
++                if (window != blur_window || flow != blur_flow)
++                    NSLog(@"port blur: now %s, %.0f ms", window ? (flow ? "flow" : "blend") : "off", window * 1000);
++                blur_flow = flow;
++                blur_window = window;
++            }
++        }
++        os_unfair_lock_unlock(&lock);
++    }
++    return blur_window > 0;
++}
++
++static NSString * const blur_shader = @
++    "#include <metal_stdlib>\n"
++    "using namespace metal;\n"
++    "constexpr sampler smooth(filter::linear, mip_filter::nearest, address::clamp_to_edge);\n"
++    "struct V { float4 position [[position]]; };\n"
++    "vertex V blur_vertex(uint id [[vertex_id]]) {\n"
++    "    V out; out.position = float4(float((id << 1) & 2) * 2.0 - 1.0, float(id & 2) * 2.0 - 1.0, 0.0, 1.0); return out;\n"
++    "}\n"
++    /* blend: a weighted sum of the last frames. Squaring is close enough to sRGB. */
++    "struct Weights { float w[8]; int count; int gamma; };\n"
++    "fragment float4 blend_fragment(V in [[stage_in]], constant Weights &u [[buffer(0)]],\n"
++    "        array<texture2d<float>, 8> frames [[texture(0)]]) {\n"
++    "    uint2 p = uint2(in.position.xy);\n"
++    "    float4 newest = frames[0].read(p);\n"
++    "    float3 sum = float3(0.0);\n"
++    "    for (int i = 0; i < u.count; i++) {\n"
++    "        float3 rgb = i ? frames[i].read(p).rgb : newest.rgb;\n"
++    "        if (u.gamma) rgb = rgb * rgb;\n"
++    "        sum += rgb * u.w[i];\n"
++    "    }\n"
++    "    if (u.gamma) sum = sqrt(sum);\n"
++    "    return float4(sum, newest.a);\n"
++    "}\n"
++    /* flow, step 1: brightness at a quarter of the size */
++    "struct Luma { float2 texel; };\n"     /* one frame pixel, in texture coordinates */
++    "fragment float4 luma_fragment(V in [[stage_in]], constant Luma &u [[buffer(0)]], texture2d<float> frame [[texture(0)]]) {\n"
++    "    float2 uv = in.position.xy * 4.0 * u.texel;\n"
++    "    float3 c = frame.sample(smooth, uv + u.texel * float2(-1, -1)).rgb + frame.sample(smooth, uv + u.texel * float2(1, -1)).rgb\n"
++    "             + frame.sample(smooth, uv + u.texel * float2(-1, 1)).rgb + frame.sample(smooth, uv + u.texel * float2(1, 1)).rgb;\n"
++    "    return float4(dot(c * 0.25, float3(0.299, 0.587, 0.114)));\n"
++    "}\n"
++    /* flow, step 2: where each 3x3 patch was in the last frame, searched from coarse to fine */
++    "struct Search { float2 texel; float level; int radius; int prior; };\n"   /* one texel of that level */
++    "fragment float4 flow_fragment(V in [[stage_in]], constant Search &u [[buffer(0)]], texture2d<float> now [[texture(0)]],\n"
++    "        texture2d<float> before [[texture(1)]], texture2d<float> coarser [[texture(2)]]) {\n"
++    "    float2 uv = in.position.xy * u.texel;\n"
++    "    float2 start = u.prior ? coarser.sample(smooth, uv).xy : float2(0.0);\n"
++    "    float patch[9];\n"
++    "    for (int k = 0; k < 9; k++)\n"
++    "        patch[k] = now.sample(smooth, uv + float2(k % 3 - 1, k / 3 - 1) * u.texel, level(u.level)).r;\n"
++    "    float best = 1e9; float2 found = start;\n"
++    "    for (int y = -u.radius; y <= u.radius; y++) for (int x = -u.radius; x <= u.radius; x++) {\n"
++    "        float2 d = start + float2(x, y) * u.texel;\n"
++    "        float difference = 0.004 * length(float2(x, y));\n"       /* on a tie, the nearest wins */
++    "        for (int k = 0; k < 9; k++)\n"
++    "            difference += abs(patch[k] - before.sample(smooth, uv + float2(k % 3 - 1, k / 3 - 1) * u.texel + d, level(u.level)).r);\n"
++    "        if (difference < best) { best = difference; found = d; }\n"
++    "    }\n"
++    "    return float4(found, best, 1.0);\n"
++    "}\n"
++    /* flow, step 3: the frame smeared along its motion */
++    "struct Smear { float2 size; float amount; int gamma; };\n"
++    "fragment float4 smear_fragment(V in [[stage_in]], constant Smear &u [[buffer(0)]], texture2d<float> frame [[texture(0)]],\n"
++    "        texture2d<float> flow [[texture(1)]]) {\n"
++    "    float2 uv = in.position.xy / u.size;\n"
++    "    float4 here = frame.read(uint2(in.position.xy));\n"
++    "    float2 spot = 1.5 / float2(flow.get_width(), flow.get_height());\n"
++    "    float2 d = (flow.sample(smooth, uv).xy * 2.0 + flow.sample(smooth, uv + spot).xy + flow.sample(smooth, uv - spot).xy\n"
++    "              + flow.sample(smooth, uv + spot * float2(1, -1)).xy + flow.sample(smooth, uv + spot * float2(-1, 1)).xy) / 6.0 * u.amount;\n"
++    "    float pixels = length(d * u.size);\n"
++    "    if (pixels < 0.75) return here;\n"
++    "    float longest = 0.08 * u.size.x;\n"
++    "    if (pixels > longest) d *= longest / pixels;\n"
++    "    float jitter = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715))));\n"
++    "    float3 sum = float3(0.0);\n"
++    "    for (int i = 0; i < 12; i++) {\n"
++    "        float3 rgb = frame.sample(smooth, uv + d * ((float(i) + jitter) / 12.0 - 0.5)).rgb;\n"
++    "        sum += u.gamma ? rgb * rgb : rgb;\n"
++    "    }\n"
++    "    sum /= 12.0;\n"
++    "    return float4(u.gamma ? sqrt(sum) : sum, here.a);\n"
++    "}\n";
++
++struct blur_weights { float w[BLUR_FRAMES]; int count; int gamma; };
++struct blur_luma { float texel[2]; };
++struct blur_search { float texel[2]; float level; int radius; int prior; };
++struct blur_smear { float size[2]; float amount; int gamma; };
++
++/* Mipmap levels for the motion search, coarse to fine, and the search radius at each. */
++static const int flow_levels[3] = { 4, 2, 1 };
++static const int flow_radius[3] = { 4, 2, 1 };
++
++@interface WineMetalLayer : CAMetalLayer
++    - (void) blurDrawable:(id<CAMetalDrawable>)drawable onCommandBuffer:(id<MTLCommandBuffer>)buffer;
++    - (id<MTLCommandQueue>) blurQueue;
++@end
++
++static char blurred_key;   /* set on a drawable that is already blurred */
++
++static void blur_before_present(id<MTLCommandBuffer> buffer, id drawable)
++{
++    if (blur_window <= 0) return;
++    if (![drawable respondsToSelector:@selector(layer)]) return;
++    CAMetalLayer *layer = [(id<CAMetalDrawable>)drawable layer];
++    if (![layer isKindOfClass:[WineMetalLayer class]]) return;
++    if (objc_getAssociatedObject(drawable, &blurred_key)) return;
++    objc_setAssociatedObject(drawable, &blurred_key, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++    static BOOL said;
++    if (blur_debug && !said) { said = YES; NSLog(@"port blur: presented by %@", [buffer class]); }
++    [(WineMetalLayer *)layer blurDrawable:drawable onCommandBuffer:buffer];
++}
++
++/* the three forms of -[MTLCommandBuffer presentDrawable:] */
++static void (*orig_buffer_present)(id, SEL, id);
++static void (*orig_buffer_present_at)(id, SEL, id, CFTimeInterval);
++static void (*orig_buffer_present_after)(id, SEL, id, CFTimeInterval);
++static void buffer_present(id self, SEL sel, id drawable) { blur_before_present(self, drawable); orig_buffer_present(self, sel, drawable); }
++static void buffer_present_at(id self, SEL sel, id drawable, CFTimeInterval t) { blur_before_present(self, drawable); orig_buffer_present_at(self, sel, drawable, t); }
++static void buffer_present_after(id self, SEL sel, id drawable, CFTimeInterval t) { blur_before_present(self, drawable); orig_buffer_present_after(self, sel, drawable, t); }
++
++/* the three forms of -[CAMetalDrawable present] */
++static void (*orig_drawable_present)(id, SEL);
++static void (*orig_drawable_present_at)(id, SEL, CFTimeInterval);
++static void (*orig_drawable_present_after)(id, SEL, CFTimeInterval);
++static void blur_lone_drawable(id drawable)
++{
++    if (blur_window <= 0) return;
++    if (objc_getAssociatedObject(drawable, &blurred_key)) return;
++    CAMetalLayer *layer = [(id<CAMetalDrawable>)drawable layer];
++    if (![layer isKindOfClass:[WineMetalLayer class]]) return;
++    id<MTLCommandBuffer> buffer = [[(WineMetalLayer *)layer blurQueue] commandBuffer];
++    static BOOL said;
++    if (blur_debug && !said) { said = YES; NSLog(@"port blur: a drawable presented by itself"); }
++    blur_before_present(buffer, drawable);
++    [buffer commit];
++    [buffer waitUntilScheduled];
++}
++static void drawable_present(id self, SEL sel) { blur_lone_drawable(self); orig_drawable_present(self, sel); }
++static void drawable_present_at(id self, SEL sel, CFTimeInterval t) { blur_lone_drawable(self); orig_drawable_present_at(self, sel, t); }
++static void drawable_present_after(id self, SEL sel, CFTimeInterval t) { blur_lone_drawable(self); orig_drawable_present_after(self, sel, t); }
++
++static void blur_hook(Class class, SEL sel, IMP replacement, IMP *original)
++{
++    Method method = class_getInstanceMethod(class, sel);
++    if (!method) { if (blur_debug) NSLog(@"port blur: %@ has no %@", class, NSStringFromSelector(sel)); return; }
++    *original = method_setImplementation(method, replacement);
++}
++
++static void blur_hook_command_buffers(id<MTLDevice> device)
++{
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        id<MTLCommandQueue> queue = [device newCommandQueue];
++        Class class = [[queue commandBuffer] class];
++        blur_hook(class, @selector(presentDrawable:), (IMP)buffer_present, (IMP *)&orig_buffer_present);
++        blur_hook(class, @selector(presentDrawable:atTime:), (IMP)buffer_present_at, (IMP *)&orig_buffer_present_at);
++        blur_hook(class, @selector(presentDrawable:afterMinimumDuration:), (IMP)buffer_present_after, (IMP *)&orig_buffer_present_after);
++        [queue release];
++        if (blur_debug) NSLog(@"port blur: ready, command buffers are %@", class);
++    });
++}
++
++static void blur_hook_drawables(id drawable)
++{
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        Class class = [drawable class];
++        blur_hook(class, @selector(present), (IMP)drawable_present, (IMP *)&orig_drawable_present);
++        blur_hook(class, @selector(presentAtTime:), (IMP)drawable_present_at, (IMP *)&orig_drawable_present_at);
++        blur_hook(class, @selector(presentAfterMinimumDuration:), (IMP)drawable_present_after, (IMP *)&orig_drawable_present_after);
++        if (blur_debug) NSLog(@"port blur: drawables are %@", class);
++    });
++}
++
++static int blur_gamma(MTLPixelFormat format)
++{
++    switch (format)
++    {
++        case MTLPixelFormatBGRA8Unorm: case MTLPixelFormatRGBA8Unorm:
++        case MTLPixelFormatBGR10A2Unorm: case MTLPixelFormatRGB10A2Unorm: return 1;
++        default: return 0;
++    }
++}
++
++/* Port: competitive mode keeps two drawables instead of three, for less input delay. Set by PORT_COMPETITIVE=1 or
++ * a file named "competitive" beside PORT_MOTION_BLUR_FILE. */
++static BOOL port_competitive(void)
++{
++    static BOOL on;
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        const char *setting = getenv("PORT_COMPETITIVE"), *blur = getenv("PORT_MOTION_BLUR_FILE");
++        if (setting) on = !strcmp(setting, "1");
++        else if (blur && blur[0])
++        {
++            char file[1024];
++            const char *slash = strrchr(blur, '/');
++            snprintf(file, sizeof(file), "%.*s/competitive", slash ? (int)(slash - blur) : 1, slash ? blur : ".");
++            on = access(file, F_OK) == 0;
++        }
++        if (on) NSLog(@"port competitive: on, two drawables");
++    });
++    return on;
++}
++
++static CAMetalLayer *port_new_metal_layer(void)
++{
++    return blur_available() || port_competitive() ? [WineMetalLayer layer] : [CAMetalLayer layer];
++}
++
++@implementation WineMetalLayer
++{
++    id<MTLTexture> _blurFrames[BLUR_FRAMES];   /* a ring of the last frames (flow keeps one) */
++    CFTimeInterval _blurTimes[BLUR_FRAMES];
++    int _blurRing, _blurNext, _blurCount;
++    id<MTLRenderPipelineState> _blurBlend, _blurSmear, _blurLuma, _blurSearch;
++    MTLPixelFormat _blurFormat;
++    id<MTLTexture> _blurBrightness[2];         /* flow: this frame's and the last one's */
++    id<MTLTexture> _blurFlow[3];               /* flow: motion at each level, coarse to fine */
++    int _blurBright;
++    CFTimeInterval _blurLast, _blurInterval;
++    id<MTLCommandQueue> _blurQueue;
++    uint64_t _blurPresents;
++    BOOL _blurBroken;                          /* the shader didn't build */
++    BOOL _blurIsFlow;                          /* the mode the textures were made for */
++    BOOL _blurAskedOnly, _blurAsked;           /* what the layer's user asked for */
++    BOOL _blurForced;                          /* framebufferOnly is off because of the blur */
++    int _blurIdle;                             /* frames since the blur was switched off */
++}
++
++    - (void) blurForget
++    {
++        for (int i = 0; i < BLUR_FRAMES; i++) { [_blurFrames[i] release]; _blurFrames[i] = nil; }
++        for (int i = 0; i < 2; i++) { [_blurBrightness[i] release]; _blurBrightness[i] = nil; }
++        for (int i = 0; i < 3; i++) { [_blurFlow[i] release]; _blurFlow[i] = nil; }
++        _blurCount = _blurNext = 0;
++    }
++
++    - (void) dealloc
++    {
++        [self blurForget];
++        [_blurBlend release]; [_blurSmear release]; [_blurLuma release]; [_blurSearch release];
++        [_blurQueue release];
++        [super dealloc];
++    }
++
++    /* The blur reads the drawable back, which a framebuffer-only drawable doesn't allow. */
++    - (void) setFramebufferOnly:(BOOL)only
++    {
++        _blurAskedOnly = only; _blurAsked = YES;
++        [super setFramebufferOnly:blur_enabled() ? NO : only];
++    }
++
++    - (id<MTLCommandQueue>) blurQueue
++    {
++        @synchronized(self)
++        {
++            if (!_blurQueue) _blurQueue = [self.device newCommandQueue];
++            return _blurQueue;
++        }
++    }
++
++    - (id<MTLRenderPipelineState>) blurPipeline:(NSString *)fragment format:(MTLPixelFormat)format library:(id<MTLLibrary>)library
++    {
++        NSError *error = nil;
++        MTLRenderPipelineDescriptor *desc = [[[MTLRenderPipelineDescriptor alloc] init] autorelease];
++        desc.vertexFunction = [[library newFunctionWithName:@"blur_vertex"] autorelease];
++        desc.fragmentFunction = [[library newFunctionWithName:fragment] autorelease];
++        desc.colorAttachments[0].pixelFormat = format;
++        id<MTLRenderPipelineState> state = [library.device newRenderPipelineStateWithDescriptor:desc error:&error];
++        if (!state) NSLog(@"port blur: %@: %@", fragment, error);
++        return state;
++    }
++
++    - (BOOL) blurPrepareFor:(id<MTLTexture>)texture flow:(BOOL)flow
++    {
++        id<MTLDevice> device = texture.device;
++        if (_blurFrames[0] && (_blurFrames[0].width != texture.width || _blurFrames[0].height != texture.height ||
++                               _blurFrames[0].pixelFormat != texture.pixelFormat || _blurIsFlow != flow))
++            [self blurForget];
++        if (!_blurFrames[0])
++        {
++            MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:texture.pixelFormat
++                                                                                            width:texture.width
++                                                                                           height:texture.height
++                                                                                        mipmapped:NO];
++            desc.usage = MTLTextureUsageShaderRead;
++            desc.storageMode = MTLStorageModePrivate;
++            _blurIsFlow = flow;
++            _blurRing = flow ? 1 : BLUR_FRAMES;
++            for (int i = 0; i < _blurRing; i++)
++                if (!(_blurFrames[i] = [device newTextureWithDescriptor:desc])) return NO;
++            if (flow)
++            {
++                NSUInteger w = MAX((NSUInteger)32, (texture.width + 3) / 4), h = MAX((NSUInteger)32, (texture.height + 3) / 4);
++                desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:w height:h mipmapped:YES];
++                desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
++                desc.storageMode = MTLStorageModePrivate;
++                for (int i = 0; i < 2; i++)
++                    if (!(_blurBrightness[i] = [device newTextureWithDescriptor:desc])) return NO;
++                for (int i = 0; i < 3; i++)
++                {
++                    desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG16Float
++                                                                              width:MAX((NSUInteger)1, w >> flow_levels[i])
++                                                                             height:MAX((NSUInteger)1, h >> flow_levels[i]) mipmapped:NO];
++                    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
++                    desc.storageMode = MTLStorageModePrivate;
++                    if (!(_blurFlow[i] = [device newTextureWithDescriptor:desc])) return NO;
++                }
++            }
++            if (blur_debug) NSLog(@"port blur: %lux%lu, pixel format %lu", (unsigned long)texture.width, (unsigned long)texture.height, (unsigned long)texture.pixelFormat);
++        }
++        if (!_blurBlend || _blurFormat != texture.pixelFormat)
++        {
++            NSError *error = nil;
++            if (_blurBroken) return NO;
++            id<MTLLibrary> library = [[device newLibraryWithSource:blur_shader options:nil error:&error] autorelease];
++            if (!library) { NSLog(@"port blur: shader: %@", error); _blurBroken = YES; return NO; }
++            [_blurBlend release]; [_blurSmear release]; [_blurLuma release]; [_blurSearch release];
++            _blurBlend = [self blurPipeline:@"blend_fragment" format:texture.pixelFormat library:library];
++            _blurSmear = [self blurPipeline:@"smear_fragment" format:texture.pixelFormat library:library];
++            _blurLuma = [self blurPipeline:@"luma_fragment" format:MTLPixelFormatR8Unorm library:library];
++            _blurSearch = [self blurPipeline:@"flow_fragment" format:MTLPixelFormatRG16Float library:library];
++            _blurFormat = texture.pixelFormat;
++        }
++        return _blurBlend && _blurSmear && _blurLuma && _blurSearch;
++    }
++
++    - (id<MTLRenderCommandEncoder>) blurPassOn:(id<MTLCommandBuffer>)buffer into:(id<MTLTexture>)target with:(id<MTLRenderPipelineState>)pipeline
++    {
++        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
++        pass.colorAttachments[0].texture = target;
++        pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
++        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
++        id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor:pass];
++        [encoder setRenderPipelineState:pipeline];
++        return encoder;
++    }
++
++    - (void) blurDrawable:(id<CAMetalDrawable>)drawable onCommandBuffer:(id<MTLCommandBuffer>)buffer
++    {
++        @synchronized(self)
++        {
++            id<MTLTexture> texture = drawable.texture;
++            double window = blur_window;
++            BOOL flow = blur_flow;
++            if (window <= 0 || !texture || texture.framebufferOnly || ![self blurPrepareFor:texture flow:flow]) return;
++
++            CFTimeInterval now = CACurrentMediaTime();
++            int newest = _blurNext;
++            _blurNext = (_blurNext + 1) % _blurRing;
++            if (_blurCount < BLUR_FRAMES) _blurCount++;
++            _blurTimes[newest] = now;
++            if (_blurLast && now - _blurLast < 0.25)
++                _blurInterval = _blurInterval ? _blurInterval * 0.9 + (now - _blurLast) * 0.1 : now - _blurLast;
++            _blurLast = now;
++
++            id<MTLTexture> frame = _blurFrames[newest];
++            id<MTLBlitCommandEncoder> blit = [buffer blitCommandEncoder];
++            [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
++                       sourceSize:MTLSizeMake(texture.width, texture.height, 1)
++                        toTexture:frame destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
++            [blit endEncoding];
++
++            if (flow)
++            {
++                id<MTLTexture> bright = _blurBrightness[_blurBright], before = _blurBrightness[!_blurBright];
++                _blurBright = !_blurBright;
++
++                struct blur_luma luma = {{ 1.0f / texture.width, 1.0f / texture.height }};
++                id<MTLRenderCommandEncoder> encoder = [self blurPassOn:buffer into:bright with:_blurLuma];
++                [encoder setFragmentTexture:frame atIndex:0];
++                [encoder setFragmentBytes:&luma length:sizeof(luma) atIndex:0];
++                [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++                [encoder endEncoding];
++                blit = [buffer blitCommandEncoder];
++                [blit generateMipmapsForTexture:bright];
++                [blit endEncoding];
++
++                if (_blurCount < 2 || !_blurInterval) return;   /* no last frame yet */
++
++                for (int i = 0; i < 3; i++)
++                {
++                    struct blur_search search = { { 1.0f / _blurFlow[i].width, 1.0f / _blurFlow[i].height },
++                                                  flow_levels[i], flow_radius[i], i > 0 };
++                    encoder = [self blurPassOn:buffer into:_blurFlow[i] with:_blurSearch];
++                    [encoder setFragmentTexture:bright atIndex:0];
++                    [encoder setFragmentTexture:before atIndex:1];
++                    [encoder setFragmentTexture:_blurFlow[i ? i - 1 : 0] atIndex:2];
++                    [encoder setFragmentBytes:&search length:sizeof(search) atIndex:0];
++                    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++                    [encoder endEncoding];
++                }
++
++                /* The motion is one frame's worth; the smear covers the whole window. */
++                struct blur_smear smear = { { texture.width, texture.height },
++                                            (float)MIN(window / _blurInterval, 6.0), blur_gamma(texture.pixelFormat) };
++                if (blur_debug && !(_blurPresents++ % 600))
++                    NSLog(@"port blur: smearing %.2f frames of motion, %.1f ms between frames", smear.amount, _blurInterval * 1000);
++                encoder = [self blurPassOn:buffer into:texture with:_blurSmear];
++                [encoder setFragmentTexture:frame atIndex:0];
++                [encoder setFragmentTexture:_blurFlow[2] atIndex:1];
++                [encoder setFragmentBytes:&smear length:sizeof(smear) atIndex:0];
++                [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++                [encoder endEncoding];
++                return;
++            }
++
++            /* Newest first, weighing most. The count follows the average pace, since a changing count would
++             * flicker. */
++            if (!_blurInterval) return;
++            int used = (int)(window / _blurInterval + 0.5) + 1;
++            if (used > _blurCount) used = _blurCount;
++            if (used > BLUR_FRAMES) used = BLUR_FRAMES;
++            if (used < 2 || window < _blurInterval * 0.5) return;   /* too slow to blend */
++            struct blur_weights weights = {{0}};
++            float total = 0;
++            for (int i = 0; i < used; i++) { weights.w[i] = 1.0f - (float)i / used; total += weights.w[i]; }
++            for (int i = 0; i < used; i++) weights.w[i] /= total;
++            weights.count = used;
++            weights.gamma = blur_gamma(texture.pixelFormat);
++            if (blur_debug && !(_blurPresents++ % 600))
++                NSLog(@"port blur: blending %d frames, %.1f ms between frames", used, _blurInterval * 1000);
++
++            id<MTLRenderCommandEncoder> encoder = [self blurPassOn:buffer into:texture with:_blurBlend];
++            for (int i = 0; i < BLUR_FRAMES; i++)
++                [encoder setFragmentTexture:_blurFrames[(newest - (i < used ? i : 0) + BLUR_FRAMES) % BLUR_FRAMES] atIndex:i];
++            [encoder setFragmentBytes:&weights length:sizeof(weights) atIndex:0];
++            [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++            [encoder endEncoding];
++        }
++    }
++
++
++    - (instancetype) init
++    {
++        if ((self = [super init]) && port_competitive()) [super setMaximumDrawableCount:2];
++        return self;
++    }
++
++    - (void) setMaximumDrawableCount:(NSUInteger)count
++    {
++        [super setMaximumDrawableCount:port_competitive() ? 2 : count];
++    }
++
++    - (id<CAMetalDrawable>) nextDrawable
++    {
++        if (!blur_available()) return [super nextDrawable];
++
++        /* Off: restore framebufferOnly, and free the textures once no frame can still be using them. */
++        if (!blur_enabled())
++        {
++            if (_blurForced) { [super setFramebufferOnly:_blurAsked ? _blurAskedOnly : YES]; _blurForced = NO; }
++            if (_blurFrames[0] && ++_blurIdle > 120)
++            {
++                @synchronized(self) { [self blurForget]; }
++                _blurIdle = 0;
++            }
++            return [super nextDrawable];
++        }
++
++        _blurForced = YES; _blurIdle = 0;
++        if (self.framebufferOnly) [super setFramebufferOnly:NO];
++        blur_hook_command_buffers(self.device);
++        id<CAMetalDrawable> drawable = [super nextDrawable];
++        if (drawable)
++        {
++            blur_hook_drawables(drawable);
++            objc_setAssociatedObject(drawable, &blurred_key, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
++        }
++        return drawable;
++    }
++
++@end
++
+ @implementation WineMetalView
+ 
+     - (id) initWithFrame:(NSRect)frame device:(id<MTLDevice>)device
+@@ -932,7 +1475,7 @@ static inline BOOL stage_manager_enabled(void)
+ 
+     - (CALayer*) makeBackingLayer
+     {
+-        CAMetalLayer *layer = [CAMetalLayer layer];
++        CAMetalLayer *layer = port_new_metal_layer();
+         layer.device = _device;
+         layer.framebufferOnly = YES;
+         layer.magnificationFilter = port_shares_all() ? kCAFilterNearest : kCAFilterLinear;
