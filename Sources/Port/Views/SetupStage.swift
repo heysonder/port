@@ -9,10 +9,9 @@ final class SetupStage {
     private weak var window: NSWindow?
     private var backdrops: [BackdropWindow] = []
     private var watchers: [NSObjectProtocol] = []
-    private var player: AVAudioPlayer?
     /// Goes up with every change, so that a fade that has been overtaken doesn't finish the old way.
-    private var colorChange = 0, musicChange = 0
-    private var showsColors = false, playsMusic = false
+    private var colorChange = 0
+    private var showsColors = false
     private var wantsMusic = false
 
     func begin(around window: NSWindow) {
@@ -53,7 +52,8 @@ final class SetupStage {
     private func update() {
         let isInFront = window.map { NSApp.isActive && $0.isVisible && !$0.isMiniaturized } ?? false
         show(isInFront && window?.styleMask.contains(.fullScreen) == false)
-        play(isInFront && wantsMusic)
+        let plays = isInFront && wantsMusic
+        SetupMusic.shared.play(plays, fadingOver: plays ? 3 : window == nil ? 2.5 : 0.8)
     }
 
     // MARK: The colours
@@ -84,14 +84,27 @@ final class SetupStage {
         showsColors = false
         colorChange += 1
     }
+}
 
-    // MARK: The music
+/// Harbor, the music of the setup pages, and how strong its notes are at each moment, for the bars on the button.
+@MainActor @Observable
+final class SetupMusic {
+    static let shared = SetupMusic()
+    private(set) var isPlaying = false
+    @ObservationIgnored private var player: AVAudioPlayer?
+    /// Goes up with every change, so that a fade that has been overtaken doesn't stop the player.
+    @ObservationIgnored private var change = 0
 
-    private func play(_ plays: Bool) {
-        guard plays != playsMusic else { return }
-        playsMusic = plays
-        musicChange += 1
-        let change = musicChange
+    /// Four bands of the music, lowest first, `perSecond` times a second, a byte each. Measured from the piece itself.
+    @ObservationIgnored private lazy var levels = Bundle.main.url(forResource: "music-harbor", withExtension: "levels").flatMap { try? Data(contentsOf: $0) } ?? Data()
+    static let bands = 4
+    private static let perSecond = 20.0
+
+    func play(_ plays: Bool, fadingOver fade: Double) {
+        guard plays != isPlaying else { return }
+        isPlaying = plays
+        change += 1
+        let change = change
         if plays {
             if player == nil, let file = Bundle.main.url(forResource: "music-harbor", withExtension: "mp3") {
                 player = try? AVAudioPlayer(contentsOf: file)
@@ -99,15 +112,23 @@ final class SetupStage {
                 player?.volume = 0
             }
             player?.play()
-            player?.setVolume(1, fadeDuration: 3)
+            player?.setVolume(1, fadeDuration: fade)
         } else {
-            let fade = window == nil ? 2.5 : 0.8
             player?.setVolume(0, fadeDuration: fade)
-            Task {   // holds on to the stage until the last note has faded
+            Task {
                 try? await Task.sleep(for: .seconds(fade + 0.1))
-                if musicChange == change { player?.pause() }
+                if self.change == change { player?.pause() }
             }
         }
+    }
+
+    /// How strong a band is right now, from 0 to 1.
+    func level(_ band: Int) -> CGFloat {
+        guard isPlaying, let player, levels.count >= Self.bands * 2 else { return 0 }
+        let moments = levels.count / Self.bands, time = player.currentTime * Self.perSecond
+        let moment = min(moments - 1, max(0, Int(time))), next = min(moments - 1, moment + 1), rest = CGFloat(min(1, max(0, time - Double(moment))))
+        let strength = { (at: Int) in CGFloat(self.levels[at * Self.bands + band]) / 255 }
+        return strength(moment) * (1 - rest) + strength(next) * rest
     }
 }
 
@@ -134,8 +155,7 @@ private final class BackdropWindow: NSWindow {
         (blur.material, blur.blendingMode, blur.state) = (.fullScreenUI, .behindWindow, .active)
         blur.appearance = NSAppearance(named: .darkAqua)
         let tint = BackdropView(frame: whole)
-        tint.show(ground: 0.22, light: 0.5)
-        blur.addSubview(tint)
+                blur.addSubview(tint)
         contentView = blur
         setFrame(screen.frame, display: false)
     }
@@ -150,57 +170,100 @@ private final class BackdropWindow: NSWindow {
     }
 }
 
-/// Large soft lights drifting over a dark ground. They are layers moved by macOS itself, so they cost Port nothing
-/// while setup needs the processor.
+/// Glowing blobs that rise, sink, swell and run into each other, like the wax in a lava lamp, in Iridium's pale colours.
+///
+/// They are worked out on a small picture that macOS enlarges: there is no detail in a glow, so nothing is lost, and it
+/// leaves the processor to setup.
 final class BackdropView: NSView {
-    /// Iridium's pale rainbow (`Iridium.rainbow`), a little deeper, over a dark violet ground.
-    static let colors = [NSColor(srgbRed: 0.06, green: 0.05, blue: 0.11, alpha: 1), NSColor(srgbRed: 0.42, green: 0.78, blue: 0.92, alpha: 1),
-                         NSColor(srgbRed: 0.62, green: 0.53, blue: 0.97, alpha: 1), NSColor(srgbRed: 0.97, green: 0.60, blue: 0.79, alpha: 1),
-                         NSColor(srgbRed: 0.97, green: 0.82, blue: 0.52, alpha: 1), NSColor(srgbRed: 0.48, green: 0.90, blue: 0.70, alpha: 1)]
+    private struct Blob {
+        /// Where it floats, how far it sways and how big it is, in shares of the screen's width, width and height.
+        let x, sway, size: Float
+        /// Once up and down, and where in that it starts.
+        let seconds, start: Float
+        let color: (red: Float, green: Float, blue: Float)
+    }
 
-    /// Where each light is, where it drifts to, how wide it is as a share of the screen's longer side, and how long it takes.
-    private static let lights: [(from: CGPoint, to: CGPoint, size: CGFloat, seconds: Double)] = [
-        (CGPoint(x: 0.12, y: 0.78), CGPoint(x: 0.34, y: 0.92), 1.05, 23), (CGPoint(x: 0.85, y: 0.85), CGPoint(x: 0.64, y: 0.70), 1.10, 29),
-        (CGPoint(x: 0.92, y: 0.10), CGPoint(x: 0.74, y: 0.24), 0.80, 26), (CGPoint(x: 0.58, y: 0.02), CGPoint(x: 0.40, y: 0.20), 0.95, 31),
-        (CGPoint(x: 0.05, y: 0.12), CGPoint(x: 0.22, y: 0.30), 0.90, 19),
+    private static let blue: (Float, Float, Float) = (0.55, 0.85, 0.95), violet: (Float, Float, Float) = (0.72, 0.66, 0.98)
+    private static let pink: (Float, Float, Float) = (0.98, 0.72, 0.86), gold: (Float, Float, Float) = (0.98, 0.88, 0.62), mint: (Float, Float, Float) = (0.62, 0.95, 0.78)
+    private static let blobs = [
+        Blob(x: 0.10, sway: 0.04, size: 0.25, seconds: 47, start: 0.00, color: violet), Blob(x: 0.24, sway: 0.05, size: 0.17, seconds: 34, start: 0.35, color: blue),
+        Blob(x: 0.38, sway: 0.05, size: 0.21, seconds: 53, start: 0.70, color: pink), Blob(x: 0.50, sway: 0.04, size: 0.15, seconds: 39, start: 0.15, color: violet),
+        Blob(x: 0.62, sway: 0.05, size: 0.24, seconds: 58, start: 0.50, color: blue), Blob(x: 0.76, sway: 0.04, size: 0.18, seconds: 43, start: 0.85, color: pink),
+        Blob(x: 0.90, sway: 0.05, size: 0.26, seconds: 51, start: 0.25, color: mint), Blob(x: 0.70, sway: 0.05, size: 0.12, seconds: 31, start: 0.60, color: gold),
     ]
+    private static let rows = 120
+    /// How much a blob covers at its brightest.
+    private static let strength: Float = 0.44
+
+    private var clock: Timer?
+    private let opened = CACurrentMediaTime()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         layer = CALayer()
         wantsLayer = true
+        layer?.contentsGravity = .resize
+        draw(at: 0)
     }
 
     required init?(coder: NSCoder) { nil }
 
-    /// - Parameter ground: how much of what is behind the dark ground covers, up to all of it.
-    /// - Parameter light: how strong the middle of each light is.
-    func show(ground: CGFloat, light strength: CGFloat) {
-        guard let layer else { return }
-        let colors = Self.colors
-        layer.backgroundColor = colors[0].withAlphaComponent(ground).cgColor
-        layer.masksToBounds = true
-        layer.sublayers = zip(Self.lights, colors.dropFirst()).map { light, color in
-            let side = max(bounds.width, bounds.height) * light.size, glow = CAGradientLayer()
-            let place = { (point: CGPoint) in CGPoint(x: point.x * self.bounds.width, y: point.y * self.bounds.height) }
-            glow.type = .radial
-            (glow.startPoint, glow.endPoint) = (CGPoint(x: 0.5, y: 0.5), CGPoint(x: 1, y: 1))
-            // Eased towards the edge: an even fade to nothing shows as a ring.
-            glow.colors = [1, 0.73, 0.38, 0.12, 0].map { color.withAlphaComponent($0 * strength).cgColor }
-            glow.locations = [0, 0.25, 0.5, 0.78, 1]
-            glow.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-            glow.position = place(light.from)
-            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                let drift = CABasicAnimation(keyPath: "position")
-                (drift.fromValue, drift.toValue) = (NSValue(point: place(light.from)), NSValue(point: place(light.to)))
-                drift.duration = light.seconds
-                drift.autoreverses = true
-                drift.repeatCount = .infinity
-                drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                glow.add(drift, forKey: "drift")
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        clock?.invalidate()
+        clock = nil
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let clock = Timer(timeInterval: 1 / 24, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { return timer.invalidate() }
+                if self.window?.isVisible == true { self.draw(at: Float(CACurrentMediaTime() - self.opened)) }
             }
-            return glow
         }
+        RunLoop.main.add(clock, forMode: .common)   // also while a menu is open or the window is dragged
+        self.clock = clock
+    }
+
+    func draw(at time: Float) {
+        guard bounds.height > 0 else { return }
+        let rows = Self.rows, wide = Float(bounds.width / bounds.height), columns = Int(Float(rows) * wide)
+        let shapes = Self.blobs.map { blob in
+            let turn = 2 * Float.pi * (time / blob.seconds + blob.start), stretch = 1 + 0.22 * sin(turn) * sin(turn)   // drawn out as it moves
+            let size = blob.size * (1 + 0.18 * sin(turn * 1.3 + blob.start * 5))
+            return (x: (blob.x + blob.sway * sin(turn * 0.7 + blob.start * 9)) * wide, y: 0.5 - 0.62 * cos(turn), area: size * size, stretch: stretch, color: blob.color)
+        }
+        var pixels = [UInt8](repeating: 0, count: columns * rows * 4)
+        pixels.withUnsafeMutableBufferPointer { pixels in
+            for row in 0..<rows {
+                let y = (Float(row) + 0.5) / Float(rows)
+                for column in 0..<columns {
+                    let x = (Float(column) + 0.5) / Float(rows)
+                    var heat: Float = 0, red: Float = 0, green: Float = 0, blue: Float = 0
+                    for shape in shapes {
+                        let across = (x - shape.x) * shape.stretch, up = (y - shape.y) / shape.stretch
+                        let near = shape.area / (across * across + up * up + shape.area * 0.25), warmth = near * near.squareRoot()
+                        heat += warmth
+                        red += warmth * shape.color.red
+                        green += warmth * shape.color.green
+                        blue += warmth * shape.color.blue
+                    }
+                    // Blobs that are close add up and join. With no edge anywhere, they glow instead of having an outline.
+                    let share = heat / (heat + 1.5), cover = min(1, share * share.squareRoot() * 1.3) * Self.strength * 255
+                    let place = (row * columns + column) * 4
+                    pixels[place] = UInt8(red / heat * cover)
+                    pixels[place + 1] = UInt8(green / heat * cover)
+                    pixels[place + 2] = UInt8(blue / heat * cover)
+                    pixels[place + 3] = UInt8(cover)
+                }
+            }
+        }
+        guard let data = CGDataProvider(data: Data(pixels) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let picture = CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: columns * 4, space: space,
+                                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: data, decode: nil,
+                                    shouldInterpolate: true, intent: .defaultIntent) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.contents = picture
+        CATransaction.commit()
     }
 }
 
@@ -233,56 +296,37 @@ struct StagedSetup: ViewModifier {
     }
 }
 
-/// Bars that move with the music, in Iridium's colours, and lie flat when it is off.
+/// Bars that follow the music that is playing (`SetupMusic.level`), and lie flat when it is off.
 private struct MusicButton: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     var body: some View {
-        let isOn = model.settings.setupMusic
+        let isOn = model.settings.setupMusic, music = SetupMusic.shared
         Button { withAnimation(.snappy(duration: 0.3)) { model.settings.setupMusic.toggle() } } label: {
             HStack(spacing: 9) {
-                HStack(spacing: 2.5) {
-                    ForEach(0..<4, id: \.self) { MusicBar(place: $0, moves: isOn && !reduceMotion, isOn: isOn) }
+                TimelineView(.animation(minimumInterval: 1 / 20, paused: !music.isPlaying || reduceMotion)) { _ in
+                    HStack(spacing: 2.5) {
+                        ForEach(0..<SetupMusic.bands, id: \.self) { band in
+                            Capsule().fill(.white.opacity(isOn ? 0.9 : 0.45))
+                                .frame(width: 3, height: 3 + 11 * (reduceMotion && music.isPlaying ? 0.5 : music.level(band)))
+                        }
+                    }
+                    .frame(height: 14)
                 }
-                .frame(height: 14)
                 Text(isOn ? "Music" : "Music Off").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(isOn ? 0.92 : 0.55)).fixedSize()
             }
             .padding(.horizontal, 14).frame(height: 32)
-            .background(.white.opacity(isHovered ? 0.10 : 0.02), in: Capsule())
+            .background(.white.opacity(isHovered ? 0.12 : 0.03), in: Capsule())
             .background(.ultraThinMaterial, in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(isHovered ? 0.28 : 0.16), lineWidth: 1) }
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { over in withAnimation(.easeOut(duration: 0.15)) { isHovered = over } }
         .help(isOn ? "Turn the music off" : "Turn the music on")
         .accessibilityLabel(isOn ? "Turn the music off" : "Turn the music on")
-    }
-}
-
-private struct MusicBar: View {
-    let place: Int
-    let moves: Bool
-    let isOn: Bool
-    private static let low: [CGFloat] = [0.35, 0.55, 0.30, 0.45], high: [CGFloat] = [0.80, 1, 0.70, 0.90], seconds = [1.1, 1.5, 1.3, 1.7]
-
-    var body: some View {
-        if moves {
-            // Slow, as the music is. The whole-height bar is scaled, so nothing is laid out again as it moves.
-            bar.phaseAnimator([false, true]) { bar, isHigh in
-                bar.scaleEffect(y: isHigh ? Self.high[place] : Self.low[place])
-            } animation: { _ in .easeInOut(duration: Self.seconds[place]) }
-        } else {
-            bar.scaleEffect(y: isOn ? Self.high[place] * 0.8 : 0.2)
-        }
-    }
-
-    private var bar: some View {
-        Capsule().fill(isOn ? Iridium.rainbow[place] : .white.opacity(0.45)).frame(width: 3, height: 14)
     }
 }
 

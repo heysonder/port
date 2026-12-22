@@ -108,14 +108,14 @@ enum Snapshot {
 
     private static func stage(around window: NSBitmapImageRep, size: NSSize) -> Data? {
         let screen = NSRect(x: 0, y: 0, width: 1728, height: 1117), view = BackdropView(frame: screen)
-        view.show(ground: 1, light: 0.6)
-        view.layer?.sublayers?.forEach { $0.removeAllAnimations() }
         guard let picture = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(screen.width), pixelsHigh: Int(screen.height), bitsPerSample: 8, samplesPerPixel: 4,
                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
               let context = NSGraphicsContext(bitmapImageRep: picture) else { return nil }
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = context
+        NSColor(white: 0.12, alpha: 1).setFill()
+        screen.fill()
         view.layer?.render(in: context.cgContext)
         let place = NSRect(x: (screen.width - size.width) / 2, y: (screen.height - size.height) / 2, width: size.width, height: size.height)
         NSBezierPath(roundedRect: place, xRadius: 12, yRadius: 12).addClip()
