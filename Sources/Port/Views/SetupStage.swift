@@ -276,6 +276,7 @@ struct StagedSetup: ViewModifier {
     func body(content: Content) -> some View {
         let hasFailed = model.setup.failure != nil && !model.setup.isOnScreen
         content
+            .environment(\.quietButtonFill, 0.16)
             .overlay(alignment: .bottomTrailing) { MusicButton().padding(24) }
             .background { StageAnchor(music: model.settings.setupMusic && !hasFailed) }
             .onChange(of: hasFailed) { _, failed in if failed, model.settings.problemSound { Sounds.play(Sounds.problem) } }
@@ -288,31 +289,84 @@ private struct MusicButton: View {
 
     var body: some View {
         let isOn = model.settings.setupMusic
-        // Nothing moves and the size stays, on or off: only the picture and the brightness change, at once.
         Button { model.settings.setupMusic.toggle() } label: {
-            HStack(spacing: 7) {
-                Image(systemName: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 11.5, weight: .medium)).frame(width: 17)
+            HStack(spacing: 6) {
+                SpeakerMark(isOn: isOn)
                 Text("Music").font(.system(size: 12, weight: .medium)).fixedSize()
             }
-            .foregroundStyle(.white.opacity((isOn ? 0.9 : 0.5) + (isHovered ? 0.1 : 0)))
+            .foregroundStyle(.white)
+            .opacity((isOn ? 0.92 : 0.55) + (isHovered ? 0.08 : 0))
+            .animation(.smooth(duration: 0.45), value: isOn)
+            .animation(.smooth(duration: 0.25), value: isHovered)
             .padding(.horizontal, 14).frame(height: 32)
             .contentShape(Capsule())
             .modifier(ClearGlass())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SoftPress())
         .onHover { isHovered = $0 }
         .help(isOn ? "Turn the music off" : "Turn the music on")
         .accessibilityLabel(isOn ? "Turn the music off" : "Turn the music on")
     }
 }
 
-/// The clearest Liquid Glass, which bends what is behind it, or a frosted capsule before macOS 26.
+/// A speaker that stays where it is. Its waves flow out one after the other when the music comes on. When it goes off
+/// they draw back in, and a line crosses it out.
+private struct SpeakerMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isOn: Bool
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Image(systemName: "speaker.fill").font(.system(size: 11.5, weight: .medium)).frame(width: 10, height: 16)
+            ForEach(0..<2, id: \.self) { place in
+                Wave(radius: 4.6 + CGFloat(place) * 3.2).stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    .scaleEffect(isOn || reduceMotion ? 1 : 0.5, anchor: UnitPoint(x: 0.4, y: 0.5))
+                    .opacity(isOn ? 1 : 0)
+                    .animation(.smooth(duration: 0.45).delay(Double(isOn ? place : 1 - place) * 0.09), value: isOn)
+            }
+            line.stroke(style: StrokeStyle(lineWidth: 4, lineCap: .round)).blendMode(.destinationOut).opacity(isOn ? 0 : 1)   // a gap around the line
+            line.stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round)).opacity(isOn ? 0 : 1)
+        }
+        .frame(width: 19, height: 16)
+        .compositingGroup()
+        .animation(.smooth(duration: 0.4), value: isOn)
+    }
+
+    private var line: some Shape { Slash().trim(from: 0, to: isOn && !reduceMotion ? 0 : 1) }
+
+    private struct Wave: Shape {
+        let radius: CGFloat
+        func path(in rect: CGRect) -> Path {
+            Path { $0.addArc(center: CGPoint(x: rect.minX + 7.6, y: rect.midY), radius: radius, startAngle: .degrees(-42), endAngle: .degrees(42), clockwise: false) }
+        }
+    }
+
+    private struct Slash: Shape {
+        func path(in rect: CGRect) -> Path {
+            Path { $0.move(to: CGPoint(x: rect.minX + 1, y: rect.minY + 2)); $0.addLine(to: CGPoint(x: rect.minX + 13, y: rect.maxY - 2)) }
+        }
+    }
+}
+
+/// Gives a little under the pointer, and comes back softly.
+private struct SoftPress: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(.smooth(duration: 0.3), value: configuration.isPressed)
+    }
+}
+
+/// The clearest Liquid Glass, which bends what is behind it, or a frosted capsule before macOS 26. A little white in
+/// it keeps the words readable over a bright cover.
 private struct ClearGlass: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
-            content.glassEffect(.clear, in: Capsule())
+            content.background(.white.opacity(0.1), in: Capsule()).glassEffect(.clear, in: Capsule())
         } else {
-            content.background(.ultraThinMaterial, in: Capsule())
+            content.background(.white.opacity(0.1), in: Capsule()).background(.ultraThinMaterial, in: Capsule())
         }
     }
 }

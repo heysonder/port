@@ -30,16 +30,27 @@ struct SolidButton: ButtonStyle {
     }
 }
 
+private struct QuietButtonFill: EnvironmentKey { static let defaultValue = 0.08 }
+
+extension EnvironmentValues {
+    /// How solid the secondary buttons are. More so where there are pictures behind them.
+    var quietButtonFill: Double {
+        get { self[QuietButtonFill.self] }
+        set { self[QuietButtonFill.self] = newValue }
+    }
+}
+
 /// Secondary actions.
 struct QuietButton: ButtonStyle {
     /// Matches SolidButton's size, for sitting beside one.
     var large = false
+    @Environment(\.quietButtonFill) private var fill
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: large ? 13 : 12, weight: large ? .semibold : .medium))
             .foregroundStyle(.white.opacity(0.9))
             .padding(.horizontal, large ? 18 : 12).padding(.vertical, large ? 9 : 6)
-            .background(Color.white.opacity(configuration.isPressed ? 0.14 : 0.08), in: Capsule())
+            .background(Color.white.opacity(configuration.isPressed ? fill + 0.06 : fill), in: Capsule())
     }
 }

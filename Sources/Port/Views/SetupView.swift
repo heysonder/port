@@ -175,7 +175,7 @@ private struct SetupChoices: View {
                     Button { model.settings.libraryStyle = style } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             LibrarySketch(style: style)
-                                .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(isChosen ? 0.95 : 0.12), lineWidth: isChosen ? 2 : 1) }
+                                .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(isChosen ? 0.95 : 0), lineWidth: 2) }
                             HStack(spacing: 7) {
                                 Text(style.title).font(.system(size: 12.5, weight: isChosen ? .semibold : .regular)).foregroundStyle(.white.opacity(isChosen ? 1 : 0.6))
                                 if style == .sidebar {
@@ -252,14 +252,13 @@ private struct LibrarySketch: View {
     }
 }
 
-/// The card's own fill, brighter for the one chosen, with a thin edge on the other.
+/// The card's own fill, brighter for the one chosen.
 private struct EngineGlass: ViewModifier {
     let isChosen: Bool
     let shape: RoundedRectangle
 
     func body(content: Content) -> some View {
-        content.background(.white.opacity(isChosen ? 0.08 : 0.04), in: shape)
-            .overlay { if !isChosen { shape.strokeBorder(.white.opacity(0.12), lineWidth: 1) } }
+        content.background(.white.opacity(isChosen ? 0.12 : 0.07), in: shape)
     }
 }
 
