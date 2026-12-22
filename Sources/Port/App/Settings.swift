@@ -132,7 +132,8 @@ struct Settings: Codable, Equatable {
     var ratings: [Int: PlayRating] = [:]
     /// Which app icon Port wears.
     var appIcon = AppIcon.portHole
-    /// Which engine runs Steam and the games. Iridium 27 is an experiment, with a Steam of its own (`EngineKind`).
+    /// Which engine runs Steam and the games. Iridium 27 has a Steam of its own (`EngineKind`).
+    /// Without a choice it is 26, so that nobody is moved; a first setup offers `EngineKind.recommended`.
     var engine = EngineKind.iridium26
 
     init() {}

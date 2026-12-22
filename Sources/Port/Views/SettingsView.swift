@@ -292,7 +292,7 @@ private struct AdvancedSettings: View {
 
     private var engineDetail: String {
         model.engineInUse == .iridium27
-            ? "Experimental. Runs games on Apple silicon without Rosetta."
+            ? "Recommended. Runs games on Apple silicon without Rosetta."
             : "Runs games through Rosetta. The engine Port comes with."
     }
 
@@ -308,7 +308,7 @@ private struct AdvancedSettings: View {
                 : "There is no Iridium 26 backup on this Mac."
         }
         if !model.iridium27IsAvailable { return "Iridium 27 needs macOS \(Iridium27Download.minimumMacOS) or later." }
-        return "Iridium 27 is new: faster in Counter-Strike 2 and Deadlock so far. Your games, saves and sign-in come with you, and Iridium 26 stays as a backup."
+        return "Iridium 27 is recommended for this Mac: faster in Counter-Strike 2 and Deadlock so far. Your games, saves and sign-in come with you, and Iridium 26 stays as a backup."
     }
 
     /// Opens Port's window, where the move, its setup and the questions about going back are.

@@ -51,7 +51,7 @@ struct IridiumSetupView: View {
     // MARK: Pages
 
     private var pitch: some View {
-        Opening(title: "Meet\nIridium 27.", detail: "A new engine for Port, built for Apple silicon from the ground up. With Rosetta out of the way, games run faster and the mouse feels like a Mac's.", backdrop: clear, tag: AnyView(ExperimentalTag())) {
+        Opening(title: "Meet\nIridium 27.", detail: "A new engine for Port, built for Apple silicon from the ground up. With Rosetta out of the way, games run faster and the mouse feels like a Mac's.", backdrop: clear, tag: AnyView(RecommendedTag())) {
             VStack(alignment: .leading, spacing: 26) {
                 HStack(alignment: .top, spacing: 22) {
                     Stat(value: "Up to 20%", caption: "more frames than on Iridium 26, in the games tested", order: 0)
@@ -87,8 +87,8 @@ struct IridiumSetupView: View {
             VStack(alignment: .leading, spacing: 14) {
                 Layer(symbol: "shippingbox", title: "Everything comes with you", detail: "Your games, saves and Steam sign-in move over in a moment. Games come as clones, taking no extra room. Programs installed outside Steam, like Rockstar's launcher, need installing again.", order: 0)
                 Layer(symbol: "archivebox", title: "Iridium 26 stays as a backup", detail: "Kept as it is today. Go back to it, or remove it once you're happy, in Settings > Advanced.", order: 1)
-                Layer(symbol: "hammer", title: "Not all there yet", detail: "No added motion blur, game resolution or competitive mode yet. Its games stay out of the Games app.", order: 2)
-                Layer(symbol: "exclamationmark.triangle", title: "Tried on few games", detail: "Counter-Strike 2 and Deadlock run well. Others may not start, or may close by themselves.", order: 3, isWarning: true)
+                Layer(symbol: "hammer", title: "One thing is missing", detail: "Its games don't show in the Games app yet.", order: 2)
+                Layer(symbol: "exclamationmark.triangle", title: "Tried on few games", detail: "Counter-Strike 2, Deadlock and Team Fortress 2 run well. Others may not start, or may close by themselves.", order: 3, isWarning: true)
             }
             SwitchButtons(change: .toIridium27, title: "Move to Iridium 27", anywayTitle: "Move Anyway",
                           start: { model.engineInUse == .iridium27 ? model.setup.start() : model.switchEngine(.toIridium27) },
@@ -309,14 +309,14 @@ enum IridiumStyle {
     static var flowProgress: Double? { ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FLOW_PROGRESS"].flatMap(Double.init) }
 }
 
-/// "Experimental", over the first page.
-private struct ExperimentalTag: View {
+/// "Recommended", over the first page.
+private struct RecommendedTag: View {
     @State private var isShown = false
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "flask.fill").font(.system(size: 10, weight: .semibold))
-            Text("Experimental").font(.system(size: 11.5, weight: .semibold))
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 10, weight: .semibold))
+            Text("Recommended").font(.system(size: 11.5, weight: .semibold))
         }
         .foregroundStyle(.black.opacity(0.8))
         .padding(.horizontal, 10).padding(.vertical, 4)

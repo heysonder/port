@@ -1,7 +1,7 @@
 import Foundation
 
 /// Which engine runs Steam and the games. Iridium 26 is the one Port comes with: CrossOver's Wine for Intel, through
-/// Rosetta, with D3DMetal 3. Iridium 27 is the experiment: upstream Wine 12 built for Apple silicon, D3DMetal 4 and
+/// Rosetta, with D3DMetal 3. Iridium 27, for macOS 27.3 and later: upstream Wine 12 built for Apple silicon, D3DMetal 4 and
 /// Apple's own translator for Intel code, with no Rosetta (engine/work/native, port-patches/PORTING.md there).
 ///
 /// Each has its own engine folder and its own cellar, so that one never opens what the other wrote: a cellar that a
@@ -46,6 +46,12 @@ enum EngineKind: String, Codable, CaseIterable {
     /// Present, or to be downloaded by setup: it can be chosen. Only on the macOS its programs were built for.
     static var iridium27IsAvailable: Bool {
         iridium27IsPresent || (!Paths.isOldLayout && Iridium27Download.macOSIsRecentEnough)
+    }
+
+    /// What a first setup starts out with, and what is marked as recommended: Iridium 27 on a macOS that can run it.
+    /// A Mac already set up with Iridium 26 keeps it until its owner moves.
+    static var recommended: EngineKind {
+        !Paths.isOldLayout && Iridium27Download.macOSIsRecentEnough ? .iridium27 : .iridium26
     }
 
     /// Whether this engine's wineserver is running, whichever engine is active. Port looks only at the active one;

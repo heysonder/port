@@ -48,7 +48,7 @@ struct SetupView: View {
     private var start: some View {
         Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", backdrop: clear) {
             Button("Set Up") {
-                pickedEngine = model.engineInUse
+                pickedEngine = Paths.hasIridium26Steam ? model.engineInUse : .recommended
                 withAnimation(.easeOut(duration: 0.5)) { if EngineKind.iridium27IsAvailable { isPickingEngine = true } else { isChoosing = true } }
             }
             .buttonStyle(SolidButton())
@@ -68,17 +68,17 @@ struct SetupView: View {
         }
     }
 
-    @State private var pickedEngine = EngineKind.iridium26
+    @State private var pickedEngine = EngineKind.recommended
 
     private var engines: some View {
         Opening(title: "Pick an engine.", detail: "What runs your games. You can switch later in Settings.", backdrop: clear) {
             HStack(alignment: .top, spacing: 14) {
-                engineCard(.iridium26, badge: "Recommended",
-                           lines: [("checkmark.circle.fill", "Runs the most games"), ("slider.horizontal.3", "Every Port feature"),
-                                   ("arrow.triangle.2.circlepath", "Translated by Rosetta")])
-                engineCard(.iridium27, badge: "New",
+                engineCard(.iridium27, badge: EngineKind.recommended == .iridium27 ? "Recommended" : "New",
                            lines: [("cpu", "Built for Apple silicon, no Rosetta"), ("bolt.fill", "Up to 20% more frames"),
                                    ("exclamationmark.triangle.fill", "Some games may not start yet")])
+                engineCard(.iridium26, badge: EngineKind.recommended == .iridium26 ? "Recommended" : "Classic",
+                           lines: [("checkmark.circle.fill", "Runs the most games"), ("slider.horizontal.3", "Every Port feature"),
+                                   ("arrow.triangle.2.circlepath", "Translated by Rosetta")])
             }
             HStack(spacing: 10) {
                 Button("Continue") {
