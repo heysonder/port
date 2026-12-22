@@ -74,7 +74,7 @@ struct DeadlockMods: ModRules {
         let isListed = (try? GameInfo(citadel(folder)))?.listsAddons ?? false
         return Mod(id: Self.mapsID, name: isSol ? "Project Sol" : names.joined(separator: ", "), size: files.reduce(0) { $0 + size($1) },
                    isOn: isListed && files.contains { !$0.lastPathComponent.lowercased().hasSuffix(Self.offEnding) },
-                   detail: files.count == 1 ? "Replaces a map" : "Replaces \(files.count) maps", canAddAgain: false)
+                   detail: files.count == 1 ? "Replaces a map" : "Replaces \(files.count) maps", canAddAgain: false, canRename: false)
     }
 
     /// Makes the game look for mods. If it had stopped, maps left from before the update stay off.
@@ -153,6 +153,14 @@ struct DeadlockMods: ModRules {
         var notes = self.notes(folder)
         if notes.removeValue(forKey: mod.id) != nil { try write(notes, folder) }
         try stopLookingIfEmpty(folder)
+    }
+
+    /// A mod put there by hand gets a note this way too, and counts as one Port added from then on.
+    func rename(_ mod: Mod, to name: String, in folder: URL) throws {
+        guard mod.canRename, let main = files(of: mod.id, in: folder).first(where: { $0.lastPathComponent.lowercased().hasPrefix(mod.id + "_dir") }) else { return }
+        var notes = self.notes(folder)
+        notes[mod.id] = Note(name: name, size: size(main))
+        try write(notes, folder)
     }
 
     func mend(_ folder: URL) throws {

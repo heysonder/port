@@ -83,7 +83,7 @@ if let index = arguments.firstIndex(of: "--agreements"), index + 1 < arguments.c
     }
     exit(0)
 }
-// A game's mods, in any copy of its folder: --mods <app id> <folder> [add <file> | get <GameBanana link> | on <mod> | off <mod> | remove <mod> | mend]
+// A game's mods, in any copy of its folder: --mods <app id> <folder> [add <file> | get <GameBanana link> | on <mod> | off <mod> | remove <mod> | rename <mod> <name> | mend]
 if let index = arguments.firstIndex(of: "--mods"), index + 2 < arguments.count, let rules = Int(arguments[index + 1]).flatMap(ModGames.rules) {
     let folder = URL(fileURLWithPath: arguments[index + 2], isDirectory: true)
     let action = arguments.dropFirst(index + 3).first, subject = arguments.dropFirst(index + 4).first
@@ -103,6 +103,10 @@ if let index = arguments.firstIndex(of: "--mods"), index + 2 < arguments.count, 
         case ("on", _, let mod?): try rules.turn(mod, on: true, in: folder)
         case ("off", _, let mod?): try rules.turn(mod, on: false, in: folder)
         case ("remove", _, let mod?): try rules.remove(mod, from: folder)
+        case ("rename", _, let mod?):
+            let name = Mods.tidy(arguments.dropFirst(index + 5).first ?? "")
+            guard !name.isEmpty else { print("failed: no name"); exit(1) }
+            try rules.rename(mod, to: name, in: folder)
         case ("mend", _, _): try rules.mend(folder)
         case (nil, _, _): break
         default: print("No such mod, or nothing Port knows how to do."); exit(1)

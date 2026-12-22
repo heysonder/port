@@ -39,6 +39,18 @@ final class Mods {
     func turn(_ mod: Mod, on: Bool, in game: Game) async { await change(game) { try $0.turn(mod, on: on, in: game.folder) } }
     func remove(_ mod: Mod, from game: Game) async { await change(game) { try $0.remove(mod, from: game.folder) } }
 
+    /// Does nothing when the name is empty or the one it has.
+    func rename(_ mod: Mod, to name: String, in game: Game) async {
+        let name = Self.tidy(name)
+        guard !name.isEmpty, name != mod.name else { return }
+        await change(game) { try $0.rename(mod, to: name, in: game.folder) }
+    }
+
+    /// One line, of a length that a list can show.
+    nonisolated static func tidy(_ name: String) -> String {
+        String(name.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces).prefix(100)).trimmingCharacters(in: .whitespaces)
+    }
+
     private func change(_ game: Game, _ work: @escaping @Sendable (any ModRules) throws -> Void) async {
         guard let rules = ModGames.rules(for: game.id) else { return }
         while changing != nil { try? await Task.sleep(for: .milliseconds(200)) }   // one after the other

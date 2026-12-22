@@ -7,6 +7,8 @@ struct ModsPanel: View {
     let game: Game
 
     @State private var removing: Mod?
+    @State private var renaming: Mod?
+    @State private var newName = ""
 
     private var mods: [Mod] { model.mods.found[game.id] ?? [] }
     private var isChanging: Bool { model.mods.changing != nil || model.mods.arriving != nil }
@@ -35,6 +37,13 @@ struct ModsPanel: View {
         .takesMods(for: game)
         .task { await model.mods.look(at: game) }
         .onDisappear { model.mods.problem = nil }
+        .alert("Rename Mod", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { mod in
+            TextField("Name", text: $newName)
+            Button("Rename") { let name = newName; model.changeMods(of: game) { await $0.rename(mod, to: name, in: game) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Only the name in Port changes.")
+        }
         .confirmationDialog("Remove \(removing?.name ?? "this mod")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { mod in
             Button("Remove", role: .destructive) { model.changeMods(of: game) { await $0.remove(mod, from: game) } }
             Button("Cancel", role: .cancel) {}
@@ -42,6 +51,8 @@ struct ModsPanel: View {
             Text("Its files are deleted from the game. To keep it for later, turn it off instead." + (mod.canAddAgain ? "" : " Port can’t put this one back."))
         }
     }
+
+    private func rename(_ mod: Mod) { newName = mod.name; renaming = mod }
 
     private var empty: some View {
         VStack(spacing: 8) {
@@ -63,6 +74,10 @@ struct ModsPanel: View {
             }
             .opacity(mod.isOn ? 1 : 0.55)
             Spacer(minLength: 8)
+            if mod.canRename {
+                Button { rename(mod) } label: { Image(systemName: "pencil").font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).help("Rename").accessibilityLabel("Rename \(mod.name)")
+            }
             Button { removing = mod } label: { Image(systemName: "trash").font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("Remove").accessibilityLabel("Remove \(mod.name)")
             Toggle(mod.name, isOn: Binding(get: { mod.isOn }, set: { on in model.changeMods(of: game) { await $0.turn(mod, on: on, in: game) } }))

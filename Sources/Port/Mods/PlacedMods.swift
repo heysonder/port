@@ -131,6 +131,13 @@ struct PlacedMods: ModRules {
         try write(notes, folder)
     }
 
+    func rename(_ mod: Mod, to name: String, in folder: URL) throws {
+        var notes = try self.notes(folder)
+        guard let note = notes[mod.id] else { return }
+        notes[mod.id] = Note(name: name, files: note.files, size: note.size)
+        try write(notes, folder)
+    }
+
     /// Only a list of plugins inside the game's folder is undone by an update; one kept with the settings is the game's
     /// to change, and the person's, who can turn plugins off in the game.
     func mend(_ folder: URL) throws {

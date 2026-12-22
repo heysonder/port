@@ -11,6 +11,8 @@ struct Mod: Identifiable, Hashable, Sendable {
     var detail: String?
     /// False for one that Port can turn off and remove, but couldn't put back.
     var canAddAgain = true
+    /// False for one whose name isn't Port's to keep.
+    var canRename = true
 }
 
 /// How one game takes mods: which files, where they go, and what has to be told about them. Games have nothing in
@@ -34,6 +36,8 @@ protocol ModRules: Sendable {
     func add(_ file: URL, named name: String?, to folder: URL) throws
     func turn(_ mod: Mod, on: Bool, in folder: URL) throws
     func remove(_ mod: Mod, from folder: URL) throws
+    /// Changes what Port calls it. Its files keep their names, which the game goes by.
+    func rename(_ mod: Mod, to name: String, in folder: URL) throws
     /// An update of the game can undo what makes it look for mods. Puts that back, if any that Port added are on.
     func mend(_ folder: URL) throws
 }
