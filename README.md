@@ -77,7 +77,7 @@ while they run. Nothing is emulated, and Windows is never installed.
 
 ## Credits
 
-Made by Chase, built with [Claude](https://claude.com).
+Made by Chase. AI was used in making Port.
 
 Port is a small layer on a great deal of other people's work. Thank you to:
 
@@ -102,4 +102,4 @@ Two things the license doesn't cover: the name "Port" and its icon, which a chan
 own; and D3DMetal inside the released app, which is Apple's and may only be passed on non-commercially, under
 [Apple's license](Sources/Port/Licenses/Apple%20Game%20Porting%20Toolkit%20License.pdf).
 
-AI was used in making Port. It is free, and isn't made or endorsed by Valve, Apple, CodeWeavers or the Wine project.
+Port is free, and isn't made or endorsed by Valve, Apple, CodeWeavers or the Wine project.
