@@ -12,7 +12,10 @@ D3DMETAL
   distribution under "Apple Game Porting Toolkit License.pdf". By using Port you also agree to that license.
 
 SALAMANDER GRAND PIANO
-"Still", one of the sounds for a finished download (sound-still.mp3), is made from recordings in Salamander Grand Piano V3 by Alexander Holm, https://archive.org/details/SalamanderGrandPianoV3, under the Creative Commons Attribution 3.0 license, https://creativecommons.org/licenses/by/3.0/. Changed for Port: a few notes were retuned, filtered, mixed and given reverb.
+  "Still", one of the sounds for a finished download (sound-still.mp3), is made from recordings in Salamander
+  Grand Piano V3 by Alexander Holm, https://archive.org/details/SalamanderGrandPianoV3, under the Creative
+  Commons Attribution 3.0 license, https://creativecommons.org/licenses/by/3.0/. Changed for Port: a few notes
+  were retuned, filtered, mixed and given reverb.
 
 LIBRARIES UNDER THE GNU LICENSES
   These are separate files in the engine's wine/lib folder, unmodified, taken from the macOS packages of Wine 11.0
