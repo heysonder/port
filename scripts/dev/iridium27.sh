@@ -18,7 +18,7 @@
 #
 # [engine] is an installed Wine 12 build put together by engine/work/native/assemble-12.sh; dist12s by default.
 # IRIDIUM27_VERSION names the packed engine (27.2 by default). IRIDIUM27_DEV_LOADER=1 lets pack use the engine's own
-# development-signed loader, which runs on Chase's Mac only; sign refuses such an archive.
+# development-signed loader, which runs on the Macs in its profile only; sign refuses such an archive.
 # Nothing here touches Iridium 26 ("Iridium") or either cellar.
 set -euo pipefail
 N=${0:A:h:h:h}/engine/work/native
@@ -129,6 +129,25 @@ check_portable() {
   (( bad == 0 )) || exit 1
 }
 
+# Wine's license asks for the changes to go with it: engine/patches-27, and nothing from a development Mac.
+add_changes() {
+  local FROM=$REPO/engine/patches-27 TO="$1/share/port/Changes to Wine"
+  rm -rf "$TO"; mkdir -p "$TO/patches"
+  cp "$FROM"/*.patch "$TO/patches/"
+  cp "$FROM/README.md" "$FROM/CHANGELOG.md" "$FROM/LICENSE" "$TO/"
+  print "Upstream source: https://dl.winehq.org/wine/source/12.0/wine-12.0-rc3.tar.xz. Port's changes are the patches in\npatches/, applied in order. README.md says how to build them. The files it links to are in\nhttps://github.com/heysonder/port." > "$TO/README.txt"
+  if grep -rlE '/Users/|/private/|/var/folders/' "$TO"; then echo "Those files name a path on this Mac" >&2; exit 1; fi
+}
+
+# The build folder's path, which names whoever built it, out of an engine. Its loader is left out: it is signed, and
+# loader-input takes the path out before Xcode signs it.
+hide_paths() {
+  local ASIDE=$OUT/loader-aside.app
+  rm -rf "$ASIDE"; mv "$1/$LOADER" "$ASIDE"
+  python3 "$REPO/engine/hide-paths.py" "$1" "${N:A:h:h:h}"
+  mv "$ASIDE" "$1/$LOADER"
+}
+
 case ${1:-} in
 install)
   SRC=${2:-$N/dist12s}; check "$SRC"
@@ -157,7 +176,7 @@ pack)
       | while IFS= read -r -d '' f; do (( ${keep[(Ie)${f:t}]} )) || print -r -- "$f"; done \
       | tr '\n' '\0' | xargs -0 -n 64 -P 8 $N/llvm-mingw/bin/llvm-strip --strip-debug 2>/dev/null || true
   done
-  echo "Libraries from Homebrew:"; bundle_libraries "$STAGE"; check_portable "$STAGE"
+  echo "Libraries from Homebrew:"; bundle_libraries "$STAGE"; hide_paths "$STAGE"; check_portable "$STAGE"
   # The loader: the one Xcode exported with a Developer ID profile, if it was made from this engine's loader.
   if [[ -d $OUT/loader/wine.app ]] && [[ $(loader_code "$OUT/loader/wine.app") == $(loader_code "$STAGE/$LOADER") || ${IRIDIUM27_ANY_LOADER:-} == 1 ]]; then
     rm -rf "$STAGE/$LOADER"; ditto "$OUT/loader/wine.app" "$STAGE/$LOADER"
@@ -171,15 +190,15 @@ pack)
     rm -rf "$STAGE"; exit 1
   fi
   echo "$VERSION" > "$STAGE/version.txt"
-  # Wine's license asks for the changes to go with it: Port's patches on Wine 12.0-rc3, and how they are built.
-  mkdir -p "$STAGE/share/port/Changes to Wine"
-  cp -R "$N/port-patches" "$STAGE/share/port/Changes to Wine/patches"
-  for f in assemble-12.sh; do [[ -f $N/$f ]] && cp "$N/$f" "$STAGE/share/port/Changes to Wine/"; done
-  print "Upstream source: https://dl.winehq.org/wine/source/12.0/wine-12.0-rc3.tar.xz. Port's changes are the patches in\npatches/, applied in order; PORTING.md says what each does. assemble-12.sh puts the built engine together." > "$STAGE/share/port/Changes to Wine/README.txt"
+  add_changes "$STAGE"
   # Apple's notices go with every copy of D3DMetal (the toolkit's license, section 2A).
   mkdir -p "$STAGE/share/port/Game Porting Toolkit"
   cp "$N/gptk4/License.rtf" "$N/gptk4/Acknowledgements.rtf" "$STAGE/share/port/Game Porting Toolkit/"
   check "$STAGE"
+  if grep -rlaF "$HOME/" "$STAGE" >&2; then
+    echo "Those name your home folder. For the loader, run loader-input again and export a new one in Xcode." >&2
+    [[ ${IRIDIUM27_DEV_LOADER:-} == 1 ]] || { rm -rf "$STAGE"; exit 1; }
+  fi
   rm -f "$OUT/Iridium27.aar" "$OUT/Iridium27.aar.sig"
   aa archive -d "$STAGE" -o "$OUT/Iridium27.aar" -a lzfse
   echo "$VERSION" > "$OUT/Iridium27Version.txt"
@@ -219,6 +238,7 @@ loader-input)
   SRC=${2:-$N/dist12s}; check "$SRC"
   I=$OUT/loader-input; rm -rf "$I"; mkdir -p "$I"
   cp "$SRC/$LOADER/Contents/MacOS/wine" "$I/wine"; codesign --remove-signature "$I/wine"
+  python3 "$REPO/engine/hide-paths.py" "$I" "${N:A:h:h:h}"
   cp "$SRC/$LOADER/Contents/Info.plist" "$I/Info.plist"
   plutil -replace CFBundleIdentifier -string sh.cmf.port.wine "$I/Info.plist"
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$I/Info.plist"

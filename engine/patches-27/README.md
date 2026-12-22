@@ -57,4 +57,4 @@ Wine alone isn't the whole engine. In `dist/lib`, it also needs:
 
 [`scripts/dev/iridium27.sh`](../../scripts/dev/iridium27.sh) then packs it: `loader-input` and `loader` for a Developer
 ID loader made in Xcode, `pack` for the archive, and `sign` for Port's update signature. It expects the engine,
-llvm-mingw, the toolkit and these patches in `engine/work/native`, which isn't in the repository.
+llvm-mingw and the toolkit in `engine/work/native`, which isn't in the repository.
