@@ -462,7 +462,7 @@ private struct CreditsSettings: View {
                 row("Wine", "Runs Windows programs on the Mac. Made by the Wine project's authors.", "https://www.winehq.org")
                 row("CodeWeavers", model.engineInUse == .iridium27 ? "Iridium 26 is built from the Wine source they publish for CrossOver 26.3. Iridium 27 is Wine 12 itself, with Port's own changes." : "Port's engine is built from the Wine source they publish for CrossOver 26.3, with Port's own changes.", "https://www.codeweavers.com/crossover")
                 row("D3DMetal", "Turns Windows graphics into Metal. Part of Apple's Game Porting Toolkit, under Apple's own license.", "https://developer.apple.com/games/game-porting-toolkit/")
-                row("Salamander Grand Piano", "Alexander Holm's piano recordings, under CC BY 3.0. The Still sound is made from them.", "https://archive.org/details/SalamanderGrandPianoV3")
+                row("Salamander Grand Piano", "Alexander Holm's piano recordings, under CC BY 3.0. The Still sound and the piano in the setup music are made from them.", "https://archive.org/details/SalamanderGrandPianoV3")
                 row("MoltenVK, FreeType, GnuTLS and SDL", "Open source libraries that Wine uses.", "https://github.com/KhronosGroup/MoltenVK")
             } header: {
                 Text("Port is built on")

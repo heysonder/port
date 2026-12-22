@@ -86,7 +86,7 @@ final class SetupStage {
     }
 }
 
-/// Harbor, the music of the setup pages.
+/// The music of the setup pages: Harbor, Quieter Piano and Dawn, a minute each, in one file where each runs into the next.
 @MainActor
 final class SetupMusic {
     static let shared = SetupMusic()
@@ -101,7 +101,7 @@ final class SetupMusic {
         change += 1
         let change = change
         if plays {
-            if player == nil, let file = Bundle.main.url(forResource: "music-harbor", withExtension: "mp3") {
+            if player == nil, let file = Bundle.main.url(forResource: "music-setup", withExtension: "mp3") {
                 player = try? AVAudioPlayer(contentsOf: file)
                 player?.numberOfLoops = -1   // it begins and ends in silence, so there is no seam to hear
                 player?.volume = 0
