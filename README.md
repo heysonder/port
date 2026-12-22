@@ -57,20 +57,23 @@ Port sets up everything else, and tells you when there's a new version.
 
 - GTA Online, and games with kernel-level anti-cheat, such as Valorant and Fortnite
 - Some other games: this isn't something Valve supports
-- Macs without Rosetta, which Apple is winding down after macOS 27
 
 ## How it works
 
-![What happens when you press Play: the game, Wine and D3DMetal inside Rosetta, on top of your Mac](docs/images/how-it-works.png)
+![What happens when you press Play: Port starts your game, and Iridium 27 turns its Intel code, its Windows calls and its Direct3D drawing into what your Mac understands](docs/images/how-it-works.png)
 
-**Port** is the Mac app you open: your library, installs and settings. **Iridium** is the engine inside it, which
-is Wine and D3DMetal together with Port's own fixes. Port installs Iridium the first time and keeps it up to date.
+**Port** is the Mac app you open: your library, installs and settings. **Iridium** is its engine, which does the
+translating. Port installs it the first time and keeps it up to date.
 
-The game thinks it is on a Windows PC. **Wine** answers what it asks of Windows, and Apple's **D3DMetal** answers what
-it asks of Direct3D. All three are written for Intel chips, so **Rosetta** rewrites their code for your Mac's chip
-while they run. Nothing is emulated, and Windows is never installed.
+The game thinks it is on a Windows PC. **Wine** answers what it asks of Windows, Apple's **D3DMetal** answers what it
+asks of Direct3D, and Apple's **CrossArchitecture** rewrites the game's Intel code for your Mac's chip while it runs.
+Windows is never installed.
 
-- **[How each layer works](docs/ENGINEERING.md)**: the game, Wine, D3DMetal, Rosetta and the app, one at a time.
+**Which Iridium you get** depends on your Mac. On macOS 27.3 or later, Port recommends Iridium 27, which is built for
+Apple silicon. On older versions it uses Iridium 26, which runs through Rosetta. You can pick 26 on a newer Mac too, if
+a game won't start on 27.
+
+- **[How each layer works](docs/ENGINEERING.md)**: the game, Wine, D3DMetal, the translator and the app, one at a time.
 - **[The engine's patches](docs/PATCHES.md)**: all 38 changes Port makes to Wine, and why. Wine doesn't accept
   AI-written code, so Port reports what it finds upstream instead of sending patches.
 - **[Building and releasing](docs/RELEASING.md)**

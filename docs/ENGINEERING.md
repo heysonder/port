@@ -5,6 +5,10 @@ translator in front of each. This page goes through the layers one at a time, fr
 through the app that runs them. Every change Port makes to Wine is in [PATCHES.md](PATCHES.md); building and releasing
 is in [RELEASING.md](RELEASING.md).
 
+There are two engines. Sections 1 to 5 describe Iridium 26, which runs through Rosetta and is the one for macOS before
+27.3. On macOS 27.3 and later a first setup recommends [Iridium 27](#iridium-27), which has the same layers built for
+Apple silicon and needs no Rosetta.
+
 ```
   Port (the app)  ── starts ──▶  the game, and Steam for Windows   ┐
                                  Wine        Windows  → macOS      ├─ Intel code, translated by Rosetta
@@ -125,12 +129,13 @@ log: while frames keep coming it only notes the time of each; when none comes fo
 thread was doing. The play rating on a game's page comes from those frame times: the average, and the slowest
 hundredth, which is what makes a high average feel uneven.
 
-## Iridium 27, the experiment
+## Iridium 27
 
-Settings > Advanced > Engine can switch to Iridium 27: upstream Wine 12 built for Apple silicon, Apple's D3DMetal 4
+The engine a first setup recommends on macOS 27.3 and later (`EngineKind.recommended`); a Mac set up with Iridium 26 keeps
+it until its owner moves, in Settings > Advanced > Engine. It is upstream Wine 12 built for Apple silicon, Apple's D3DMetal 4
 and Apple's own translator for Intel code (CrossArchitecture; FEX for 32-bit programs), with no Rosetta. It is built
-in `engine/work/native` (`port-patches/PORTING.md` there says which of Port's patches it carries) and is not in any
-release. `EngineKind` is the switch; everything in `Paths` follows the engine in use.
+in `engine/work/native` (`port-patches/PORTING.md` there says which of Port's patches it carries), and Port downloads
+it from a release of its own (`Iridium27Download`). `EngineKind` is the switch; everything in `Paths` follows the engine in use.
 
 - **Its own folders.** `Iridium 27/` and `Cellar 27/` beside the others. Iridium 26's engine and cellar are never
   opened by it: a cellar a newer Wine has updated may not go back, and logins and saves live there. Port changes
@@ -151,7 +156,7 @@ release. `EngineKind` is the switch; everything in `Paths` follows the engine in
 - **What differs** (`Engine.environment27`): no WINEDLLPATH (D3DMetal 4 is installed as Wine's own DLLs), the
   translators chosen in the registry, `USER=port` so that the Windows user is "port" as on Iridium 26, Steam's
   browser helper drawn in software, Steam started without `-silent` (Wine 12's silent Steam never starts the game).
-  Not there yet: added motion blur, game resolution, competitive mode, Classic's window files. The add-on hides
+  Not there yet: Classic's window files. The add-on hides
   windows and gives Steam and games Port's icons in the Dock (chosen by the name the engine tells LaunchServices,
   `startIconByName`), but has no identity, play rating or freeze log for games, since those look for Iridium 26's
   Dock-named loaders. Its games stay out of the Games app, and the icons are the ones made for Iridium 26's games.
