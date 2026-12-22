@@ -50,12 +50,17 @@ struct PlacedMods: ModRules {
     }
 
     private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
-    private func isPlaced(_ note: Note, in folder: URL) -> Bool { note.files.contains { exists(folder.appendingPathComponent($0)) } }
+
+    /// Whether a mod's files are in the game. Not so while they wait in its off folder: a file with the same name in the
+    /// game is then another mod's.
+    private func isPlaced(_ id: String, _ note: Note, in folder: URL) -> Bool {
+        !note.files.contains { exists(offFolder(id, folder).appendingPathComponent($0)) } && note.files.contains { exists(folder.appendingPathComponent($0)) }
+    }
 
     func mods(in folder: URL) -> [Mod] {
         let listed = layout.pluginList(folder)?.names ?? []
         return ((try? notes(folder)) ?? [:]).compactMap { id, note -> Mod? in
-            let placed = isPlaced(note, in: folder)
+            let placed = isPlaced(id, note, in: folder)
             guard placed || exists(offFolder(id, folder)) else { return nil }   // deleted in Finder, or with the game
             let isOn = placed && layout.plugins(among: note.files).allSatisfy { listed.contains($0.lowercased()) }
             return Mod(id: id, name: note.name, size: note.size, isOn: isOn)
@@ -102,7 +107,7 @@ struct PlacedMods: ModRules {
         guard let note = notes[mod.id] else { return }
         let off = offFolder(mod.id, folder), plugins = layout.plugins(among: note.files)
         if on {
-            if !isPlaced(note, in: folder) {
+            if !isPlaced(mod.id, note, in: folder) {
                 try checkRoom(for: note.files, named: note.name, notes.filter { $0.key != mod.id }, folder)
                 for path in note.files where layout.plugins(among: [path]) != [] { try checkMasters(of: off.appendingPathComponent(path), among: note.files, folder) }
                 try move(note.files, from: off, to: folder)
@@ -117,7 +122,7 @@ struct PlacedMods: ModRules {
     func remove(_ mod: Mod, from folder: URL) throws {
         var notes = try self.notes(folder)
         guard let note = notes[mod.id] else { return }
-        if isPlaced(note, in: folder) {
+        if isPlaced(mod.id, note, in: folder) {
             try layout.pluginList(folder)?.removing(layout.plugins(among: note.files)).save()
             try remove(note.files, in: folder)
         }
@@ -130,7 +135,7 @@ struct PlacedMods: ModRules {
     /// to change, and the person's, who can turn plugins off in the game.
     func mend(_ folder: URL) throws {
         guard layout.pluginListIsInGame, exists(record(folder)) else { return }
-        let plugins = try notes(folder).values.filter { isPlaced($0, in: folder) }.flatMap { layout.plugins(among: $0.files) }
+        let plugins = try notes(folder).filter { isPlaced($0.key, $0.value, in: folder) }.flatMap { layout.plugins(among: $0.value.files) }
         guard let list = layout.pluginList(folder), !plugins.allSatisfy({ list.names.contains($0.lowercased()) }) else { return }
         try list.adding(plugins.sorted()).save()
     }
@@ -140,7 +145,7 @@ struct PlacedMods: ModRules {
     /// Refuses files that would land on others, or that the game would mix up with another mod's.
     private func checkRoom(for paths: [String], named name: String, _ notes: [String: Note], _ folder: URL) throws {
         let wanted = Set(paths.flatMap(layout.claims))
-        for note in notes.values where isPlaced(note, in: folder) && !wanted.isDisjoint(with: note.files.flatMap(layout.claims)) {
+        for (id, note) in notes where isPlaced(id, note, in: folder) && !wanted.isDisjoint(with: note.files.flatMap(layout.claims)) {
             throw ModProblem("“\(name)” and “\(note.name)” change the same thing, so only one of them can be on. Turn off “\(note.name)” first, or remove it if this is a newer version.")
         }
         if let taken = paths.first(where: { exists(folder.appendingPathComponent($0)) }) {

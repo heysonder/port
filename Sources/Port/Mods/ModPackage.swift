@@ -47,7 +47,9 @@ struct ModPackage {
             let folder = Paths.scratch.appendingPathComponent("mod-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let eitherCase = { (ending: String) in ending.map { $0.isLetter ? "[\($0)\($0.uppercased())]" : String($0) }.joined() }
-            let choice = kinds.isEmpty ? (Self.scripts.union(["dll"])).flatMap { ["--exclude", "*." + eitherCase($0)] } : kinds.flatMap { ["--include", "*." + eitherCase($0)] }
+            // Only the kinds that are in it: bsdtar counts one it doesn't find as a failure.
+            let present = kinds.filter { kind in listed.contains { ($0 as NSString).pathExtension.lowercased() == kind } }
+            let choice = kinds.isEmpty ? (Self.scripts.union(["dll"])).flatMap { ["--exclude", "*." + eitherCase($0)] } : present.flatMap { ["--include", "*." + eitherCase($0)] }
             let unpack = Shell.process(URL(fileURLWithPath: "/usr/bin/bsdtar"), ["-xf", source.path, "-C", folder.path] + choice)
             var unpacked = false
             do { try unpack.run(); unpack.waitUntilExit(); unpacked = unpack.terminationStatus == 0 } catch {}

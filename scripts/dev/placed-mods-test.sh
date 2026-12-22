@@ -20,14 +20,17 @@ no "same again" "already here" 1332010 $G add $W/Orange_Cat-70-1-0-1658000000.zi
 f $S/s2/cat_P.pak two2; no "two that clash" "change the same thing" 1332010 $G add $S/s2
 p 1332010 $G off mod1 | tee $W/o; ok "off" '[[ ! -e $W/$G/$P/~mods && -f $W/$G/port-mods-off/mod1/$P/~mods/cat_P.pak ]] && grep -q "mod1.off" $W/o'
 p 1332010 $G add $S/s2 >/dev/null; no "on while the other is" "change the same thing" 1332010 $G on mod1
-p 1332010 $G remove mod2 >/dev/null; p 1332010 $G on mod1 | tee $W/o; ok "on again" 'grep -q "mod1.on" $W/o && [[ ! -e $W/$G/port-mods-off ]]'
+p 1332010 $G | tee $W/o; ok "only the other shows as on" 'grep -q "mod1.off" $W/o && grep -q "mod2.on" $W/o'
+z s1 Third.zip; p 1332010 $G off mod2 >/dev/null; p 1332010 $G add $W/Third.zip >/dev/null; p 1332010 $G remove mod2 >/dev/null
+ok "removing one that is off leaves the other's file" '[[ $(<$W/$G/$P/~mods/cat_P.pak) == one && ! -e $W/$G/port-mods-off/mod2 ]]'
+p 1332010 $G remove mod3 >/dev/null; p 1332010 $G on mod1 | tee $W/o; ok "on again" 'grep -q "mod1.on" $W/o && [[ ! -e $W/$G/port-mods-off ]]'
 f $S/s3/A/x.pak; f $S/s3/B/y.pak; no "versions to choose from" "several versions" 1332010 $G add $S/s3
 f $S/s4/a.pak; f $S/s4/a.ucas; no "part missing" "missing" 1332010 $G add $S/s4
 f $S/s5/a.pak; f $S/s5/ue4ss/main.lua; no "needs UE4SS" "UE4SS" 1332010 $G add $S/s5
 f $S/s6/t_P.pak; f $S/s6/t_P.ucas; f $S/s6/t_P.utoc; p 1332010 $G add $S/s6/t_P.pak >/dev/null; ok "a .pak brings the two beside it" '[[ -f $W/$G/$P/~mods/t_P.ucas && -f $W/$G/$P/~mods/t_P.utoc ]]'
 f $W/$G/$P/~mods/hand.pak hand; f $S/s7/hand.pak other; no "one put there by hand" "wasn’t put there by Port" 1332010 $G add $S/s7; ok "which is still as it was" '[[ $(<$W/$G/$P/~mods/hand.pak) == hand ]]'
 rm $W/$G/$P/~mods/hand.pak; p 1332010 $G remove mod1 >/dev/null; p 1332010 $G remove mod2; ok "as it was before" 'tree $G | cmp - $W/before'
-for g in "990080 Phoenix" "1623730 Pal"; do set -- ${=g}; p $1 g$1 add $S/s2 >/dev/null; ok "$2" '[[ -f $W/g$1/$2/Content/Paks/~mods/cat_P.pak ]]'; done
+for g in "990080 Phoenix" "1623730 Pal"; do set -- ${=g}; p $1 g$1 add $S/s2 >/dev/null; ok "$2" "[[ -f $W/g$1/$2/Content/Paks/~mods/cat_P.pak ]]"; done
 
 echo "== Cyberpunk"; mkdir -p $W/cp/archive/pc/content; f $S/c1/archive/pc/mod/hair.archive; f $S/c1/readme.txt; z c1 Hair.7z
 p 1091500 cp add $W/Hair.7z | tee $W/o; ok "archive, without the readme" '[[ -f $W/cp/archive/pc/mod/hair.archive && -z $(find $W/cp -name "readme*") ]]'
