@@ -111,6 +111,11 @@ private struct GeneralSettings: View {
                 .onChange(of: model.settings.problemSound) { _, isOn in if isOn { Sounds.play(Sounds.problem) } }
             }
             Section("Around your Mac") {
+                Toggle(isOn: $model.settings.downloadNotice) {
+                    Text("Show a notification when a game is ready")
+                    Text("Port's own, instead of Steam's. Steam's comes and goes the next time Steam starts.")
+                }
+                .onChange(of: model.settings.downloadNotice) { _, isOn in if isOn { DownloadNotice.shared.askPermission() } }
                 Toggle(isOn: $model.settings.showInGamesApp) {
                     Text("Show games in the Games app")
                     Text("Each installed game also gets its own icon in Spotlight, and opens through Port.")

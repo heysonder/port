@@ -1,7 +1,13 @@
 import SwiftUI
 
 struct PortApp: App {
-    @State private var model = AppModel()
+    @State private var model: AppModel
+
+    init() {
+        let model = AppModel()
+        _model = State(initialValue: model)
+        DownloadNotice.shared.start { game in if model.games.contains(where: { $0.id == game }) { model.viewing = game } }
+    }
 
     var body: some Scene {
         Window("Port", id: "main") {
@@ -58,6 +64,10 @@ if arguments.contains("--steam-door") {   // says what Port hears through Steam'
         done.signal()
     }
     done.wait()
+    exit(0)
+}
+if let index = arguments.firstIndex(of: "--steam-notices"), index + 2 < arguments.count {   // quiet | loud, in any copy of Steam's steamui folder
+    SteamNotices.setDownloadComplete(quiet: arguments[index + 1] == "quiet", in: URL(fileURLWithPath: arguments[index + 2], isDirectory: true))
     exit(0)
 }
 if let index = arguments.firstIndex(of: "--snapshot"), index + 1 < arguments.count {

@@ -368,7 +368,7 @@ final class AppModel {
         cloudQuestions = aboutCloud
         let found = keepingBrieflyMissing(scanned)
         if found != games {
-            soundFinishedDownloads(found)
+            tellOfFinishedDownloads(found)
             games = found
             let ids = found.map(\.id)   // so that pressing Play doesn't have to wait for Steam's cache to be read
             Task.detached(priority: .utility) { ids.forEach { _ = Agreements.all(for: $0) } }
@@ -431,16 +431,20 @@ final class AppModel {
         return (scanned + kept).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Plays a sound when a game that was still being installed is all here. One that finished while Port was closed
+    /// Plays a sound and shows a notification when a game that was still being installed is all here. One that finished while Port was closed
     /// says nothing, and neither does an update of a game that was already installed.
-    private func soundFinishedDownloads(_ found: [Game]) {
+    private func tellOfFinishedDownloads(_ found: [Game]) {
         // Two looks at the library can overlap and the older one land last; a game that was here a moment ago isn't new.
         let here = Set(games.filter(\.isInstalled).map(\.id))
         let finished = found.filter { $0.isInstalled && !$0.isUpdating && installing.contains($0.id) }
         installing.formIntersection(found.map(\.id))   // an install that was called off
         installing.subtract(finished.map(\.id))
-        installing.formUnion(found.filter { !$0.isInstalled && !here.contains($0.id) }.map(\.id))
-        if !finished.isEmpty { settings.downloadSound.play() }
+        let started = found.filter { !$0.isInstalled && !here.contains($0.id) && !installing.contains($0.id) }
+        installing.formUnion(started.map(\.id))
+        if !started.isEmpty, settings.downloadNotice { DownloadNotice.shared.askPermission() }
+        guard !finished.isEmpty else { return }
+        settings.downloadSound.play()
+        if settings.downloadNotice { DownloadNotice.shared.show(finished) }
     }
 
     /// Keeps Discord's status in step with what is being played.
@@ -1330,6 +1334,8 @@ final class AppModel {
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             settings.tellEngineAboutCompetitive()
+            let isQuiet = settings.downloadNotice   // one notification for a finished download, not two
+            await Task.detached(priority: .userInitiated) { SteamNotices.setDownloadComplete(quiet: isQuiet) }.value
             SteamDoor.set(open: opensDoorNext)   // open for one Steam only, the one that is to be told an answer
             (doorIsOpen, opensDoorNext) = (opensDoorNext, false)
             Library.tellEngineAboutMetalFX(games)

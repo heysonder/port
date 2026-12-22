@@ -119,6 +119,8 @@ struct Settings: Codable, Equatable {
     var showInGamesApp = true
     /// Played when a game has finished downloading.
     var downloadSound = DownloadSound.deepWater
+    /// Port's own notification for that, in place of Steam's (`DownloadNotice`).
+    var downloadNotice = true
     /// Played when Steam has stopped at a question, and when Port has a problem to tell of.
     var questionSound = true
     var problemSound = true
@@ -158,6 +160,7 @@ struct Settings: Codable, Equatable {
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
         downloadSound = (try? values.decode(DownloadSound.self, forKey: .downloadSound)) ?? .deepWater
+        downloadNotice = (try? values.decode(Bool.self, forKey: .downloadNotice)) ?? true
         questionSound = (try? values.decode(Bool.self, forKey: .questionSound)) ?? true
         problemSound = (try? values.decode(Bool.self, forKey: .problemSound)) ?? true
         setupMusic = (try? values.decode(Bool.self, forKey: .setupMusic)) ?? true
