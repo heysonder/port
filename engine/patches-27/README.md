@@ -19,7 +19,7 @@ build on. Without it, 0101, 0113, 0114, 0115 and 0117 don't apply to plain Wine.
 
 Numbers 0103 and 0138 are missing on purpose. 0103 isn't used. 0138, for games without raw input, isn't finished.
 
-0136 and 0137 are new in 27.4, and 0135 changed in it. 0139 is new in 27.5.
+0136 and 0137 are new in 27.4, and 0135 changed in it. 0139 is new in 27.5, and 0140 in 27.6.
 
 ## Building
 
@@ -32,12 +32,15 @@ With llvm-mingw's `bin` and Homebrew's `bison` first on `PATH`, in an empty fold
   --without-x --without-alsa --without-capi --with-coreaudio --without-cups --without-dbus --without-fontconfig \
   --with-freetype --with-gnutls --without-gphoto --without-gstreamer --without-krb5 --without-netapi --without-oss \
   --without-pulse --without-sane --with-sdl --without-udev --without-usb --without-v4l2 --without-pcap \
-  --without-ffmpeg --without-vulkan CC=/usr/bin/clang CXX=/usr/bin/clang++ arm64ec_CC=arm64ec-w64-mingw32-clang \
+  --without-ffmpeg ac_cv_lib_soname_MoltenVK=libMoltenVK.dylib CC=/usr/bin/clang CXX=/usr/bin/clang++ \
+  arm64ec_CC=arm64ec-w64-mingw32-clang \
   aarch64_CC=aarch64-w64-mingw32-clang i386_CC=i686-w64-mingw32-clang
 make -j"$(sysctl -n hw.ncpu)" && make install
 ```
 
-These are the options Iridium 27 is built with.
+These are the options Iridium 27 is built with. `ac_cv_lib_soname_MoltenVK` turns Vulkan on without MoltenVK
+installed; the engine opens it by that name, from `lib/external`. Port's is MoltenVK 1.4.1 with the patch in
+[`../patches/moltenvk`](../patches/moltenvk), for arm64.
 
 ## Making it an engine
 

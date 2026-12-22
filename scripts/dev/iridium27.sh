@@ -29,6 +29,7 @@ OUT=${IRIDIUM27_OUT:-$REPO/build/iridium27}
 VERSION=${IRIDIUM27_VERSION:-27.2}
 TAG=iridium-$VERSION
 BREW=${HOMEBREW_PREFIX:-/opt/homebrew}
+MOLTENVK=$REPO/engine/work/moltenvk-1.4.1/Package/Release/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib
 LOADER=lib/wine/aarch64-unix/wine.app
 
 running() { pgrep -f "$DEST/.*wineserver" >/dev/null 2>&1; }
@@ -76,6 +77,13 @@ bundle_libraries() {
   local E=$1 X=$1/lib/external
   local -a names queue; local -A done_
   names=(${(u)${(f)"$(strings -a $E/lib/wine/*-unix/*.so | grep -E '^lib[A-Za-z0-9_.+-]+\.dylib$' || true)"}})
+  # MoltenVK, for games that draw with Vulkan, is Port's own build (engine/patches/moltenvk), not Homebrew's.
+  if [[ ${names[(Ie)libMoltenVK.dylib]} != 0 && ! -e $X/libMoltenVK.dylib ]]; then
+    [[ -f $MOLTENVK ]] || { echo "The engine has Vulkan and needs MoltenVK, which isn't in $MOLTENVK" >&2; exit 1; }
+    lipo "$MOLTENVK" -thin arm64 -output "$X/libMoltenVK.dylib"
+    codesign -f -s - "$X/libMoltenVK.dylib" 2>/dev/null
+    echo "  lib/external/libMoltenVK.dylib  (Port's own build)"
+  fi
   for n in $names; do
     [[ -e $X/$n ]] && continue
     if [[ -e $BREW/lib/$n ]]; then queue+=("$n|$BREW/lib/$n"); else echo "  (no $n in $BREW/lib: Wine does without it)"; fi
@@ -194,6 +202,11 @@ pack)
   # Apple's notices go with every copy of D3DMetal (the toolkit's license, section 2A).
   mkdir -p "$STAGE/share/port/Game Porting Toolkit"
   cp "$N/gptk4/License.rtf" "$N/gptk4/Acknowledgements.rtf" "$STAGE/share/port/Game Porting Toolkit/"
+  # MoltenVK's license asks for a copy of itself and for what was changed.
+  if [[ -f $STAGE/lib/external/libMoltenVK.dylib ]]; then
+    mkdir -p "$STAGE/share/port/MoltenVK"
+    cp "$REPO/engine/work/moltenvk-1.4.1/LICENSE" "$REPO"/engine/patches/moltenvk/*.patch "$STAGE/share/port/MoltenVK/"
+  fi
   check "$STAGE"
   if grep -rlaF "$HOME/" "$STAGE" >&2; then
     echo "Those name your home folder. For the loader, run loader-input again and export a new one in Xcode." >&2

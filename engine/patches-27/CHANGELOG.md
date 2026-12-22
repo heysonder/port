@@ -1,5 +1,9 @@
 # Changelog
 
+## Iridium 27.6
+
+- Games that draw with Vulkan can start, like Sky: Children of the Light.
+
 ## Iridium 27.5
 
 - A game still gets its full-screen space if you switch spaces or apps while it starts.

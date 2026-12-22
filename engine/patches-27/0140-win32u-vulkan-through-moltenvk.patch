@@ -1,0 +1,60 @@
+win32u: Vulkan through MoltenVK
+
+Windows games do not know Apple GPUs, and some, like Sky: Children of the Light, will not start on one.
+They see an AMD card, new enough that a game which rates cards by their ids puts it at the top.
+PORT_VULKAN_CARD=0 leaves the GPU its own name.
+
+MoltenVK 1.4.1 runs without argument buffers, with which it draws Sky in flashing white and yellow.
+MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=1 turns them back on.
+
+Source: Port.
+
+diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -1756,6 +1756,19 @@
+     }
+ 
+     return NULL;
++}
++
++/* Port: Windows games don't know Apple's GPUs, and some won't start on one. They see an AMD card instead, one new
++ * enough that a game which rates cards by their ids puts it at the top. PORT_VULKAN_CARD=0 leaves the GPU's own name. */
++static void port_name_card( VkPhysicalDeviceProperties *properties )
++{
++    const char *card = getenv( "PORT_VULKAN_CARD" );
++
++    if (properties->vendorID != 0x106b || (card && !strcmp( card, "0" ))) return;
++    properties->vendorID = 0x1002;
++    properties->deviceID = 0x73bf;
++    properties->driverVersion = VK_MAKE_API_VERSION( 0, 2, 0, 353 );   /* numbered the way AMD's driver is */
++    strcpy( properties->deviceName, "AMD Radeon RX 6800 XT" );
+ }
+ 
+ static void get_physical_device_properties2( struct vulkan_physical_device *physical_device, VkPhysicalDeviceProperties2 *properties2,
+@@ -1806,6 +1819,7 @@
+ 
+     TRACE( "deviceName:%s deviceLUIDValid:%d LUID:%08x:%08x.\n",
+            properties2->properties.deviceName, device_luid_valid, luid.HighPart, luid.LowPart );
++    port_name_card( &properties2->properties );
+ }
+ 
+ static void win32u_vkGetPhysicalDeviceProperties( VkPhysicalDevice client_physical_device, VkPhysicalDeviceProperties *properties )
+@@ -1816,6 +1830,7 @@
+     if (!physical_device->instance->extensions.has_VK_KHR_get_physical_device_properties2)
+     {
+         physical_device->instance->p_vkGetPhysicalDeviceProperties( physical_device->host.physical_device, properties );
++        port_name_card( properties );
+         return;
+     }
+     get_physical_device_properties2( physical_device, &properties2,
+@@ -3191,6 +3206,9 @@
+     VkResult res;
+ 
+ #ifdef SONAME_LIBVULKAN
++    /* Port: with argument buffers MoltenVK 1.4.1 draws Sky: Children of the Light in flashing white and yellow.
++     * Set before the library is opened, which is when it reads its settings. */
++    setenv( "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0 );
+     vulkan_handle = dlopen_host_lib( SONAME_LIBVULKAN, RTLD_NOW );
+     if (!vulkan_handle) ERR( "Failed to load %s\n", SONAME_LIBVULKAN );
+ #else
