@@ -86,19 +86,14 @@ final class SetupStage {
     }
 }
 
-/// Harbor, the music of the setup pages, and how strong its notes are at each moment, for the bars on the button.
-@MainActor @Observable
+/// Harbor, the music of the setup pages.
+@MainActor
 final class SetupMusic {
     static let shared = SetupMusic()
-    private(set) var isPlaying = false
-    @ObservationIgnored private var player: AVAudioPlayer?
+    private var isPlaying = false
+    private var player: AVAudioPlayer?
     /// Goes up with every change, so that a fade that has been overtaken doesn't stop the player.
-    @ObservationIgnored private var change = 0
-
-    /// Four bands of the music, lowest first, `perSecond` times a second, a byte each. Measured from the piece itself.
-    @ObservationIgnored private lazy var levels = Bundle.main.url(forResource: "music-harbor", withExtension: "levels").flatMap { try? Data(contentsOf: $0) } ?? Data()
-    static let bands = 4
-    private static let perSecond = 20.0
+    private var change = 0
 
     func play(_ plays: Bool, fadingOver fade: Double) {
         guard plays != isPlaying else { return }
@@ -120,15 +115,6 @@ final class SetupMusic {
                 if self.change == change { player?.pause() }
             }
         }
-    }
-
-    /// How strong a band is right now, from 0 to 1.
-    func level(_ band: Int) -> CGFloat {
-        guard isPlaying, let player, levels.count >= Self.bands * 2 else { return 0 }
-        let moments = levels.count / Self.bands, time = player.currentTime * Self.perSecond
-        let moment = min(moments - 1, max(0, Int(time))), next = min(moments - 1, moment + 1), rest = CGFloat(min(1, max(0, time - Double(moment))))
-        let strength = { (at: Int) in CGFloat(self.levels[at * Self.bands + band]) / 255 }
-        return strength(moment) * (1 - rest) + strength(next) * rest
     }
 }
 
@@ -296,25 +282,17 @@ struct StagedSetup: ViewModifier {
     }
 }
 
-/// Bars that follow the music that is playing (`SetupMusic.level`), and lie flat when it is off.
 private struct MusicButton: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     var body: some View {
-        let isOn = model.settings.setupMusic, music = SetupMusic.shared
+        let isOn = model.settings.setupMusic
         Button { withAnimation(.snappy(duration: 0.3)) { model.settings.setupMusic.toggle() } } label: {
-            HStack(spacing: 9) {
-                TimelineView(.animation(minimumInterval: 1 / 20, paused: !music.isPlaying || reduceMotion)) { _ in
-                    HStack(spacing: 2.5) {
-                        ForEach(0..<SetupMusic.bands, id: \.self) { band in
-                            Capsule().fill(.white.opacity(isOn ? 0.9 : 0.45))
-                                .frame(width: 3, height: 3 + 11 * (reduceMotion && music.isPlaying ? 0.5 : music.level(band)))
-                        }
-                    }
-                    .frame(height: 14)
-                }
+            HStack(spacing: 7) {
+                Image(systemName: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(isOn ? 0.92 : 0.55)).frame(width: 17)
+                    .contentTransition(.symbolEffect(.replace))
                 Text(isOn ? "Music" : "Music Off").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(isOn ? 0.92 : 0.55)).fixedSize()
             }
