@@ -273,11 +273,11 @@ enum Iridium {
         Color(red: 0.98, green: 0.88, blue: 0.62), Color(red: 0.62, green: 0.95, blue: 0.78), Color(red: 0.55, green: 0.85, blue: 0.95),
     ]
 
-    /// Shown a line at a time while the move runs.
     /// Iridium 27's icon: the stacked layers. PORT_IRIDIUM_EMBLEM_IMAGE shows another picture instead, to compare one in place.
     @MainActor static let logo: NSImage? = ProcessInfo.processInfo.environment["PORT_IRIDIUM_EMBLEM_IMAGE"].flatMap { NSImage(contentsOfFile: $0) }
         ?? Bundle.main.url(forResource: "iridium-layers", withExtension: "png").flatMap(NSImage.init(contentsOf:))
 
+    /// Shown a line at a time while the move runs.
     static let facts = [
         ("sparkles", "Iridium is named for Iris, the Greek goddess of the rainbow, because its salts come in so many colours."),
         ("cpu", "Iridium 27 is Wine 12 built for Apple silicon. Wine itself needs nothing to translate it."),
