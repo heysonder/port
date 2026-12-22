@@ -36,6 +36,8 @@ struct SetupView: View {
     private var isQuiet: Bool { model.setup.isOnScreen || model.setup.failure != nil || isPickingEngine || isChoosing }
     private let clear = AnyView(Color.clear)
     private var isOn27: Bool { model.engineInUse == .iridium27 }
+    /// Over the title while Iridium 27 is being set up.
+    private var engineIcon: AnyView? { isOn27 ? AnyView(IridiumIcon(side: 56)) : nil }
 
     /// After Iridium 27 couldn't be set up. If something of it still runs, Port stops that first and changes over then.
     private func useIridium26() {
@@ -108,10 +110,11 @@ struct SetupView: View {
                             .foregroundStyle(.white.opacity(isChosen ? 1 : 0.35))
                     }
                 }
-                Group {
-                    if isNew { Text("Iridium 27").foregroundStyle(Iridium.sheen) } else { Text("Iridium 26") }
+                HStack(spacing: 8) {
+                    if isNew { IridiumIcon(side: 26); Text("Iridium 27").foregroundStyle(Iridium.sheen) } else { Text("Iridium 26") }
                 }
                 .font(.system(size: 18, weight: .bold)).lineLimit(1).fixedSize()
+                .frame(height: 26)   // the same with an icon and without
                 VStack(alignment: .leading, spacing: 7) {
                     ForEach(lines, id: \.text) { line in
                         HStack(spacing: 8) {
@@ -138,7 +141,7 @@ struct SetupView: View {
 
     private var progress: some View {
         let setup = model.setup, shown = setup.isComplete && !setup.isRunning ? 1 : setup.shown
-        return Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", backdrop: clear) {
+        return Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", backdrop: clear, tag: engineIcon) {
             VStack(alignment: .leading, spacing: 10) {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
@@ -161,7 +164,7 @@ struct SetupView: View {
     }
 
     private var failed: some View {
-        Opening(title: "Setup\ndidn't finish.", detail: "Trying again carries on from where it stopped.", backdrop: clear) {
+        Opening(title: "Setup\ndidn't finish.", detail: "Trying again carries on from where it stopped.", backdrop: clear, tag: engineIcon) {
             Text(model.setup.failure ?? "").font(.system(size: 12.5)).foregroundStyle(Color.red.opacity(0.9)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button("Try Again") { model.setup.start() }.buttonStyle(SolidButton())
@@ -261,6 +264,17 @@ private struct LibrarySketch: View {
         .frame(maxWidth: .infinity).frame(height: 96)
         .background(Color(white: 0.08))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}
+
+/// Iridium 27's icon, small.
+private struct IridiumIcon: View {
+    let side: CGFloat
+
+    var body: some View {
+        if let logo = Iridium.logo {
+            Image(nsImage: logo).resizable().interpolation(.high).frame(width: side, height: side).accessibilityHidden(true)
+        }
     }
 }
 

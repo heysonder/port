@@ -274,6 +274,10 @@ enum Iridium {
     ]
 
     /// Shown a line at a time while the move runs.
+    /// Iridium 27's icon: the stacked layers. PORT_IRIDIUM_EMBLEM_IMAGE shows another picture instead, to compare one in place.
+    @MainActor static let logo: NSImage? = ProcessInfo.processInfo.environment["PORT_IRIDIUM_EMBLEM_IMAGE"].flatMap { NSImage(contentsOfFile: $0) }
+        ?? Bundle.main.url(forResource: "iridium-layers", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+
     static let facts = [
         ("sparkles", "Iridium is named for Iris, the Greek goddess of the rainbow, because its salts come in so many colours."),
         ("cpu", "Iridium 27 is Wine 12 built for Apple silicon. Wine itself needs nothing to translate it."),
@@ -450,7 +454,7 @@ private struct ElementPicture: View {
 
     var body: some View {
         let style = IridiumStyle.emblem, ringSide = side * 1.9
-        if let candidate = Self.logo {
+        if let candidate = Iridium.logo {
             Image(nsImage: candidate).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                 .frame(width: side * 1.05, height: side * 1.05)
         } else {
@@ -470,11 +474,6 @@ private struct ElementPicture: View {
         }
         }
     }
-
-    /// Iridium 27's icon: the element tile or the stacked layers, one of the two at random each time Port opens.
-    /// PORT_IRIDIUM_EMBLEM_IMAGE shows another picture instead, to compare one in place.
-    static let logo: NSImage? = ProcessInfo.processInfo.environment["PORT_IRIDIUM_EMBLEM_IMAGE"].flatMap { NSImage(contentsOfFile: $0) }
-        ?? Bundle.main.url(forResource: ["iridium-element", "iridium-layers"].randomElement()!, withExtension: "png").flatMap(NSImage.init(contentsOf:))
 }
 
 /// One electron going round its ring, as in a drawing of an atom. Drawn twice, once behind the tile and once in front:
