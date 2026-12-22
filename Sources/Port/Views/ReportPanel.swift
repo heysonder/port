@@ -10,6 +10,7 @@ struct ReportPanel: View {
     @State private var note = ""
     @State private var speed: PlayReport?
     @State private var copied: String?
+    @State private var icon: CGImage?
 
     private var report: ProblemReport? {
         problem.map {
@@ -19,38 +20,32 @@ struct ReportPanel: View {
     }
 
     var body: some View {
-        PanelFrame(height: 600, close: "Close", main: AnyView(copy)) {
+        PanelFrame(height: problem == nil ? 344 : 640, width: 600, close: "Close", main: AnyView(send)) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("What went wrong in \(game.name)?").font(.system(size: 20, weight: .bold))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("Port sends nothing. Copy the report, then paste it where you want help, such as a [new issue on Port’s GitHub page](https://github.com/heysonder/port/issues/new). Issues there are public and show your GitHub name.")
-                            .font(.system(size: 12.5)).foregroundStyle(Theme.dim).tint(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
-                    }
-                    BadgeFlow(spacing: 8) { ForEach(ProblemReport.Problem.allCases, id: \.self) { choice($0) } }
-                    if let report {
-                        TextField("Anything to add? Where in the game it happened, for example.", text: $note, axis: .vertical)
-                            .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(2...4)
-                            .padding(.horizontal, 14).padding(.vertical, 11)
-                            .background(Theme.raised, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            .onChange(of: note) { if note.count > ProblemReport.longestNote { note = String(note.prefix(ProblemReport.longestNote)) } }
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("The whole report").font(.system(size: 13, weight: .semibold))
-                            Text(report.text)
-                                .font(Theme.mono(12)).foregroundStyle(.white.opacity(0.8)).lineSpacing(4).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                                .overlay { RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Theme.line, lineWidth: 1) }
-                            Text("Nothing in it says who you are, unless you write it above.").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 13) {
+                        if let icon { Image(decorative: icon, scale: 2).resizable().interpolation(.high).frame(width: 44, height: 44) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("What went wrong?").font(.system(size: 20, weight: .bold))
+                            Text(game.name).font(.system(size: 13)).foregroundStyle(Theme.dim).lineLimit(1)
                         }
                     }
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                        ForEach(ProblemReport.Problem.allCases, id: \.self) { choice($0) }
+                    }
+                    if let report { details(report).transition(.opacity) }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(28)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 26).padding(.top, 26).padding(.bottom, 10)
             }
-        } buttons: {}
+            .scrollBounceBehavior(.basedOnSize)
+        } buttons: {
+            if report != nil { Button(isCopied ? "Copied" : "Copy") { copy() }.buttonStyle(QuietButton(large: true)) }
+        }
+        .animation(.smooth(duration: 0.28), value: problem == nil)
         .onAppear { problem = Self.firstProblem }
         .task {
             speed = PlayReport.load(for: game.id)
+            icon = await Task.detached { [game] in GameShortcuts.icon(for: game.id, side: 88) }.value
             await model.mods.look(at: game)
         }
     }
@@ -59,23 +54,50 @@ struct ReportPanel: View {
     static var firstProblem: ProblemReport.Problem?
 
     private func choice(_ choice: ProblemReport.Problem) -> some View {
-        let isChosen = problem == choice
+        let isChosen = problem == choice, shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         return Button { problem = choice } label: {
-            Text(choice.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(isChosen ? 1 : 0.8))
-                .padding(.horizontal, 13).padding(.vertical, 8)
-                .background(Color.white.opacity(isChosen ? 0.16 : 0.06), in: Capsule())
-                .overlay { Capsule().strokeBorder(Color.white.opacity(isChosen ? 0.55 : 0.08), lineWidth: isChosen ? 1.5 : 1) }
-                .contentShape(Capsule())
+            VStack(spacing: 8) {
+                Image(systemName: choice.symbol).font(.system(size: 18, weight: .medium)).frame(height: 22)
+                Text(choice.short).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(isChosen ? Color.black.opacity(0.85) : .white.opacity(0.85))
+            .frame(maxWidth: .infinity).padding(.horizontal, 6).frame(height: 78)
+            .background(isChosen ? Color.white : Color.white.opacity(0.06), in: shape)
+            .contentShape(shape)
         }
-        .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
+        .buttonStyle(.plain).help(choice.title).accessibilityLabel(choice.title).accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 
-    private var copy: some View {
-        Button(copied != nil && copied == report?.text ? "Copied" : "Copy Report") {
-            guard let text = report?.text else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            copied = text
+    private func details(_ report: ProblemReport) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            TextField("Where did it happen? (optional)", text: $note, axis: .vertical)
+                .textFieldStyle(.plain).font(.system(size: 13)).lineLimit(2...4)
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .onChange(of: note) { if note.count > ProblemReport.longestNote { note = String(note.prefix(ProblemReport.longestNote)) } }
+            // All of it, since it is about to be public.
+            Text(report.text)
+                .font(Theme.mono(11.5)).foregroundStyle(.white.opacity(0.7)).lineSpacing(3).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 12)
+                .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Text("This is the whole report. Port doesn’t send it: paste it into the GitHub page that opens. Issues there are public and show your GitHub name.")
+                .font(.system(size: 11.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var isCopied: Bool { copied != nil && copied == report?.text }
+
+    private func copy() {
+        guard let text = report?.text else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        copied = text
+    }
+
+    private var send: some View {
+        Button("Copy and Open GitHub") {
+            copy()
+            NSWorkspace.shared.open(URL(string: "https://github.com/heysonder/port/issues/new")!)
         }
         .buttonStyle(SolidButton()).disabled(report == nil)
     }

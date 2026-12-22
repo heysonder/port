@@ -26,6 +26,7 @@ extension AppModel {
 struct PanelFrame<Content: View, Buttons: View>: View {
     @Environment(AppModel.self) private var model
     var height: CGFloat = 820
+    var width: CGFloat = 700
     /// What the button that closes it says, when there is something else to choose. Alone, it is Done and the main button.
     var close: String?
     /// The main button, in the corner, where Done otherwise is.
@@ -54,7 +55,7 @@ struct PanelFrame<Content: View, Buttons: View>: View {
                 .background(LinearGradient(stops: [.init(color: Self.color.opacity(0), location: 0), .init(color: Self.color, location: 0.45)],
                                            startPoint: .top, endPoint: .bottom).allowsHitTesting(false))
             }
-            .frame(maxWidth: 700, maxHeight: height)
+            .frame(maxWidth: width, maxHeight: height)
             .background(Self.color)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.line, lineWidth: 1) }

@@ -18,6 +18,28 @@ struct ProblemReport {
             case .other: "Something else"
             }
         }
+
+        /// The title, where there is room for a word or two.
+        var short: String {
+            switch self {
+            case .frozen: "Froze or went black"
+            case .controls: "Controls"
+            default: title
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .start: "play.slash"
+            case .closed: "xmark.app"
+            case .frozen: "snowflake"
+            case .picture: "eye.trianglebadge.exclamationmark"
+            case .slow: "tortoise"
+            case .sound: "speaker.slash"
+            case .controls: "gamecontroller"
+            case .other: "ellipsis.bubble"
+            }
+        }
     }
 
     static let longestNote = 300
