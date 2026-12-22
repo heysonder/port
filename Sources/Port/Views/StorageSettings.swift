@@ -128,6 +128,7 @@ struct StorageSettings: View {
     private static func lay(_ parts: [Weighed], in room: CGRect) -> [Tile] {
         guard let first = parts.first else { return [] }
         if parts.count == 1 { return [Tile(part: first.part, color: first.color, frame: room)] }
+        if parts.count <= 5 { return best(parts, in: room).tiles }
         let whole = parts.reduce(0) { $0 + $1.weight }
         var cut = 1, sum = first.weight
         while cut < parts.count - 1, sum + parts[cut].weight / 2 < whole / 2 { sum += parts[cut].weight; cut += 1 }
@@ -136,6 +137,27 @@ struct StorageSettings: View {
             ? room.divided(atDistance: room.width * share, from: .minXEdge)
             : room.divided(atDistance: room.height * share, from: .minYEdge)
         return lay(Array(parts[..<cut]), in: one) + lay(Array(parts[cut...]), in: two)
+    }
+
+    /// A few parts, cut every way there is, and the way kept that leaves the most of them wide enough for a name.
+    private static func best(_ parts: [Weighed], in room: CGRect) -> (tiles: [Tile], cost: Double) {
+        if parts.count == 1 {
+            let (width, height) = (max(1, Double(room.width)), max(1, Double(room.height)))
+            let cost = 5 * max(0, 1 - width / 96) + 5 * max(0, 1 - height / 56) + 0.3 * abs(log2(width / height / 1.3))
+            return ([Tile(part: parts[0].part, color: parts[0].color, frame: room)], cost)
+        }
+        let whole = parts.reduce(0) { $0 + $1.weight }
+        var found: (tiles: [Tile], cost: Double)?
+        for cut in 1..<parts.count {
+            let one = Array(parts[..<cut]), two = Array(parts[cut...])
+            let share = CGFloat(whole > 0 ? one.reduce(0) { $0 + $1.weight } / whole : 0.5)
+            for (length, edge) in [(room.width, CGRectEdge.minXEdge), (room.height, .minYEdge)] {
+                let halves = room.divided(atDistance: length * share, from: edge)
+                let (a, b) = (best(one, in: halves.slice), best(two, in: halves.remainder))
+                if a.cost + b.cost < found?.cost ?? .infinity { found = (a.tiles + b.tiles, a.cost + b.cost) }
+            }
+        }
+        return found ?? ([], 0)
     }
 
     /// The games as a mosaic, each as large as the room it takes and wearing its artwork. Beside them, everything
@@ -163,7 +185,7 @@ struct StorageSettings: View {
                 }
             }
         }
-        .frame(height: 210)
+        .frame(height: 240)
         .animation(.easeOut(duration: 0.12), value: pointedAt)
         .accessibilityHidden(true)   // the rows say the same
     }
@@ -177,13 +199,13 @@ struct StorageSettings: View {
                 Image(decorative: banner, scale: 1).resizable().aspectRatio(contentMode: .fill).frame(width: size.width, height: size.height).clipped()
             }
             LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-            if size.width > 60, size.height > 40 {
+            if size.width > 48, size.height > 40 {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(part.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    Text(label(part.bytes)).font(.system(size: 11)).opacity(0.8).monospacedDigit().lineLimit(1)
+                    Text(part.name).font(.system(size: 12, weight: .semibold)).lineLimit(size.height > 70 ? 2 : 1)
+                    Text(label(part.bytes)).font(.system(size: 11)).minimumScaleFactor(0.8).opacity(0.8).monospacedDigit().lineLimit(1)
                 }
                 .foregroundStyle(.white).shadow(color: .black.opacity(0.5), radius: 3, y: 1)
-                .padding(9)
+                .padding(size.width < 80 || size.height < 56 ? 7 : 9)
             }
         }
         .frame(width: size.width, height: size.height)
