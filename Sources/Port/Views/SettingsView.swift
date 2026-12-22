@@ -92,6 +92,13 @@ private struct GeneralSettings: View {
                 }
             }
             Section("Around your Mac") {
+                Picker(selection: $model.settings.downloadSound) {
+                    ForEach(DownloadSound.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Download finished sound")
+                    Text("Plays when a new game is ready. Choose one to hear it.")
+                }
+                .onChange(of: model.settings.downloadSound) { _, sound in sound.play() }
                 Toggle(isOn: $model.settings.showInGamesApp) {
                     Text("Show games in the Games app")
                     Text("Each installed game also gets its own icon in Spotlight, and opens through Port.")
@@ -443,6 +450,7 @@ private struct CreditsSettings: View {
                 row("Wine", "Runs Windows programs on the Mac. Made by the Wine project's authors.", "https://www.winehq.org")
                 row("CodeWeavers", model.engineInUse == .iridium27 ? "Iridium 26 is built from the Wine source they publish for CrossOver 26.3. Iridium 27 is Wine 12 itself, with Port's own changes." : "Port's engine is built from the Wine source they publish for CrossOver 26.3, with Port's own changes.", "https://www.codeweavers.com/crossover")
                 row("D3DMetal", "Turns Windows graphics into Metal. Part of Apple's Game Porting Toolkit, under Apple's own license.", "https://developer.apple.com/games/game-porting-toolkit/")
+                row("Salamander Grand Piano", "Alexander Holm's piano recordings, under CC BY 3.0. The Still sound is made from them.", "https://archive.org/details/SalamanderGrandPianoV3")
                 row("MoltenVK, FreeType, GnuTLS and SDL", "Open source libraries that Wine uses.", "https://github.com/KhronosGroup/MoltenVK")
             } header: {
                 Text("Port is built on")

@@ -429,7 +429,7 @@ final class AppModel {
         installing.formIntersection(found.map(\.id))   // an install that was called off
         installing.subtract(finished.map(\.id))
         installing.formUnion(found.filter { !$0.isInstalled && !here.contains($0.id) }.map(\.id))
-        if !finished.isEmpty { NSSound(named: "Glass")?.play() }
+        if !finished.isEmpty { settings.downloadSound.play() }
     }
 
     /// Keeps Discord's status in step with what is being played.
