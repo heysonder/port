@@ -19,7 +19,7 @@ build on. Without it, 0101, 0113, 0114, 0115 and 0117 don't apply to plain Wine.
 
 Numbers 0103 and 0138 are missing on purpose. 0103 isn't used. 0138, for games without raw input, isn't finished.
 
-0136 and 0137 are new in 27.4, and 0135 changed in it.
+0136 and 0137 are new in 27.4, and 0135 changed in it. 0139 is new in 27.5.
 
 ## Building
 

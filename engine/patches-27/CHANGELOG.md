@@ -1,5 +1,9 @@
 # Changelog
 
+## Iridium 27.5
+
+- A game still gets its full-screen space if you switch spaces or apps while it starts.
+
 ## Iridium 27.4
 
 - TF2 no longer freezes on its loading screen.
