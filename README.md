@@ -1,13 +1,47 @@
-# Port
+<p align="center">
+  <img src="Sources/Port/Icons/icon-wine-porthole.png" width="160" alt="Port's icon">
+</p>
 
-Play Windows Steam games on your Mac.
+<h1 align="center">Port</h1>
 
-![beta](https://img.shields.io/badge/status-beta-orange) ![license](https://img.shields.io/badge/license-AGPL--3.0-blue)
+<p align="center"><b>Play Windows Steam games on your Mac</b></p>
+
+<p align="center">
+  <a href="https://github.com/heysonder/port/releases/latest/download/Port.dmg"><b>⬇ Download Port</b></a>
+  &nbsp;·&nbsp;
+  <a href="#features">Features</a>
+  &nbsp;·&nbsp;
+  <a href="#screenshots">Screenshots</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/heysonder/port/releases">Releases</a>
+</p>
+
+## Overview
+
+Port is a Mac app for the Windows games in your Steam library. Sign in, pick a game and press Play. There's no
+Windows to install, and Steam stays out of sight.
 
 ![Port's Home page](docs/images/home.png)
 
-> **Port is in beta.** It works well for the games it has been tried with, but some games won't start and an update
-> may break something that worked. If one does, please [open an issue](https://github.com/heysonder/port/issues).
+> [!NOTE]
+> Port is in beta. Some games won't start, and an update may break one that worked. If that happens, please
+> [open an issue](https://github.com/heysonder/port/issues).
+
+## Features
+
+- **Your Steam library,** with a page for every game
+- **One-click installs,** with Steam out of sight
+- **Achievements, play time and news** for each game
+- **Ratings from your own Mac:** how well each game ran, on its page
+- **MetalFX** in supported games
+- **Raw mouse input**
+- **Private:** no accounts and no tracking. You sign in on Steam's own window, so Port never sees your password
+
+## Screenshots
+
+| | |
+|---|---|
+| <img src="docs/images/gta.png" width="400" alt="GTA V's page"><br>GTA V's page | <img src="docs/images/deadlock.png" width="400" alt="Deadlock's page"><br>Deadlock's page |
 
 ## Install
 
@@ -19,28 +53,11 @@ You need a Mac with Apple silicon, macOS 14 or later, and about 3 GB plus room f
 
 Port sets up everything else, and tells you when there's a new version.
 
-## What you get
-
-- Your Steam library, with a page for every game
-- One-click installs, with Steam out of sight
-- Achievements, play time and news
-- A rating of how well each game ran on your Mac
-- MetalFX in supported games, and raw mouse input
-
-<p>
-  <img src="docs/images/gta.png" width="49%" alt="A game's page">
-  <img src="docs/images/deadlock.png" width="49%" alt="Deadlock's page">
-</p>
-
 ## What doesn't work
 
 - GTA Online, and games with kernel-level anti-cheat, such as Valorant and Fortnite
 - Some other games: this isn't something Valve supports
 - Macs without Rosetta, which Apple is winding down after macOS 27
-
-## Privacy
-
-Port has no accounts and no tracking. You sign in on Steam's own window, so Port never sees your password.
 
 ## How it works
 
