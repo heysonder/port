@@ -22,10 +22,13 @@ protocol ModRules: Sendable {
     var game: Int { get }
     /// What can be added, for the person choosing a file.
     var accepts: String { get }
+    /// What GameBanana's 1-click links for the game begin with (`ModLink`). Also listed in Info.plist.
+    var linkScheme: String? { get }
     /// `folder` is the game's install folder, in each of these.
     func mods(in folder: URL) -> [Mod]
     /// Adds what is in a file the person downloaded, or in a folder it was unpacked to.
-    func add(_ file: URL, to folder: URL) throws
+    /// - Parameter name: what the mod is called, if that is known; otherwise it is made out from the file.
+    func add(_ file: URL, named name: String?, to folder: URL) throws
     func turn(_ mod: Mod, on: Bool, in folder: URL) throws
     func remove(_ mod: Mod, from folder: URL) throws
     /// An update of the game can undo what makes it look for mods. Puts that back, if any that Port added are on.
@@ -37,6 +40,7 @@ enum ModGames {
 
     /// Nil for a game Port has no rules for.
     static func rules(for game: Int) -> (any ModRules)? { all.first { $0.game == game } }
+    static func rules(forLink scheme: String) -> (any ModRules)? { all.first { $0.linkScheme == scheme } }
 }
 
 /// Why a mod couldn't be added or changed, in words for the person who tried.

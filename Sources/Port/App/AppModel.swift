@@ -81,6 +81,8 @@ final class AppModel {
     private var shortcutWork: Task<Void, Never>?
     /// A game asked for from outside Port, before Port had looked at what is installed.
     private var requested: Int?
+    /// The same, for a mod.
+    private var requestedMod: ModLink?
     /// Steam was started only to run a game, as opposed to being opened by hand.
     private var steamIsOnlyForGames = false
     private var didWarmUp = false
@@ -618,6 +620,11 @@ final class AppModel {
     /// Starts the game whose shortcut was opened. Only an installed game can be asked for, and nothing else can.
     func open(_ url: URL) {
         guard !isDemo else { return }
+        if let link = ModLink(url) {
+            requestedMod = link
+            if !games.isEmpty { playRequested() }
+            return
+        }
         if let id = GameShortcuts.game(in: url, to: "game") { viewing = id }
         guard let id = GameShortcuts.game(in: url) else { return }
         requested = id
@@ -625,6 +632,7 @@ final class AppModel {
     }
 
     private func playRequested() {
+        if let link = requestedMod { requestedMod = nil; addMod(link) }
         guard let id = requested else { return }
         requested = nil
         if let game = games.first(where: { $0.id == id }) {

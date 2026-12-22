@@ -34,4 +34,6 @@ p add "$S/a/Red_Haze.vpk" | tee $W/o; ok "and stay off when a mod is added" 'gre
 p on maps | tee $W/o; ok "and can be turned on again" 'grep -q "maps.on" $W/o'; p remove pak01 >/dev/null; ok "still looked for" 'grep -q "added by Port" $C/gameinfo.gi'
 p off maps >/dev/null; ok "gameinfo back to the byte again" 'cmp $C/gameinfo.gi "$STOCK"'
 echo "SearchPaths { }" > $C/gameinfo.gi; p add "$S/a/Red_Haze.vpk" && echo "FAIL odd gameinfo accepted" || ok "odd gameinfo refused, nothing copied" '[[ ! -f $C/addons/pak01_dir.vpk ]]'
+cp "$STOCK" $C/gameinfo.gi
+for l in deadlock-mod-manager:https://example.com/mmdl/1,Mod,2 deadlock-mod-manager:https://gamebanana.com.example.com/mmdl/1 deadlock-mod-manager:https://gamebanana.com/mmdl/../1 other:https://gamebanana.com/mmdl/1,Mod,2; do p get $l | grep -q "not a link" && echo "PASS refused $l" || echo "FAIL took $l"; done
 echo "work folder: $W"

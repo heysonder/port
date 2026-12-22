@@ -9,7 +9,7 @@ struct ModsPanel: View {
     @State private var removing: Mod?
 
     private var mods: [Mod] { model.mods.found[game.id] ?? [] }
-    private var isChanging: Bool { model.mods.changing != nil }
+    private var isChanging: Bool { model.mods.changing != nil || model.mods.arriving != nil }
     private var waitsFor: String? { model.whyModsWait(for: game) }
 
     var body: some View {
@@ -18,7 +18,7 @@ struct ModsPanel: View {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(game.name) mods").font(.system(size: 20, weight: .bold))
-                        Text("Drop a mod here, or choose one you’ve downloaded. Mods come from other players: neither Port nor the game’s makers have checked them.")
+                        Text("Drop a mod here, choose one you’ve downloaded, or press 1-Click Install on GameBanana. Mods come from other players: neither Port nor the game’s makers have checked them.")
                             .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                     }
                     if let waitsFor { notice(waitsFor, symbol: "pause.circle.fill", color: Theme.dim) }
@@ -28,7 +28,7 @@ struct ModsPanel: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(28)
             }
         } buttons: {
-            Button { choose() } label: { BusyLabel(text: isChanging ? "Working…" : "Add Mod…", isBusy: isChanging, color: .white) }
+            Button { choose() } label: { BusyLabel(text: model.mods.arriving.map { "Downloading \(Int($0 * 100))%" } ?? (isChanging ? "Working…" : "Add Mod…"), isBusy: isChanging, color: .white) }
                 .buttonStyle(QuietButton(large: true)).disabled(isChanging || waitsFor != nil)
                 .help(ModGames.rules(for: game.id)?.accepts ?? "")
         }
@@ -108,6 +108,25 @@ extension AppModel {
     func changeMods(of game: Game, _ work: @escaping (Mods) async -> Void) {
         guard whyModsWait(for: game) == nil else { return }   // the page may not have noticed yet
         Task { await work(mods) }
+    }
+
+    /// A mod asked for on GameBanana. Its game may not have been looked at yet, when the link is what opened Port.
+    func addMod(_ link: ModLink) {
+        guard let game = games.first(where: { $0.id == link.game }) else { error = "Install the game in Port first, then add the mod again."; return }
+        viewing = game.id
+        open(.mods(game))
+        if let wait = whyModsWait(for: game) { mods.problem = wait + " Then press 1-Click Install again."; return }
+        Task {
+            guard let download = await mods.fetch(link) else { open(.mods(game)); return }   // in case it was closed meanwhile
+            if let now = games.first(where: { $0.id == game.id }), let wait = whyModsWait(for: now) {
+                open(.mods(now))
+                mods.problem = wait + " Then press 1-Click Install again."
+            } else {
+                await mods.add([download.file], named: download.name, to: game)
+                if mods.problem != nil { open(.mods(game)) }
+            }
+            download.cleanUp()
+        }
     }
 
     /// Files dropped on a game's page or chosen in its mods. The panel opens to show what became of them.
