@@ -191,25 +191,37 @@ static BOOL reopenReleasing(id controller, SEL name, id app, BOOL visible)
 // used last in the space it goes to, out of sight or not. The strip beside the notch is then black for as long as
 // Steam is in front. So Steam hands over to the program whose window is on top there. Without one it does nothing:
 // any other program could take the person to another space.
-static void stepAside(void)
+// Spaces may still be sliding, so a window counts only once its middle is on a display, and a game's never does: that
+// would take the person back to it.
+static void stepAside(int tries)
 {
     id app = application();
     if (!staysBack() || !((BOOL (*)(id, SEL))objc_msgSend)(app, sel_registerName("isActive"))) return;
     CFArrayRef (*list)(uint32_t, uint32_t) = dlsym(RTLD_DEFAULT, "CGWindowListCopyWindowInfo");
+    int32_t (*displays)(CGPoint, uint32_t, uint32_t *, uint32_t *) = dlsym(RTLD_DEFAULT, "CGGetDisplaysWithPoint");
+    bool (*readRect)(CFDictionaryRef, CGRect *) = dlsym(RTLD_DEFAULT, "CGRectMakeWithDictionaryRepresentation");
     Class running = objc_getClass("NSRunningApplication");
-    if (!list || !running) return;
+    if (!list || !displays || !readRect || !running) return;
     NSArray *windows = [(NSArray *)list(1 | 16, 0) autorelease];   // on screen, without the desktop's own
     for (NSDictionary *window in windows)
     {
         int owner = [window[@"kCGWindowOwnerPID"] intValue];
         if ([window[@"kCGWindowLayer"] intValue] != 0 || [window[@"kCGWindowAlpha"] doubleValue] <= 0 || owner == getpid()) continue;
+        CGRect frame = {{0, 0}, {0, 0}};   // CGRectZero would need CoreGraphics linked
+        uint32_t display, count = 0;
+        if (!window[@"kCGWindowBounds"] || !readRect((CFDictionaryRef)window[@"kCGWindowBounds"], &frame)) continue;
+        CGPoint middle = { frame.origin.x + frame.size.width / 2, frame.origin.y + frame.size.height / 2 };
+        if (displays(middle, 1, &display, &count) || !count) continue;
         id other = ((id (*)(id, SEL, int))objc_msgSend)((id)running, sel_registerName("runningApplicationWithProcessIdentifier:"), owner);
         if (!other || ((long (*)(id, SEL))objc_msgSend)(other, sel_registerName("activationPolicy")) != 0) continue;
+        NSString *kind = ((id (*)(id, SEL))objc_msgSend)(other, sel_registerName("bundleIdentifier"));
+        if ([kind hasPrefix:@"sh.cmf.port."]) continue;   // Port itself has nothing after "port"
         SEL yield = sel_registerName("yieldActivationToApplication:");
         if ([app respondsToSelector:yield]) ((void (*)(id, SEL, id))objc_msgSend)(app, yield, other);
         ((BOOL (*)(id, SEL, unsigned long))objc_msgSend)(other, sel_registerName("activateWithOptions:"), 0);
         return;
     }
+    if (tries > 1) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ stepAside(tries - 1); });
 }
 static BOOL policyUnlessBack(id app, SEL name, long policy) { return setPolicy(app, name, policy == 0 && staysBack() ? 1 : policy); }
 
@@ -241,10 +253,12 @@ static void hide(CFNotificationCenterRef center, void *observer, CFNotificationN
         if (controller) reopen = replace(controller, "applicationShouldHandleReopen:hasVisibleWindows:", reopenReleasing);
         [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"PortShowSteam" object:nil queue:[NSOperationQueue mainQueue]
                                                                  usingBlock:^(NSNotification *note) { release(); }];
-        // A moment later, since a click on Steam's Dock icon also makes it active before it says so.
+        // At once, so that the strip is hardly seen. In the Dock it waits a moment, since a click on Steam's icon there
+        // makes it active before it says so.
         [[NSNotificationCenter defaultCenter] addObserverForName:@"NSApplicationDidBecomeActiveNotification" object:nil queue:nil
                                                       usingBlock:^(NSNotification *note) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ stepAside(); });
+            BOOL inDock = ((long (*)(id, SEL))objc_msgSend)(application(), sel_registerName("activationPolicy")) == 0;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, inDock ? 200 * NSEC_PER_MSEC : 0), dispatch_get_main_queue(), ^{ stepAside(10); });
         }];
         // Only while a window is kept back: once the file goes, the windows are given back.
         [[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) {
