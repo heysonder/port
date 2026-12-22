@@ -2,8 +2,8 @@ import AVFoundation
 import SwiftUI
 
 /// What surrounds the window during setup: a see-through sheet of slow colours over everything else on the screen, and
-/// quiet music. Both are
-/// there only while Port is the app in front, so that switching to something else during the wait gives the Mac back.
+/// quiet music. Both are there only while Port is the app in front, so that switching to something else during the
+/// wait gives the Mac back.
 @MainActor
 final class SetupStage {
     private weak var window: NSWindow?
@@ -256,7 +256,7 @@ private struct MusicButton: View {
         Button { model.settings.setupMusic.toggle() } label: {
             Image(systemName: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white.opacity(0.8)).frame(width: 34, height: 34)
-                .background(.black.opacity(0.45), in: Circle()).overlay { Circle().strokeBorder(.white.opacity(0.12)) }
+                .background(.black.opacity(0.72), in: Circle()).overlay { Circle().strokeBorder(.white.opacity(0.12)) }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
