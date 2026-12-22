@@ -18,7 +18,7 @@ struct ModsPanel: View {
                 VStack(alignment: .leading, spacing: 20) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(game.name) mods").font(.system(size: 20, weight: .bold))
-                        Text("Drop a mod here, choose one you’ve downloaded, or press 1-Click Install on GameBanana. Mods come from other players: neither Port nor the game’s makers have checked them.")
+                        Text((ModGames.rules(for: game.id)?.linkScheme == nil ? "Drop a mod here, or choose one you’ve downloaded." : "Drop a mod here, choose one you’ve downloaded, or press 1-Click Install on GameBanana.") + " Mods come from other players: neither Port nor the game’s makers have checked them.")
                             .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                     }
                     if let waitsFor { notice(waitsFor, symbol: "pause.circle.fill", color: Theme.dim) }
