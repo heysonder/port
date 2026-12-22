@@ -1,7 +1,7 @@
 winemac.drv: ask again when macOS turns a full-screen space down
 
 macOS refuses while someone changes spaces or apps, and a game that was starting then stayed without a
-space of its own. It is asked for again, up to six times.
+space of its own. It is asked for again, up to twenty times, and not until spaces have stopped moving.
 
 Source: Port.
 
@@ -28,7 +28,7 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
                 && !self.parentWindow && !latentParentWindow && !self.usePerPixelAlpha && [self alphaValue] == 1
                 /* A game may have saved the size of the whole screen earlier. */
                 && (NSEqualSizes(self.frame.size, port_seen_frame(self.screen).size)
-@@ -2474,7 +2474,7 @@
+@@ -2474,14 +2474,24 @@
          if (!port_usesSpaces()) return;
          [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(port_enterSpace) object:nil];
          if (fullscreen && !port_space && !port_leftSpace)
@@ -37,9 +37,28 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
      }
  
      - (void) port_arrived { port_arriving = FALSE; }
-@@ -2563,7 +2563,12 @@
+ 
++    /* When a space was last changed. macOS turns a window down that asks while spaces are still sliding. */
++    static NSTimeInterval port_lastSpaceChange;
++
+     - (void) port_enterSpace
+     {
++        NSTimeInterval since = [[NSProcessInfo processInfo] systemUptime] - port_lastSpaceChange;
++
+         if (![self port_canEnterSpace]) return;
++        if (since < 1.0)
++        {
++            [self performSelector:@selector(port_enterSpace) withObject:nil afterDelay:1.0 - since];
++            return;
++        }
+         port_space = TRUE;
+         port_wantsOut = FALSE;
+         port_corrections = 0;
+@@ -2562,8 +2572,14 @@
+         BOOL any = FALSE;
          WineWindow* window;
  
++        port_lastSpaceChange = [[NSProcessInfo processInfo] systemUptime];
          for (window in [NSApp windows])
 -            if ([window isKindOfClass:[WineWindow class]] && window->port_space) any = TRUE;
 +        {
@@ -51,7 +70,7 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          if (!any) return;
  
          port_missionControl = FALSE;
-@@ -2624,7 +2629,11 @@
+@@ -2624,7 +2640,11 @@
              [controller adjustWindowLevels];
          }
  
@@ -64,7 +83,7 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
          [self port_enterSpaceSoon];
      }
  
-@@ -3377,6 +3386,7 @@
+@@ -3377,6 +3397,7 @@
          if (fullscreen && port_usesSpaces())
          {
              port_leftSpace = FALSE;
@@ -72,7 +91,7 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
              [self port_enterSpace];
              return;
          }
-@@ -3696,6 +3706,7 @@
+@@ -3696,6 +3717,7 @@
          enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
          if (port_space)
          {
@@ -80,14 +99,14 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
              [self setFrameAndWineFrame:port_spaceFrame];
              /* Tell the program the size of its space, whatever size it had in mind. */
              port_arriving = TRUE;
-@@ -3742,11 +3753,14 @@
+@@ -3742,11 +3764,14 @@
          if (port_space)
          {
              port_space = FALSE;
 -            port_leftSpace = TRUE;  /* don't keep trying */
 +            /* macOS turns it down while the person is changing spaces or apps, which is easy to do while a game
 +             * starts. Try again: in a moment, and when the window or its space is next in front. Not for ever. */
-+            port_leftSpace = port_wantsOut || ++port_refusals >= 6;
++            port_leftSpace = port_wantsOut || ++port_refusals >= 20;
              [self adjustFullScreenBehavior:[self collectionBehavior]];
              [[WineApplicationController sharedController] adjustWindowLevels];
              fprintf(stderr, "port space: macOS refused\n");
