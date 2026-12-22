@@ -139,7 +139,20 @@ struct GamePage: View {
         } else if model.catalog?.licensed.contains(offer.id) == true {
             Button("Install") { model.install(offer.id) }.buttonStyle(style).help("Opens in Steam")
         } else if let page = offer.storePage {
-            Button(offer.price.map { "Buy for \($0)" } ?? "View on Steam") { NSWorkspace.shared.open(page) }.buttonStyle(style).help("Opens Steam's store in your browser")
+            if let price = offer.price, let discount = offer.discount, discount > 0, let was = offer.originalPrice {
+                // On sale: the cut at the button's green end, then what it cost before, crossed out, and what it costs now.
+                Button { NSWorkspace.shared.open(page) } label: {
+                    HStack(spacing: 7) {
+                        Text("Buy")
+                        Text(was).fontWeight(.medium).strikethrough().opacity(0.55)
+                        Text(price)
+                    }
+                }
+                .buttonStyle(SaleBuyButton(accent: accent, discount: discount)).help("Opens Steam's store in your browser")
+                .accessibilityLabel("Buy for \(price). \(discount) percent off, was \(was).")
+            } else {
+                Button(offer.price.map { "Buy for \($0)" } ?? "View on Steam") { NSWorkspace.shared.open(page) }.buttonStyle(style).help("Opens Steam's store in your browser")
+            }
         }
     }
 
@@ -319,4 +332,26 @@ struct GamePage: View {
     }
 
     private func joined(_ names: [String]) -> String? { names.isEmpty ? nil : names.joined(separator: ", ") }
+}
+
+/// The buy button of a game on sale: the discount on a green end, the rest in the game's color.
+private struct SaleBuyButton: ButtonStyle {
+    let accent: GameAccent
+    let discount: Int
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 0) {
+            Text("−\(discount)%")
+                .font(.system(size: 13, weight: .bold)).foregroundStyle(Color(red: 0.04, green: 0.15, blue: 0.08))
+                .padding(.leading, 16).padding(.trailing, 11).padding(.vertical, 9)
+                .background(Theme.live)
+            configuration.label
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(accent.text)
+                .padding(.leading, 13).padding(.trailing, 18).padding(.vertical, 9)
+                .background(accent.fill)
+        }
+        .fixedSize()
+        .clipShape(Capsule())
+        .opacity(configuration.isPressed ? 0.8 : 1)
+    }
 }

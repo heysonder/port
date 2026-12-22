@@ -57,13 +57,19 @@ final class AppModel {
     @ObservationIgnored private var closedEarly: [Int: Date] = [:]
     /// The settings popover; the toolbar button and ⌘, both open it.
     /// The Discover page is showing, for finding something to install.
-    var isDiscovering = false { didSet { if !isDiscovering { previewing = nil } } }
+    var isDiscovering = false { didSet { if !isDiscovering { (previewing, isBrowsingSale) = (nil, false) } } }
     /// The game opened from there.
     var previewing: StoreGame?
     /// What the account has, and what the store is showing. Nil until they have been looked up.
     private(set) var catalog: Catalog?
     private(set) var shelves: [Store.Shelf]?
     private var shelvesLoaded: Date?
+    /// The sale that is on across Steam, if one is, and the rows of its page once that has been opened.
+    private(set) var sale: Store.Sale?
+    private(set) var saleShelves: [Store.Shelf]?
+    private var saleShelvesLoaded: Date?
+    /// The sale's page is showing, opened from its card on the Discover page.
+    var isBrowsingSale = false
     /// The game whose page is showing in place of the grid.
     var viewing: Int? { didSet { if viewing != nil { isDiscovering = false } } }
     /// A game's page opens with More Info already showing; only used for rendering it to an image.
@@ -971,10 +977,21 @@ final class AppModel {
     func loadDiscover() async {
         catalog = await Task.detached(priority: .userInitiated) { Catalog.load() }.value
         if let shelvesLoaded, shelves?.isEmpty == false, Date().timeIntervalSince(shelvesLoaded) < 3600 { return }
-        let found = await Store.shelves()
+        async let onNow = Store.sale()
+        let found = await Store.shelves(), sale = await onNow
         guard !Task.isCancelled else { return }
         shelves = found
+        if !found.isEmpty { self.sale = sale }   // offline, the card stays as it was
         shelvesLoaded = Date()
+    }
+
+    /// Looks up the rows of the sale's page. Like the Discover page, asked again after an hour.
+    func loadSale() async {
+        if let saleShelvesLoaded, saleShelves?.isEmpty == false, Date().timeIntervalSince(saleShelvesLoaded) < 3600 { return }
+        let found = await Store.saleShelves()
+        guard !Task.isCancelled else { return }
+        saleShelves = found
+        saleShelvesLoaded = Date()
     }
 
     /// Opens an owned game's page at once with what Steam has cached, then with the rest from the store.

@@ -8,6 +8,8 @@ struct StoreGame: Identifiable, Hashable {
     let isFree: Bool
     /// Ready to show, such as "$19.99". Nil when it is free or can't be bought yet.
     let price: String?
+    /// What it cost before the discount, such as "$59.99". Nil when it isn't marked down.
+    var originalPrice: String? = nil
     let discount: Int?
     /// Steam's words for its reviews, such as "Very Positive".
     let reviews: String?
@@ -31,7 +33,7 @@ enum Store {
 
     private static let lists: [(title: String, query: [String: String])] = [
         ("Popular Now", ["filter": "topsellers"]),
-        ("On Sale", ["filter": "topsellers", "specials": "1"]),
+        (onSale, ["filter": "topsellers", "specials": "1"]),
         ("New and Noteworthy", ["filter": "popularnew", "sort_by": "Released_DESC"]),
         ("Free to Play", ["filter": "topsellers", "maxprice": "free"]),
         ("Play Together", ["filter": "topsellers", "tags": "1685"]),
@@ -39,17 +41,89 @@ enum Store {
 
     private static var country: String { Locale.current.region?.identifier ?? "US" }
 
+    /// A sale across the whole store, such as the Winter Sale, while it is on.
+    struct Sale: Hashable {
+        /// As Steam calls it: "Steam Winter Sale".
+        let name: String
+        /// Steam's picture for it, which has its name and dates on it.
+        let art: URL?
+
+        /// The picture for its card: Port's own for the four seasons' sales, with the name on it, or else Steam's.
+        var picture: URL? {
+            let season = ["winter", "spring", "summer", "autumn"].first { name.localizedCaseInsensitiveContains($0) }
+            return season.flatMap { Bundle.main.url(forResource: "sale-\($0)", withExtension: "png") } ?? art
+        }
+    }
+
+    /// The row the sale's card goes under.
+    static let onSale = "On Sale"
+
+    /// The kinds of game the sale's page has a row for, with Steam's tag for each.
+    private static let kinds: [(title: String, tag: String)] = [
+        ("Action", "19"), ("Adventure", "21"), ("Role-Playing", "122"), ("Strategy", "9"), ("Simulation", "599"),
+        ("Indie", "492"), ("Co-op", "1685"), ("Horror", "1667"), ("Racing", "699"), ("Sports", "701"),
+    ]
+
     /// The rows of the Discover page. A game appears only in the first one it belongs to.
     static func shelves() async -> [Shelf] {
+        let found = await rows(lists)
+        var seen = Set<Int>()
+        return found.compactMap { shelf in
+            let games = shelf.games.filter { seen.insert($0.id).inserted }
+            return games.isEmpty ? nil : Shelf(title: shelf.title, games: games)
+        }
+    }
+
+    /// The sale that is on, if one is. During one, Steam's front page is the sale's page and says so in its
+    /// description: "The Steam Winter Sale is on now". Only the top of the page is read.
+    static func sale() async -> Sale? {
+        guard let url = URL(string: "https://store.steampowered.com/?l=english"), let (bytes, response) = try? await URLSession.shared.bytes(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        var name: String?, art: URL?, read = 0
+        func content(_ line: String) -> String? {
+            guard let match = line.range(of: #"content="[^"]*""#, options: .regularExpression) else { return nil }
+            return String(line[match].dropFirst(9).dropLast())
+        }
+        do {
+            for try await line in bytes.lines {
+                read += 1
+                if line.contains(#"name="Description""#), let words = content(line), let match = words.range(of: #"^The .+? is on now"#, options: .regularExpression) {
+                    name = String(words[match].dropFirst(4).dropLast(10))
+                } else if line.contains(#"property="og:image""#) {
+                    art = content(line).flatMap { URL(string: $0.replacingOccurrences(of: "&amp;", with: "&")) }
+                }
+                if line.contains("</head>") || read > 400 || (name != nil && art != nil) { break }
+            }
+        } catch { return nil }
+        return name.map { Sale(name: $0, art: art) }
+    }
+
+    /// The rows of a sale's page: what sells most, what is cut most and what players like most, then one for each kind of game.
+    static func saleShelves() async -> [Shelf] {
+        let special = ["filter": "topsellers", "specials": "1"]
+        async let top = games(await ids(special.merging(["count": "100"]) { $1 }))
+        async let byKind = rows(kinds.map { ($0.title, special.merging(["tags": $0.tag]) { $1 }) })
+        let best = await top.filter { ($0.discount ?? 0) > 0 }
+        let cut = best.enumerated().sorted { ($0.element.discount ?? 0, -$0.offset) > ($1.element.discount ?? 0, -$1.offset) }.map(\.element)
+        let made = [
+            Shelf(title: "Top Sellers", games: Array(best.prefix(30))),
+            Shelf(title: "Deepest Discounts", games: Array(cut.prefix(30))),
+            Shelf(title: "Loved by Players", games: best.filter { $0.reviews == "Overwhelmingly Positive" }),
+        ]
+        // Under the kinds, a game is in the first row it belongs to, and not at all if it is among the top sellers
+        // above: otherwise every row opens with the same few big games.
+        var seen = Set(made[0].games.map(\.id))
+        let kinds = (await byKind).map { shelf in Shelf(title: shelf.title, games: shelf.games.filter { ($0.discount ?? 0) > 0 && seen.insert($0.id).inserted }) }
+        return made.filter { !$0.games.isEmpty } + kinds.filter { $0.games.count >= 4 }
+    }
+
+    /// What each of these searches turns up, in their order. All are asked at once.
+    private static func rows(_ lists: [(title: String, query: [String: String])]) async -> [Shelf] {
         let found = await withTaskGroup(of: (Int, [StoreGame]).self) { group in
             for (index, list) in lists.enumerated() { group.addTask { (index, await games(await ids(list.query))) } }
             return await group.reduce(into: [Int: [StoreGame]]()) { $0[$1.0] = $1.1 }
         }
-        var seen = Set<Int>()
-        return lists.enumerated().compactMap { index, list in
-            let games = (found[index] ?? []).filter { seen.insert($0.id).inserted }
-            return games.isEmpty ? nil : Shelf(title: list.title, games: games)
-        }
+        return lists.enumerated().map { Shelf(title: $1.title, games: found[$0] ?? []) }
     }
 
     /// Searches by name. Returns nothing on any failure.
@@ -103,6 +177,7 @@ enum Store {
         return StoreGame(id: id, name: name,
                          summary: (item["basic_info"] as? [String: Any])?["short_description"] as? String,
                          isFree: item["is_free"] as? Bool == true, price: purchase?["formatted_final_price"] as? String,
+                         originalPrice: (purchase?["discount_pct"] as? Int ?? 0) > 0 ? purchase?["formatted_original_price"] as? String : nil,
                          discount: purchase?["discount_pct"] as? Int,
                          reviews: (reviews?["review_count"] as? Int ?? 0) > 0 ? reviews?["review_score_label"] as? String : nil,
                          poster: picture("library_capsule_2x", "library_capsule", "header"), capsule: picture("main_capsule_2x", "main_capsule", "header"),

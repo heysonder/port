@@ -13,7 +13,7 @@ struct SidebarLibrary: View {
         } set: { place in
             switch place {
             case .home: (model.viewing, model.isDiscovering) = (nil, false)
-            case .discover: (model.previewing, model.isDiscovering) = (nil, true)
+            case .discover: (model.previewing, model.isBrowsingSale, model.isDiscovering) = (nil, false, true)
             case .game(let id): model.viewing = id
             case nil: break
             }

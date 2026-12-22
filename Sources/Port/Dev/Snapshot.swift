@@ -40,6 +40,7 @@ enum Snapshot {
         if let names = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAITING"] {   // the last button, waiting for these games' updates
             model.previewWaiting(model.isLeavingIridium27 ? .toIridium26(removing: false) : .toIridium27, for: names.split(separator: ",").map(String.init))
         }
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SALE"] != nil { model.isBrowsingSale = true }   // with --install: the page of the sale that is on
         if let preview {   // the page of a game that isn't installed
             Task { @MainActor in
                 await model.loadDiscover()
