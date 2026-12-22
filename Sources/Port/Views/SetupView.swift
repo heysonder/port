@@ -13,19 +13,32 @@ struct SetupView: View {
 
     var body: some View {
         let setup = model.setup
-        Group {
-            if model.engineInUse == .iridium27 { IridiumSetupView() }   // its own story, and its own picture
-            else if setup.isOnScreen { progress }
-            else if setup.failure != nil { failed }
-            else if isPickingEngine { engines }
-            else if isChoosing { choices }
-            else { start }
+        ZStack {   // one view whatever the page, so that what is around the pages carries on as they change
+            Group {
+                if model.engineInUse == .iridium27 { IridiumSetupView() }   // its own story, and its own picture
+                else if setup.isOnScreen { progress }
+                else if setup.failure != nil { failed }
+                else if isPickingEngine { engines }
+                else if isChoosing { choices }
+                else { start }
+            }
+            .transition(reduceMotion ? .opacity : .focus)
         }
-        .transition(reduceMotion ? .opacity : .focus)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background {   // the covers are drawn once, behind every page
+            if model.engineInUse != .iridium27 {
+                ArtWall().opacity(isQuiet ? 0.3 : 0.9).animation(.easeInOut(duration: 1.2), value: isQuiet)
+                    .ignoresSafeArea(edges: [.top, .bottom, .trailing])
+            }
+        }
     }
 
+    /// Any page but the first turns the covers down.
+    private var isQuiet: Bool { model.setup.isOnScreen || model.setup.failure != nil || isPickingEngine || isChoosing }
+    private let clear = AnyView(Color.clear)
+
     private var start: some View {
-        Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.") {
+        Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", backdrop: clear) {
             Button("Set Up") {
                 withAnimation(.easeOut(duration: 0.5)) { if EngineKind.iridium27IsAvailable { isPickingEngine = true } else { isChoosing = true } }
             }
@@ -34,7 +47,7 @@ struct SetupView: View {
     }
 
     private var choices: some View {
-        Opening(title: "Make it yours.", detail: "You can change all of this later in Settings.", isQuiet: true) {
+        Opening(title: "Make it yours.", detail: "You can change all of this later in Settings.", backdrop: clear) {
             SetupChoices()
             HStack(spacing: 10) {
                 Button("Install") { withAnimation(.easeOut(duration: 0.5)) { model.setup.start() } }.buttonStyle(SolidButton())
@@ -49,7 +62,7 @@ struct SetupView: View {
     @State private var pickedEngine = EngineKind.iridium26
 
     private var engines: some View {
-        Opening(title: "Pick an engine.", detail: "What runs your games. You can switch later in Settings.", isQuiet: true) {
+        Opening(title: "Pick an engine.", detail: "What runs your games. You can switch later in Settings.", backdrop: clear) {
             HStack(alignment: .top, spacing: 14) {
                 engineCard(.iridium26, badge: "Recommended",
                            lines: [("checkmark.circle.fill", "Runs the most games"), ("slider.horizontal.3", "Every Port feature"),
@@ -117,7 +130,7 @@ struct SetupView: View {
 
     private var progress: some View {
         let setup = model.setup, shown = setup.isComplete && !setup.isRunning ? 1 : setup.shown
-        return Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", isQuiet: true) {
+        return Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.", backdrop: clear) {
             VStack(alignment: .leading, spacing: 10) {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
@@ -140,7 +153,7 @@ struct SetupView: View {
     }
 
     private var failed: some View {
-        Opening(title: "Setup\ndidn't finish.", detail: "Trying again carries on from where it stopped.", isQuiet: true) {
+        Opening(title: "Setup\ndidn't finish.", detail: "Trying again carries on from where it stopped.", backdrop: clear) {
             Text(model.setup.failure ?? "").font(.system(size: 12.5)).foregroundStyle(Color.red.opacity(0.9)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Button("Try Again") { model.setup.start() }.buttonStyle(SolidButton())
