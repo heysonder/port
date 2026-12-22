@@ -8,9 +8,9 @@
 		1A0000000000000000000001 /* main.c in Sources */ = {isa = PBXBuildFile; fileRef = 1A0000000000000000000002 /* main.c */; };
 		1A0000000000000000000002 /* main.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = main.c; sourceTree = "<group>"; };
 		1A0000000000000000000003 /* loader.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = loader.entitlements; sourceTree = "<group>"; };
-		1A0000000000000000000004 /* wine.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = wine.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000004 /* Iridium.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Iridium.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1A0000000000000000000005 = {isa = PBXGroup; children = (1A0000000000000000000002 /* main.c */, 1A0000000000000000000003 /* loader.entitlements */, 1A0000000000000000000006 /* Products */); sourceTree = "<group>"; };
-		1A0000000000000000000006 /* Products */ = {isa = PBXGroup; children = (1A0000000000000000000004 /* wine.app */); name = Products; sourceTree = "<group>"; };
+		1A0000000000000000000006 /* Products */ = {isa = PBXGroup; children = (1A0000000000000000000004 /* Iridium.app */); name = Products; sourceTree = "<group>"; };
 		1A0000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (1A0000000000000000000001 /* main.c in Sources */); runOnlyForDeploymentPostprocessing = 0; };
 		1A0000000000000000000008 /* Wine's loader */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -22,17 +22,17 @@
 			outputPaths = ();
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# The program in wine.app is Wine's own loader, built with the engine; main.c only stands in for it.\nset -e\nsrc=\"$SRCROOT/../../build/iridium27/loader-input/wine\"\nif [ ! -f \"$src\" ]; then echo \"error: Stage the loader first: scripts/dev/iridium27.sh loader-input\"; exit 1; fi\ncp -f \"$src\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"\n# Its icon, compiled by loader-input.\nmkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\ncp -f \"$SRCROOT/../../build/iridium27/loader-input/Resources/\"* \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
+			shellScript = "# The program in the app is Wine's own loader, built with the engine; main.c only stands in for it.\nset -e\nsrc=\"$SRCROOT/../../build/iridium27/loader-input/wine\"\nif [ ! -f \"$src\" ]; then echo \"error: Stage the loader first: scripts/dev/iridium27.sh loader-input\"; exit 1; fi\ncp -f \"$src\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"\n# Its icon, compiled by loader-input.\nmkdir -p \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\ncp -f \"$SRCROOT/../../build/iridium27/loader-input/Resources/\"* \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\n";
 		};
-		1A0000000000000000000009 /* wine */ = {
+		1A0000000000000000000009 /* Iridium */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1A000000000000000000000C;
 			buildPhases = (1A0000000000000000000007 /* Sources */, 1A0000000000000000000008 /* Wine's loader */);
 			buildRules = ();
 			dependencies = ();
-			name = wine;
-			productName = wine;
-			productReference = 1A0000000000000000000004 /* wine.app */;
+			name = Iridium;
+			productName = Iridium;
+			productReference = 1A0000000000000000000004 /* Iridium.app */;
 			productType = "com.apple.product-type.application";
 		};
 		1A000000000000000000000A /* Project object */ = {
@@ -47,7 +47,7 @@
 			productRefGroup = 1A0000000000000000000006 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (1A0000000000000000000009 /* wine */);
+			targets = (1A0000000000000000000009 /* Iridium */);
 		};
 		1A000000000000000000000D /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 27.0; }; name = Debug; };
 		1A000000000000000000000E /* Release */ = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 27.0; }; name = Release; };
@@ -60,13 +60,14 @@
 			DEBUG_INFORMATION_FORMAT = dwarf;
 			DEVELOPMENT_TEAM = R8VQT6V47K;
 			ENABLE_HARDENED_RUNTIME = YES;
+			EXECUTABLE_NAME = wine;
 			ENABLE_USER_SCRIPT_SANDBOXING = NO;
 			GENERATE_INFOPLIST_FILE = NO;
 			INFOPLIST_FILE = "$(SRCROOT)/../../build/iridium27/loader-input/Info.plist";
 			INSTALL_PATH = /Applications;
 			MACOSX_DEPLOYMENT_TARGET = 27.0;
 			PRODUCT_BUNDLE_IDENTIFIER = sh.cmf.port.wine;
-			PRODUCT_NAME = wine;
+			PRODUCT_NAME = Iridium;
 			SDKROOT = macosx;
 			SKIP_INSTALL = NO;
 			STRIP_INSTALLED_PRODUCT = NO;
@@ -80,13 +81,14 @@
 			DEBUG_INFORMATION_FORMAT = dwarf;
 			DEVELOPMENT_TEAM = R8VQT6V47K;
 			ENABLE_HARDENED_RUNTIME = YES;
+			EXECUTABLE_NAME = wine;
 			ENABLE_USER_SCRIPT_SANDBOXING = NO;
 			GENERATE_INFOPLIST_FILE = NO;
 			INFOPLIST_FILE = "$(SRCROOT)/../../build/iridium27/loader-input/Info.plist";
 			INSTALL_PATH = /Applications;
 			MACOSX_DEPLOYMENT_TARGET = 27.0;
 			PRODUCT_BUNDLE_IDENTIFIER = sh.cmf.port.wine;
-			PRODUCT_NAME = wine;
+			PRODUCT_NAME = Iridium;
 			SDKROOT = macosx;
 			SKIP_INSTALL = NO;
 			STRIP_INSTALLED_PRODUCT = NO;

@@ -9,7 +9,7 @@
 #   scripts/dev/iridium27.sh sign                 sign Iridium27.aar into Iridium27.aar.sig with "Port update key",
 #                                                 write its version and sizes into EngineKind.swift, print the upload
 #   scripts/dev/iridium27.sh loader-input [engine] stage the engine's loader for engine/iridium27-loader (Xcode)
-#   scripts/dev/iridium27.sh loader <wine.app>    check the loader Xcode exported (Direct Distribution) and keep it
+#   scripts/dev/iridium27.sh loader <Iridium.app> check the loader Xcode exported (Direct Distribution) and keep it
 #                                                 in build/iridium27/loader for pack
 #   scripts/dev/iridium27.sh resign <profile> [engine]  the same without Xcode's export: sign the engine's loader with a
 #                                                 local Developer ID certificate and a Developer ID profile
@@ -185,7 +185,7 @@ pack)
     echo "Loader: the engine's own, development-signed. It runs on the Macs its profile lists, and no others."
   else
     [[ -d $OUT/loader/wine.app ]] && echo "The Developer ID loader in $OUT/loader was made from another build's loader (IRIDIUM27_ANY_LOADER=1 uses it anyway)." >&2
-    echo "No Developer ID loader for this engine: run loader-input, archive engine/iridium27-loader in Xcode, then loader <wine.app>." >&2
+    echo "No Developer ID loader for this engine: run loader-input, archive engine/iridium27-loader in Xcode, then loader <Iridium.app>." >&2
     echo "(IRIDIUM27_DEV_LOADER=1 packs it anyway, for this Mac only.)" >&2
     rm -rf "$STAGE"; exit 1
   fi
@@ -234,7 +234,7 @@ sign)
   echo "  gh release create iridium-$V --repo heysonder/port --prerelease --latest=false --title 'Iridium $V' --notes 'The Iridium 27 engine, which Port downloads by itself.' '$A' '$A.sig'"
   echo "Then check what GitHub serves:  curl -sIL https://github.com/heysonder/port/releases/download/iridium-$V/Iridium27.aar | grep -i content-length";;
 loader-input)
-  # What engine/iridium27-loader/WineLoader.xcodeproj builds its wine.app from: this engine's loader and its Info.plist.
+  # What engine/iridium27-loader/Iridium.xcodeproj builds its app from: this engine's loader and its Info.plist.
   SRC=${2:-$N/dist12s}; check "$SRC"
   I=$OUT/loader-input; rm -rf "$I"; mkdir -p "$I"
   cp "$SRC/$LOADER/Contents/MacOS/wine" "$I/wine"; codesign --remove-signature "$I/wine"
@@ -253,11 +253,11 @@ loader-input)
   plutil -replace CFBundleIconFile -string Iridium-layers "$I/Info.plist"
   plutil -replace CFBundleIconName -string Iridium-layers "$I/Info.plist"
   rm -f "$I/icon.plist"
-  echo "Staged ${SRC:t}'s loader in $I. Now, in Xcode: open engine/iridium27-loader/WineLoader.xcodeproj, Product > Archive,"
+  echo "Staged ${SRC:t}'s loader in $I. Now, in Xcode: open engine/iridium27-loader/Iridium.xcodeproj, Product > Archive,"
   echo "Distribute App > Direct Distribution > Distribute; when it says the app is notarized, Export it, then:"
-  echo "  scripts/dev/iridium27.sh loader <exported folder>/wine.app";;
+  echo "  scripts/dev/iridium27.sh loader <exported folder>/Iridium.app";;
 loader)
-  APP=${2:?usage: loader <wine.app exported by Xcode>}; APP=${APP:A}
+  APP=${2:?usage: loader <Iridium.app exported by Xcode>}; APP=${APP:A}
   verify_loader "$APP"
   [[ -f $OUT/loader-input/wine && $(loader_code "$APP") == $(uuid "$OUT/loader-input/wine") ]] \
     || { echo "Its program isn't the loader loader-input staged (Xcode built something else?)" >&2; exit 1; }
