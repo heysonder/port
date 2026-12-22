@@ -9,6 +9,7 @@
 #import <Foundation/Foundation.h>
 #include <CoreGraphics/CGGeometry.h>
 #include <crt_externs.h>
+#include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <sys/stat.h>
@@ -186,6 +187,30 @@ static BOOL reopenReleasing(id controller, SEL name, id app, BOOL visible)
     [[NSDistributedNotificationCenter defaultCenter] postNotificationName:@"PortSteamOpened" object:nil userInfo:nil deliverImmediately:YES];
     return reopen(controller, name, app, visible);
 }
+// Someone who swipes away from a game that has just gone full screen can get Steam in front: macOS picks the program
+// used last in the space it goes to, out of sight or not. The strip beside the notch is then black for as long as
+// Steam is in front. So Steam hands over to the program whose window is on top there. Without one it does nothing:
+// any other program could take the person to another space.
+static void stepAside(void)
+{
+    id app = application();
+    if (!staysBack() || !((BOOL (*)(id, SEL))objc_msgSend)(app, sel_registerName("isActive"))) return;
+    CFArrayRef (*list)(uint32_t, uint32_t) = dlsym(RTLD_DEFAULT, "CGWindowListCopyWindowInfo");
+    Class running = objc_getClass("NSRunningApplication");
+    if (!list || !running) return;
+    NSArray *windows = [(NSArray *)list(1 | 16, 0) autorelease];   // on screen, without the desktop's own
+    for (NSDictionary *window in windows)
+    {
+        int owner = [window[@"kCGWindowOwnerPID"] intValue];
+        if ([window[@"kCGWindowLayer"] intValue] != 0 || [window[@"kCGWindowAlpha"] doubleValue] <= 0 || owner == getpid()) continue;
+        id other = ((id (*)(id, SEL, int))objc_msgSend)((id)running, sel_registerName("runningApplicationWithProcessIdentifier:"), owner);
+        if (!other || ((long (*)(id, SEL))objc_msgSend)(other, sel_registerName("activationPolicy")) != 0) continue;
+        SEL yield = sel_registerName("yieldActivationToApplication:");
+        if ([app respondsToSelector:yield]) ((void (*)(id, SEL, id))objc_msgSend)(app, yield, other);
+        ((BOOL (*)(id, SEL, unsigned long))objc_msgSend)(other, sel_registerName("activateWithOptions:"), 0);
+        return;
+    }
+}
 static BOOL policyUnlessBack(id app, SEL name, long policy) { return setPolicy(app, name, policy == 0 && staysBack() ? 1 : policy); }
 
 static void *replace(Class class, const char *name, void *with)
@@ -216,6 +241,11 @@ static void hide(CFNotificationCenterRef center, void *observer, CFNotificationN
         if (controller) reopen = replace(controller, "applicationShouldHandleReopen:hasVisibleWindows:", reopenReleasing);
         [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"PortShowSteam" object:nil queue:[NSOperationQueue mainQueue]
                                                                  usingBlock:^(NSNotification *note) { release(); }];
+        // A moment later, since a click on Steam's Dock icon also makes it active before it says so.
+        [[NSNotificationCenter defaultCenter] addObserverForName:@"NSApplicationDidBecomeActiveNotification" object:nil queue:nil
+                                                      usingBlock:^(NSNotification *note) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ stepAside(); });
+        }];
         // Only while a window is kept back: once the file goes, the windows are given back.
         [[NSRunLoop mainRunLoop] addTimer:[NSTimer timerWithTimeInterval:0.25 repeats:YES block:^(NSTimer *timer) {
             if (anyKeptBack && !staysBack()) bringBack();
