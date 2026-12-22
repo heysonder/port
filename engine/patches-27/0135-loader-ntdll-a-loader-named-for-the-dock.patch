@@ -1,0 +1,151 @@
+loader, ntdll: programs run under their own name in the Dock
+
+Every program was called "wine" there. A Steam game, or a program Port has named, now runs from a
+clone of wine.app with its own name.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -470,7 +470,86 @@ static void preloader_exec( char **argv )
+     posix_spawnattr_destroy( &attr );
+ #endif
+     execv( argv[1], argv + 1 );
++}
++
++#if defined(__APPLE__) && defined(__aarch64__)
++#include <removefile.h>
++#include <sys/clonefile.h>
++
++/* Port: the Dock names a program after its bundle's folder. A Steam game, or a program named in
++ * PORT_ICONS/programs.txt, runs from a clone of wine.app with its own name. */
++static char *port_loader;
++
++static BOOL port_loader_name( const char *path, char *name, size_t size )
++{
++    static const char common[] = "\\steamapps\\common\\";
++    char lower[1024], line[1200], key[17];
++    const char *icons, *p, *end;
++    unsigned long long hash = 0xcbf29ce484222325ULL;
++    size_t i, len = strlen( path );
++    FILE *list;
++
++    if (len >= sizeof(lower)) return FALSE;
++    for (i = 0; i <= len; i++) lower[i] = (path[i] >= 'A' && path[i] <= 'Z') ? path[i] + 32 : path[i];
++    if ((p = strstr( lower, common )))
++    {
++        p = path + (p - lower) + strlen( common );
++        if (!(end = strchr( p, '\\' )) || end == p || (size_t)(end - p) >= size) return FALSE;
++        memcpy( name, p, end - p );
++        name[end - p] = 0;
++        return TRUE;
++    }
++    if (!(icons = getenv( "PORT_ICONS" ))) return FALSE;
++    for (p = lower; *p; p++) hash = (hash ^ (unsigned char)*p) * 0x100000001b3ULL;
++    snprintf( key, sizeof(key), "%016llx", hash );
++    snprintf( line, sizeof(line), "%s/programs.txt", icons );
++    if (!(list = fopen( line, "r" ))) return FALSE;
++    while (fgets( line, sizeof(line), list ))
++    {
++        char *tab = strchr( line, '\t' );
++        if (!tab || tab - line != 16 || strncmp( line, key, 16 )) continue;
++        tab++;
++        tab[strcspn( tab, "\r\n" )] = 0;
++        if (*tab && strlen( tab ) < size) { strcpy( name, tab ); fclose( list ); return TRUE; }
++    }
++    fclose( list );
++    return FALSE;
++}
++
++void port_choose_loader( const UNICODE_STRING *image )
++{
++    char path[1024], name[256], *bundle = NULL, *temp = NULL, *p;
++    struct stat st;
++    int len;
++
++    if (build_dir || !image || !image->Buffer || !image->Length) return;
++    len = ntdll_wcstoumbs( image->Buffer, image->Length / sizeof(WCHAR), path, sizeof(path) - 1, FALSE );
++    if (len <= 0) return;
++    path[len] = 0;
++    p = !strncmp( path, "\\??\\", 4 ) ? path + 4 : path;
++    if (!port_loader_name( p, name, sizeof(name) )) return;
++    for (p = name; *p; p++) if (*p == '/' || *p == ':') *p = '-';
++    if (!strcmp( name, "wine" )) return;
++    asprintf( &bundle, "%s/%s.app", ntdll_dir, name );
++    if (stat( bundle, &st ))
++    {
++        char *source = NULL;
++        asprintf( &source, "%s/wine.app", ntdll_dir );
++        asprintf( &temp, "%s/.%s.app.%d", ntdll_dir, name, (int)getpid() );
++        if (!source || !temp || clonefile( source, temp, CLONE_NOFOLLOW ) || rename( temp, bundle ))
++        {
++            if (temp) removefile( temp, NULL, REMOVEFILE_RECURSIVE );
++            free( source ); free( temp ); free( bundle );
++            return;
++        }
++        free( source ); free( temp );
++    }
++    asprintf( &port_loader, "%s/Contents/MacOS/wine", bundle );
++    free( bundle );
+ }
++#else
++void port_choose_loader( const UNICODE_STRING *image ) { }
++#endif
+ 
+ /* exec the appropriate wine loader for the specified machine */
+ static NTSTATUS loader_exec( char **argv, WORD machine )
+@@ -481,6 +560,13 @@ static NTSTATUS loader_exec( char **argv, WORD machine
+ 
+     if (((argv[1] = get_alternate_wineloader( machine )))) preloader_exec( argv );
+ 
++#if defined(__APPLE__) && defined(__aarch64__)
++    if (port_loader)
++    {
++        argv[1] = port_loader;
++        preloader_exec( argv );   /* returns only if that failed */
++    }
++#endif
+     argv[1] = strdup( wineloader );
+     preloader_exec( argv );
+     return STATUS_INVALID_IMAGE_FORMAT;
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -441,6 +441,7 @@ static NTSTATUS spawn_process( const RTL_USER_PROCESS_
+             }
+             argv = build_argv( &params->CommandLine, 2 );
+ 
++            port_choose_loader( &params->ImagePathName );  /* Port: a loader named for the Dock */
+             exec_wineloader( argv, socketfd, pe_info );
+             _exit(1);
+         }
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -241,6 +241,7 @@ extern char *get_alternate_wineloader( WORD machine );
+                                   const RTL_USER_PROCESS_PARAMETERS *params,
+                                   const struct pe_image_info *pe_info, DWORD *info_size );
+ extern char *get_alternate_wineloader( WORD machine );
++extern void port_choose_loader( const UNICODE_STRING *image );
+ extern NTSTATUS exec_wineloader( char **argv, int socketfd, const struct pe_image_info *pe_info );
+ extern NTSTATUS load_builtin( struct pe_mapping_info *pe_mapping, USHORT machine,
+                               SECTION_IMAGE_INFORMATION *info, void **module, SIZE_T *size,
+diff --git a/loader/main.c b/loader/main.c
+--- a/loader/main.c
++++ b/loader/main.c
+@@ -176,8 +176,13 @@ static void *try_dlopen( const char *argv0 )
+     if ((p = remove_tail( dir, "/loader" )))
+         path = build_path( p, "dlls/ntdll/ntdll.so" );
+ #if defined(__APPLE__) && defined(__aarch64__)
+-    else if ((p = remove_tail( dir, "/wine.app/Contents/MacOS" )))
++    else if ((p = remove_tail( dir, "/Contents/MacOS" )) && strlen( p ) > 4 && !strcmp( p + strlen( p ) - 4, ".app" ))
++    {
++        /* Port: wine.app, or a copy named after its program (port_choose_loader). Both sit beside ntdll.so. */
++        char *slash = strrchr( p, '/' );
++        if (slash) *slash = 0;
+         path = build_path( p, "ntdll.so" );
++    }
+ #endif
+     else
+         path = build_path( dir, "ntdll.so" );

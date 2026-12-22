@@ -1,9 +1,10 @@
 # Changelog
 
-## Not released yet
+## Iridium 27.4
 
 - TF2 no longer freezes on its loading screen.
 - The mouse moves smoothly in TF2 with Raw Input on.
+- A game that can't get its own name in the Dock still starts, and leaves nothing behind.
 
 ## Iridium 27.3
 

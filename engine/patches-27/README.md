@@ -17,10 +17,9 @@ for p in /path/to/engine/patches-27/*.patch; do patch -p1 < "$p" || break; done
 0100 has to go first: it holds the [Highball](https://github.com/gauthierpiarrette/highball-engine) patches that others
 build on. Without it, 0101, 0113, 0114, 0115 and 0117 don't apply to plain Wine.
 
-Numbers 0103, 0135 and 0138 are missing on purpose. 0103 isn't used. 0135, which names games in the Dock and is part of
-27.3, still needs a fix. 0138, for games without raw input, isn't finished.
+Numbers 0103 and 0138 are missing on purpose. 0103 isn't used. 0138, for games without raw input, isn't finished.
 
-0136 and 0137 are newer than 27.3. They were tried in TF2 on a test engine, and no released engine has them yet.
+0136 and 0137 are new in 27.4, and 0135 changed in it.
 
 ## Building
 
@@ -38,8 +37,7 @@ With llvm-mingw's `bin` and Homebrew's `bison` first on `PATH`, in an empty fold
 make -j"$(sysctl -n hw.ncpu)" && make install
 ```
 
-These are the options Iridium 27 is built with. A build from an empty folder with exactly these patches hasn't been
-tried yet.
+These are the options Iridium 27 is built with.
 
 ## Making it an engine
 
