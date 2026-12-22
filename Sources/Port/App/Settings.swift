@@ -118,7 +118,7 @@ struct Settings: Codable, Equatable {
     /// Give each game a small app of its own, which puts it in the Games app and Spotlight.
     var showInGamesApp = true
     /// Played when a game has finished downloading.
-    var downloadSound = DownloadSound.still
+    var downloadSound = DownloadSound.deepWater
     /// Look on GitHub now and then for a newer Port.
     var checksForUpdates = true
     /// How you rated games yourself, by app id. Goes before what Port measured.
@@ -152,7 +152,7 @@ struct Settings: Codable, Equatable {
         libraryStyle = (try? values.decode(LibraryStyle.self, forKey: .libraryStyle)) ?? .sidebar
         smoothScrolling = (try? values.decode(Bool.self, forKey: .smoothScrolling)) ?? true
         showInGamesApp = (try? values.decode(Bool.self, forKey: .showInGamesApp)) ?? true
-        downloadSound = (try? values.decode(DownloadSound.self, forKey: .downloadSound)) ?? .still
+        downloadSound = (try? values.decode(DownloadSound.self, forKey: .downloadSound)) ?? .deepWater
         checksForUpdates = (try? values.decode(Bool.self, forKey: .checksForUpdates)) ?? true
         ratings = (try? values.decode([Int: PlayRating].self, forKey: .ratings)) ?? [:]
         appIcon = (try? values.decode(AppIcon.self, forKey: .appIcon)) ?? .portHole
