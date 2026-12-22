@@ -25,8 +25,8 @@ struct ReportPanel: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("What went wrong in \(game.name)?").font(.system(size: 20, weight: .bold))
                             .fixedSize(horizontal: false, vertical: true)
-                        Text("Your answer helps get it fixed. Port sends nothing by itself: you copy the report, and choose who sees it.")
-                            .font(.system(size: 12.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        Text("Port sends nothing. Copy the report, then paste it where you want help, such as a [new issue on Port’s GitHub page](https://github.com/heysonder/port/issues/new). Issues there are public and show your GitHub name.")
+                            .font(.system(size: 12.5)).foregroundStyle(Theme.dim).tint(.white.opacity(0.85)).fixedSize(horizontal: false, vertical: true)
                     }
                     BadgeFlow(spacing: 8) { ForEach(ProblemReport.Problem.allCases, id: \.self) { choice($0) } }
                     if let report {

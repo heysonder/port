@@ -49,7 +49,7 @@ struct GamePage: View {
                     if offer == nil, game.isInstalled {
                         divider
                         Button("This Game Didn't Work…") { model.open(.report(game)) }.buttonStyle(QuietButton())
-                            .help("Say what went wrong, so it can be fixed")
+                            .help("Write a report to copy. Port sends nothing.")
                     }
                 }
                 .padding(.horizontal, 32).padding(.top, 22).padding(.bottom, 36)
@@ -114,7 +114,7 @@ struct GamePage: View {
                 .help("How it plays, screenshots and features")
                 if model.troubled.contains(game.id), state == nil {
                     Button("Didn't Work?") { model.open(.report(game)) }.buttonStyle(QuietButton(large: true)).transition(.opacity)
-                        .help("Say what went wrong, so it can be fixed")
+                        .help("Write a report to copy. Port sends nothing.")
                 }
                 Spacer(minLength: 0)
                 if !posts.isEmpty {
