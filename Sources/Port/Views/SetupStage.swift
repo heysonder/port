@@ -1,12 +1,13 @@
 import AVFoundation
 import SwiftUI
 
-/// What surrounds the window during setup: slow colours over the whole screen behind it, and quiet music. Both are
+/// What surrounds the window during setup: a see-through sheet of slow colours over everything else on the screen, and
+/// quiet music. Both are
 /// there only while Port is the app in front, so that switching to something else during the wait gives the Mac back.
 @MainActor
 final class SetupStage {
     private weak var window: NSWindow?
-    private var backdrops: [NSWindow] = []
+    private var backdrops: [BackdropWindow] = []
     private var watchers: [NSObjectProtocol] = []
     private var player: AVAudioPlayer?
     /// Goes up with every change, so that a fade that has been overtaken doesn't finish the old way.
@@ -42,7 +43,7 @@ final class SetupStage {
         wantsMusic = music
         if colors != self.colors {
             self.colors = colors
-            backdrops.forEach { ($0.contentView as? BackdropView)?.show(colors) }
+            backdrops.forEach { $0.show(colors) }
         }
         update()
     }
@@ -115,10 +116,14 @@ final class SetupStage {
     }
 }
 
-/// One screen's worth of colour. It takes clicks, so that they don't land on whatever is hidden behind it, and
+/// A see-through sheet over one screen: the desktop and every other app show through as a blur, tinted by the
+/// colours. Nothing is hidden or moved, so all of it is as it was once the sheet has faded. It takes clicks, so that they don't land on whatever is hidden behind it, and
 /// answers them by keeping Port's window in front.
 private final class BackdropWindow: NSWindow {
     private weak var front: NSWindow?
+    private let tint = BackdropView(frame: .zero)
+
+    func show(_ colors: [NSColor]) { tint.show(colors, ground: 0.5) }
 
     init(on screen: NSScreen, colors: [NSColor], front: NSWindow) {
         super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -132,9 +137,15 @@ private final class BackdropWindow: NSWindow {
         isExcludedFromWindowsMenu = true
         collectionBehavior = [.ignoresCycle, .stationary]
         setAccessibilityElement(false)
-        let view = BackdropView(frame: NSRect(origin: .zero, size: screen.frame.size))
-        view.show(colors)
-        contentView = view
+        let whole = NSRect(origin: .zero, size: screen.frame.size)
+        let blur = NSVisualEffectView(frame: whole)
+        (blur.material, blur.blendingMode, blur.state) = (.fullScreenUI, .behindWindow, .active)
+        blur.appearance = NSAppearance(named: .darkAqua)
+        tint.frame = whole
+        tint.autoresizingMask = [.width, .height]
+        blur.addSubview(tint)
+        contentView = blur
+        show(colors)
         setFrame(screen.frame, display: false)
     }
 
@@ -175,9 +186,10 @@ final class BackdropView: NSView {
 
     required init?(coder: NSCoder) { nil }
 
-    func show(_ colors: [NSColor]) {
+    /// - Parameter ground: how much of what is behind the dark ground covers, up to all of it.
+    func show(_ colors: [NSColor], ground: CGFloat = 1) {
         guard let layer, colors.count > Self.lights.count else { return }
-        layer.backgroundColor = colors[0].cgColor
+        layer.backgroundColor = colors[0].withAlphaComponent(ground).cgColor
         layer.masksToBounds = true
         layer.sublayers = zip(Self.lights, colors.dropFirst()).map { light, color in
             let side = max(bounds.width, bounds.height) * light.size, glow = CAGradientLayer()
@@ -185,7 +197,7 @@ final class BackdropView: NSView {
             glow.type = .radial
             (glow.startPoint, glow.endPoint) = (CGPoint(x: 0.5, y: 0.5), CGPoint(x: 1, y: 1))
             // Eased towards the edge: an even fade to nothing shows as a ring.
-            glow.colors = [0.85, 0.62, 0.32, 0.10, 0].map { color.withAlphaComponent($0).cgColor }
+            glow.colors = (ground < 1 ? [0.70, 0.50, 0.26, 0.08, 0] : [0.85, 0.62, 0.32, 0.10, 0]).map { color.withAlphaComponent($0).cgColor }
             glow.locations = [0, 0.25, 0.5, 0.78, 1]
             glow.bounds = CGRect(x: 0, y: 0, width: side, height: side)
             glow.position = place(light.from)
