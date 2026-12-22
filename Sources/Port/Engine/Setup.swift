@@ -590,10 +590,26 @@ enum Cellar {
             // The signature covers the file, not what it says it is: an older release mustn't pass for this one.
             guard files.isExecutableFile(atPath: fresh.appendingPathComponent("bin/wine").path),
                   version(fresh) == Iridium27Download.version else { return }
+            guard version(engine) != Iridium27Download.version else { return }   // another copy of Port was quicker
             try files.moveItem(at: fresh, to: update)
             Steam.note("port: Iridium \(Iridium27Download.version) is downloaded, and replaces Iridium \(installed) the next time Steam starts")
         } catch {
             Steam.note("port: Iridium \(Iridium27Download.version) couldn't be downloaded yet (\(error.localizedDescription)); Iridium \(installed) stays")
+        }
+    }
+
+    /// The version of a newer engine that is here and takes over the next time Steam starts, if there is one.
+    static func waitingEngine() -> String? {
+        func version(_ file: URL?) -> String? { file.flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        switch EngineKind.active {
+        case .iridium26:
+            guard Paths.bundledEngine != nil, Engine.isInstalled, let new = version(Paths.bundledEngineVersion), version(Paths.engineVersion) != new else { return nil }
+            return new
+        case .iridium27:
+            let update = Paths.iridium27Engine.appendingPathExtension("update")
+            guard FileManager.default.isExecutableFile(atPath: update.appendingPathComponent("bin/wine").path) else { return nil }
+            let new = version(update.appendingPathComponent("version.txt"))
+            return new == version(Paths.iridium27Engine.appendingPathComponent("version.txt")) ? nil : new
         }
     }
 

@@ -152,7 +152,8 @@ it from a release of its own (`Iridium27Download`). `EngineKind` is the switch; 
   D3DMetal was copied over Wine's own, and the launcher stopped at "Initializing group 1".
 - **Updates.** An installed Iridium 27 older than the one Port names (`Iridium27Download`) is downloaded again in the
   background (`Cellar.fetchNewerIridium27`) into `Iridium 27.update`, and takes the old one's place before Steam next
-  starts (`Cellar.replaceOlderIridium27`). A development engine ("27 dev") is left alone.
+  starts (`Cellar.replaceOlderIridium27`). While Steam still runs on the old one, a button over the status pill
+  restarts it (`AppModel.finishEngineUpdate`), unless a game is open. A development engine ("27 dev") is left alone.
 - **What differs** (`Engine.environment27`): no WINEDLLPATH (D3DMetal 4 is installed as Wine's own DLLs), the
   translators chosen in the registry, `USER=port` so that the Windows user is "port" as on Iridium 26, Steam's
   browser helper drawn in software, Steam started without `-silent` (Wine 12's silent Steam never starts the game).

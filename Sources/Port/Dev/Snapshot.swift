@@ -28,6 +28,7 @@ enum Snapshot {
         }
         model.viewing = game
         model.showsMoreInfo = more
+        if let version = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ENGINE_UPDATE"] { model.previewEngineUpdate(version) }   // with --demo
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SETUP"] != nil { model.setup.start() }
         SetupView.previewsChoices = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_CHOICES"] != nil
         SetupView.previewsEngines = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ENGINES"] != nil

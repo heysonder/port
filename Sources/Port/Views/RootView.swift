@@ -152,6 +152,16 @@ struct StatusBar: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if model.offersEngineUpdate { EngineUpdateButton().transition(.opacity) }
+            running
+        }
+        .animation(.easeOut(duration: 0.25), value: model.offersEngineUpdate)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12).padding(.top, 6)
+    }
+
+    private var running: some View {
         HStack(spacing: 8) {
             // What's running, as a floating pill instead of a full-width strip.
             HStack(spacing: 7) {
@@ -181,8 +191,32 @@ struct StatusBar: View {
             .help("Port has its own copy of Steam for Windows, separate from Steam for Mac. It starts and stops with Port.")
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12).padding(.top, 6)
+    }
+}
+
+/// A newer engine has been downloaded, and Steam still runs on the old one. Sits over the status pill.
+private struct EngineUpdateButton: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let isWorking = model.isFinishingEngineUpdate
+        Button { model.finishEngineUpdate() } label: {
+            HStack(spacing: 7) {
+                Group {
+                    if isWorking { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.clockwise").font(.system(size: 10.5, weight: .bold)) }
+                }
+                .frame(width: 12)
+                Text(isWorking ? "Updating Iridium…" : "Restart Steam to update").lineLimit(1)
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .padding(.horizontal, 11)
+            .frame(height: 26)   // the status pill's
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(isWorking)
+        .pill()
+        .help(model.waitingEngine.map { "Iridium \($0) is ready. Restarting Steam takes a moment, and downloads carry on afterwards." } ?? "")
     }
 }
 

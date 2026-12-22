@@ -128,6 +128,26 @@ if let index = arguments.firstIndex(of: "--iridium"), index + 1 < arguments.coun
     }
     exit(0)
 }
+if arguments.contains("--finish-engine-update") {   // starts Steam, waits for a newer engine to be there, and does what Restart Steam does
+    guard ProcessInfo.processInfo.environment["PORT_HOME"] != nil else { print("Set PORT_HOME to rehearse this."); exit(1) }
+    MainActor.assumeIsolated { _ = NSApplication.shared.setActivationPolicy(.accessory) }   // there is no window, and no Dock icon
+    Task { @MainActor in
+        func version() -> String { ((try? String(contentsOf: Paths.iridium27Engine.appendingPathComponent("version.txt"), encoding: .utf8)) ?? "none").trimmingCharacters(in: .whitespacesAndNewlines) }
+        let model = AppModel()
+        model.openSteam()
+        for _ in 0..<120 where !model.offersEngineUpdate { try? await Task.sleep(for: .seconds(1)); await model.refresh() }
+        print("on \(version()), waiting: \(model.waitingEngine ?? "none"), Steam up: \(model.steamIsRunning)")
+        model.finishEngineUpdate()
+        while model.isFinishingEngineUpdate { try? await Task.sleep(for: .milliseconds(250)) }
+        try? await Task.sleep(for: .seconds(8))
+        await model.refresh()
+        print("on \(version()), waiting: \(model.waitingEngine ?? "none"), Steam up: \(model.steamIsRunning), offered: \(model.offersEngineUpdate)")
+        model.stop()
+        try? await Task.sleep(for: .seconds(3))
+        exit(0)
+    }
+    RunLoop.main.run()
+}
 if arguments.contains("--setup") {
     exit(MainActor.assumeIsolated { SetupRehearsal.run() })
 }

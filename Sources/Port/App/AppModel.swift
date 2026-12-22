@@ -20,6 +20,10 @@ final class AppModel {
     private(set) var states: [Int: GameState] = [:]
     private(set) var steamIsRunning = false
     private(set) var engineIsRunning = false
+    /// A newer engine that is here but can't take over while Steam runs on the old one: its version.
+    private(set) var waitingEngine: String?
+    /// `finishEngineUpdate` is under way.
+    private(set) var isFinishingEngineUpdate = false
     /// `EngineKind.active`, for the window to follow. It changes only while nothing runs (`followEngineChoice`).
     private(set) var engineInUse = EngineKind.iridium26
     /// Iridium 26 was chosen while Iridium 27 is in use: the window says what switching back means before it happens.
@@ -381,6 +385,10 @@ final class AppModel {
         engineIsRunning = snapshot.isRunning
         if !engineIsRunning { doorIsOpen = false }
         steamIsRunning = !snapshot.steam.isEmpty
+        if !isFinishingEngineUpdate {
+            let waiting = engineIsRunning ? await Task.detached(priority: .utility) { Cellar.waitingEngine() }.value : nil
+            if waiting != waitingEngine { waitingEngine = waiting }
+        }
         serverPid = snapshot.server
         if awaitingSession, let pid = snapshot.server {   // the first look after starting Steam records which session is ours
             session.server = Int(pid)
@@ -601,6 +609,33 @@ final class AppModel {
             keepSteamHidden(for: .seconds(40))
             await runSteam(["-silent"])
         }
+    }
+
+    /// Whether to offer `finishEngineUpdate`. Not while a game is open or starting, which the restart would close.
+    var offersEngineUpdate: Bool { isFinishingEngineUpdate || waitingEngine != nil && states.isEmpty && launchStarted.isEmpty && adding == nil }
+
+    /// Restarts Steam so that the newer engine takes over. Steam comes back as it was: out of sight, or with its window.
+    /// Play waits for it, as it does for the Steam that Port starts when it opens.
+    func finishEngineUpdate() {
+        guard offersEngineUpdate, !isFinishingEngineUpdate, !steamIsStopping else { return }
+        isFinishingEngineUpdate = true
+        let showsWindow = !steamIsOnlyForGames && steamApps().contains { !$0.isHidden && Engine.hasWindow([$0.processIdentifier]) }
+        let before = warmUp
+        warmUp = Task {
+            defer { isFinishingEngineUpdate = false }
+            await before?.value
+            await stopAndWait()
+            steamIsOnlyForGames = !showsWindow
+            if showsWindow { showSteam() } else { keepSteamHidden(for: .seconds(60)) }
+            await runSteam([showsWindow ? "steam://open/main" : "-silent"])
+            waitingEngine = await Task.detached { Cellar.waitingEngine() }.value   // still there if the old one wouldn't stop
+        }
+    }
+
+    /// For snapshots (`PORT_SNAPSHOT_ENGINE_UPDATE=27.4`, or `finishing`).
+    func previewEngineUpdate(_ version: String) {
+        states = [:]
+        (engineIsRunning, steamIsRunning, waitingEngine, isFinishingEngineUpdate) = (true, true, version, version == "finishing")
     }
 
     /// Port is quitting. Takes the Steam it keeps in the background along, unless it is being used: a game is
