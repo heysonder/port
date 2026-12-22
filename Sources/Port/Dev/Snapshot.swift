@@ -99,16 +99,16 @@ enum Snapshot {
         if let wait = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAIT"].flatMap(Double.init) { RunLoop.main.run(until: Date().addingTimeInterval(wait)) }
         guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: image)
-        if let screen = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STAGE"] {   // setup's colours around it, as on a screen: sea or iridium
-            try? stage(around: image, size: size, colors: screen == "iridium" ? BackdropView.iridium : BackdropView.sea)?.write(to: URL(fileURLWithPath: path))
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STAGE"] != nil {   // setup's colours around it, as on a screen, without what shows through
+            try? stage(around: image, size: size)?.write(to: URL(fileURLWithPath: path))
             return
         }
         try? image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
     }
 
-    private static func stage(around window: NSBitmapImageRep, size: NSSize, colors: [NSColor]) -> Data? {
+    private static func stage(around window: NSBitmapImageRep, size: NSSize) -> Data? {
         let screen = NSRect(x: 0, y: 0, width: 1728, height: 1117), view = BackdropView(frame: screen)
-        view.show(colors)
+        view.show(ground: 1, light: 0.6)
         view.layer?.sublayers?.forEach { $0.removeAllAnimations() }
         guard let picture = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(screen.width), pixelsHigh: Int(screen.height), bitsPerSample: 8, samplesPerPixel: 4,
                                              hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),

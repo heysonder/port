@@ -3,6 +3,7 @@ import SwiftUI
 /// First run: a few choices, then one progress bar for the whole setup.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isChoosing = Self.previewsChoices
     /// The page that asks which engine to set up, when this Mac can have Iridium 27.
     @State private var isPickingEngine = Self.previewsEngines
@@ -20,13 +21,13 @@ struct SetupView: View {
             else if isChoosing { choices }
             else { start }
         }
-        .transition(.opacity)
+        .transition(reduceMotion ? .opacity : .focus)
     }
 
     private var start: some View {
         Opening(title: "Windows Steam,\non your Mac.", detail: "One-time setup. It takes a few minutes.") {
             Button("Set Up") {
-                withAnimation(.easeOut(duration: 0.3)) { if EngineKind.iridium27IsAvailable { isPickingEngine = true } else { isChoosing = true } }
+                withAnimation(.easeOut(duration: 0.5)) { if EngineKind.iridium27IsAvailable { isPickingEngine = true } else { isChoosing = true } }
             }
             .buttonStyle(SolidButton())
         }
@@ -36,9 +37,9 @@ struct SetupView: View {
         Opening(title: "Make it yours.", detail: "You can change all of this later in Settings.", isQuiet: true) {
             SetupChoices()
             HStack(spacing: 10) {
-                Button("Install") { withAnimation(.easeOut(duration: 0.3)) { model.setup.start() } }.buttonStyle(SolidButton())
+                Button("Install") { withAnimation(.easeOut(duration: 0.5)) { model.setup.start() } }.buttonStyle(SolidButton())
                 Button("Back") {
-                    withAnimation(.easeOut(duration: 0.3)) { isChoosing = false; isPickingEngine = EngineKind.iridium27IsAvailable }
+                    withAnimation(.easeOut(duration: 0.5)) { isChoosing = false; isPickingEngine = EngineKind.iridium27IsAvailable }
                 }
                 .buttonStyle(QuietButton(large: true))
             }
@@ -59,13 +60,13 @@ struct SetupView: View {
             }
             HStack(spacing: 10) {
                 Button("Continue") {
-                    withAnimation(.easeOut(duration: 0.3)) {
+                    withAnimation(.easeOut(duration: 0.5)) {
                         if pickedEngine == .iridium27 { model.chooseEngineForSetup(.iridium27) }   // its own setup takes over
                         else { model.chooseEngineForSetup(.iridium26); isPickingEngine = false; isChoosing = true }
                     }
                 }
                 .buttonStyle(SolidButton())
-                Button("Back") { withAnimation(.easeOut(duration: 0.3)) { isPickingEngine = false } }.buttonStyle(QuietButton(large: true))
+                Button("Back") { withAnimation(.easeOut(duration: 0.5)) { isPickingEngine = false } }.buttonStyle(QuietButton(large: true))
             }
         }
     }
