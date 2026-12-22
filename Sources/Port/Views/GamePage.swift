@@ -34,11 +34,7 @@ struct GamePage: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: 640, alignment: .leading)
                     }
-                    if offer?.mayNotRun == true {
-                        Label("This one may not run in Port. Steam says it doesn't work on the Steam Deck, which runs Windows games in a similar way.", systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12.5)).foregroundStyle(.yellow.opacity(0.85))
-                            .frame(maxWidth: 640, alignment: .leading)
-                    }
+                    if offer?.mayNotRun == true { mayNotRun }
                     divider
                     facts
                     if showsMore { more }
@@ -79,6 +75,26 @@ struct GamePage: View {
             if old != nil, new == nil { report = PlayReport.load(for: game.id) }
             if old != nil, new == nil { Task { details = await GameDetails.load(for: game.id) } }
         }
+    }
+
+    /// Laid out like StuckNotice, but in the page's own grays: it is something to know, not something that went wrong.
+    private var mayNotRun: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warning)
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("This one may not run in Port").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
+                Text("Steam says it doesn't work on the Steam Deck, which runs Windows games in a similar way.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1) }
+        .frame(maxWidth: 640, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     private var actions: some View {
