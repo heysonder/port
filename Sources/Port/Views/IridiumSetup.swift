@@ -149,7 +149,7 @@ struct IridiumFarewellView: View {
 
     var body: some View {
         let backup = model.hasIridium26Backup
-        Opening(title: "Go back to\nIridium 26?",
+        Opening(title: backup ? "Go back to\nIridium 26?" : "Switch to\nIridium 26?",
                 detail: backup ? "Port goes back to your Iridium 26 backup, as it was on the day you moved\(movedOn.map { ", \($0)" } ?? "")."
                                : "There is no Iridium 26 backup on this Mac, so Port sets Iridium 26 up fresh: you sign in again, and games download again.",
                 backdrop: AnyView(Color.clear)) {
@@ -160,8 +160,9 @@ struct IridiumFarewellView: View {
                 Layer(symbol: "stop.circle", title: "Iridium 27's Steam stops", detail: model.states.isEmpty ? "Then everything you see comes from Iridium 26." : "Once you quit your game. Then everything you see comes from Iridium 26.", order: 1)
             }
             CheckRow(isOn: $removes, title: "Also remove Iridium 27's Steam",
-                     detail: "Its Steam folder, and anything installed or saved there since the move. You can move again later.")
-            SwitchButtons(change: .toIridium26(removing: removes), title: "Go Back to Iridium 26", anywayTitle: "Go Back Anyway",
+                     detail: backup ? "Its Steam folder, and anything installed or saved there since the move. You can move again later."
+                                    : "Its Steam folder, with the games installed and saved there. You can move to Iridium 27 again later.")
+            SwitchButtons(change: .toIridium26(removing: removes), title: backup ? "Go Back to Iridium 26" : "Switch to Iridium 26", anywayTitle: backup ? "Go Back Anyway" : "Switch Anyway",
                           start: { withAnimation(.smooth(duration: 0.4)) { model.switchEngine(.toIridium26(removing: removes)) } },
                           back: AnyView(Button("Stay on Iridium 27") { withAnimation(.smooth(duration: 0.4)) { model.cancelEngineSwitch() } }.buttonStyle(QuietButton(large: true))))
         }
@@ -831,6 +832,8 @@ private struct MorphingStack: View, Animatable {
 private struct MovingPicture: View {
     let side: CGFloat
     let goingBack: Bool
+    /// Looked at once: going back can also mean to an Iridium 26 that was never here.
+    private let hasBackup = FileManager.default.fileExists(atPath: Paths.cellar(for: .iridium26).path)
     @State private var arrived = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -845,7 +848,7 @@ private struct MovingPicture: View {
     /// The posters sit in the middle of the room between the badge and the words.
     private var fanTop: CGFloat { (inset + 24 + (cardHeight - inset - textHeight - 8)) / 2 - fanHeight / 2 }
 
-    private var old: (String, String, String) { goingBack ? ("Your backup", "from the day you moved", "Backup") : ("Stays as a backup", "until you remove it", "Backup") }
+    private var old: (String, String, String) { goingBack ? (hasBackup ? ("Your backup", "from the day you moved", "Backup") : ("Set up fresh", "sign in and download again", "Older")) : ("Stays as a backup", "until you remove it", "Backup") }
     private var new: (String, String, String) { goingBack ? ("Stays as it is", "unless you remove its Steam", "Now") : ("Everything comes with you", "games, saves, sign-in", "New") }
 
     var body: some View {

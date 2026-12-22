@@ -22,6 +22,20 @@ final class DownloadNotice: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
 
+    /// Whether macOS keeps Port's notifications off the screen: not allowed, or with the alert style None, which puts
+    /// them in Notification Center without a banner. False while macOS has yet to ask.
+    func isKeptQuiet() async -> Bool {
+        if let preview = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_QUIET"] { return preview == "1" }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return settings.authorizationStatus == .denied || settings.authorizationStatus == .authorized && settings.alertStyle == .none
+    }
+
+    /// Port's page under Notifications in System Settings, the only place that can change it.
+    func openSystemSettings() {
+        let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")"
+        if let url = URL(string: page) { NSWorkspace.shared.open(url) }
+    }
+
     func show(_ games: [Game]) {
         for game in games {
             let content = UNMutableNotificationContent()

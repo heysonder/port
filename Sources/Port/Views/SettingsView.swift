@@ -7,14 +7,14 @@ struct SettingsView: View {
     enum Pane: String, CaseIterable {
         case general, games, steam, icon, storage, advanced, credits
 
-        var title: String { self == .icon ? "App Icon" : rawValue.capitalized }
+        var title: String { self == .icon ? "Personalization" : rawValue.capitalized }   // "icon" is also what the last page shown is remembered by
 
         var symbol: String {
             switch self {
             case .general: "gearshape"
             case .games: "gamecontroller"
             case .steam: "cloud"
-            case .icon: "app.dashed"
+            case .icon: "paintbrush"
             case .advanced: "wrench.and.screwdriver"
             case .credits: "heart"
             case .storage: "internaldrive"
@@ -26,7 +26,7 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .games: GameSettings()
             case .steam: SteamSettings()
-            case .icon: IconSettings()
+            case .icon: PersonalizationSettings()
             case .advanced: AdvancedSettings()
             case .credits: CreditsSettings()
             case .storage: StorageSettings()
@@ -53,6 +53,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
+    @State private var noticesAreQuiet = false
 
     var body: some View {
         @Bindable var model = model
@@ -91,31 +92,20 @@ private struct GeneralSettings: View {
                     }
                 }
             }
-            Section("Sounds") {
-                Picker(selection: $model.settings.downloadSound) {
-                    ForEach(DownloadSound.allCases, id: \.self) { Text($0.title).tag($0) }
-                } label: {
-                    Text("Download finished")
-                    Text("Plays when a new game is ready. Choose one to hear it.")
-                }
-                .onChange(of: model.settings.downloadSound) { _, sound in sound.play() }
-                Toggle(isOn: $model.settings.questionSound) {
-                    Text("Steam needs an answer")
-                    Text("Plays when a game can't start until you answer a question.")
-                }
-                .onChange(of: model.settings.questionSound) { _, isOn in if isOn { Sounds.play(Sounds.question) } }
-                Toggle(isOn: $model.settings.problemSound) {
-                    Text("Something went wrong")
-                    Text("A puzzled hum when Port has a problem to tell you about.")
-                }
-                .onChange(of: model.settings.problemSound) { _, isOn in if isOn { Sounds.play(Sounds.problem) } }
-            }
             Section("Around your Mac") {
                 Toggle(isOn: $model.settings.downloadNotice) {
                     Text("Show a notification when a game is ready")
                     Text("Port's own, when a new game has finished downloading. Click it to open the game's page.")
                 }
                 .onChange(of: model.settings.downloadNotice) { _, isOn in if isOn { DownloadNotice.shared.askPermission() } }
+                if model.settings.downloadNotice, noticesAreQuiet {
+                    LabeledContent {
+                        Button("Open System Settings…") { DownloadNotice.shared.openSystemSettings() }
+                    } label: {
+                        Label("macOS is hiding Port's notifications", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
+                        Text("Allow them there, and pick Temporary or Persistent as the alert style.")
+                    }
+                }
                 Toggle(isOn: $model.settings.showInGamesApp) {
                     Text("Show games in the Games app")
                     Text("Each installed game also gets its own icon in Spotlight, and opens through Port.")
@@ -124,6 +114,10 @@ private struct GeneralSettings: View {
                     Text("Show what you're playing on Discord")
                 }
             }
+        }
+        .task { noticesAreQuiet = await DownloadNotice.shared.isKeptQuiet() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in   // back from System Settings
+            Task { noticesAreQuiet = await DownloadNotice.shared.isKeptQuiet() }
         }
     }
 }
@@ -244,10 +238,11 @@ private struct SteamSettings: View {
     }
 }
 
-private struct IconSettings: View {
+private struct PersonalizationSettings: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         Form {
             Section {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 16) {
@@ -266,8 +261,29 @@ private struct IconSettings: View {
                     }
                 }
                 .padding(.vertical, 8)
+            } header: {
+                Text("App icon")
             } footer: {
                 Text("The Dock and Finder use it too.")
+            }
+            Section("Sounds") {
+                Picker(selection: $model.settings.downloadSound) {
+                    ForEach(DownloadSound.allCases, id: \.self) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Download finished")
+                    Text("Plays when a new game is ready. Choose one to hear it.")
+                }
+                .onChange(of: model.settings.downloadSound) { _, sound in sound.play() }
+                Toggle(isOn: $model.settings.questionSound) {
+                    Text("Steam needs an answer")
+                    Text("Plays when a game can't start until you answer a question.")
+                }
+                .onChange(of: model.settings.questionSound) { _, isOn in if isOn { Sounds.play(Sounds.question) } }
+                Toggle(isOn: $model.settings.problemSound) {
+                    Text("Something went wrong")
+                    Text("A puzzled hum when Port has a problem to tell you about.")
+                }
+                .onChange(of: model.settings.problemSound) { _, isOn in if isOn { Sounds.play(Sounds.problem) } }
             }
         }
     }
@@ -297,7 +313,7 @@ private struct AdvancedSettings: View {
     }
 
     private var engineFooter: String {
-        if model.isLeavingIridium27 { return "Port's window says what going back means. Nothing changes until you confirm there." }
+        if model.isLeavingIridium27 { return "Port's window says what \(model.hasIridium26Backup ? "going back" : "switching") means. Nothing changes until you confirm there." }
         if model.isConsideringIridium27, model.wantedEngine == model.engineInUse { return "Port's window says what moving means. Nothing changes until you confirm there." }
         if model.wantedEngine != model.engineInUse {
             return model.states.isEmpty ? "Moving. Port stops its Steam first." : "Once you quit your game. Port stops its Steam to do it."
@@ -305,7 +321,7 @@ private struct AdvancedSettings: View {
         if model.engineInUse == .iridium27 {
             return model.hasIridium26Backup
                 ? "Iridium 26 is kept as a backup, as it was on the day you moved, until you remove it."
-                : "There is no Iridium 26 backup on this Mac."
+                : "Iridium 26 is the older engine, which runs through Rosetta. Try it if a game won't start on Iridium 27. It is set up fresh: you sign in again, and games download again."
         }
         if !model.iridium27IsAvailable { return "Iridium 27 needs macOS \(Iridium27Download.minimumMacOS) or later." }
         return "Iridium 27 is recommended for this Mac: faster in Counter-Strike 2 and Deadlock so far. Your games, saves and sign-in come with you, and Iridium 26 stays as a backup."
@@ -369,8 +385,9 @@ private struct AdvancedSettings: View {
                     Text(engineDetail)
                 }
                 if model.engineInUse == .iridium27 {
-                    LabeledContent("Go back") {
-                        Button("Go Back to Iridium 26…") {
+                    // Going back is for who moved from Iridium 26. Others started on 27, or removed the backup.
+                    LabeledContent(model.hasIridium26Backup ? "Go back" : "Older engine") {
+                        Button(model.hasIridium26Backup ? "Go Back to Iridium 26…" : "Switch to Iridium 26…") {
                             if model.needsSetup { model.settings.engine = .iridium26 } else { model.isLeavingIridium27 = true }
                             showWindow()
                         }
