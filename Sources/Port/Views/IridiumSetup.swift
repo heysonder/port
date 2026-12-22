@@ -12,7 +12,7 @@ struct IridiumSetupView: View {
 
     var body: some View {
         let setup = model.setup
-        Group {
+        ZStack {   // not a Group, which would give each page a backdrop of its own
             if setup.isOnScreen { progress.transition(.opacity) }
             else if setup.failure != nil { failed.transition(.opacity) }
             else {
