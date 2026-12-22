@@ -52,8 +52,9 @@ final class AppModel {
     var error: String? { didSet { if error == nil { failedToStart = nil }; if error != nil, oldValue == nil, settings.problemSound, !isDemo { Sounds.play(Sounds.problem) } } }
     /// The game `error` is about, when it is one that didn't start.
     private(set) var failedToStart: Game?
-    /// Games that didn't start, or were over soon after, the last time they were played since Port was opened. Their page offers to report it.
-    private(set) var troubled: Set<Int> = []
+    /// When a game's window was first there, and when a game went away right after that without being asked to.
+    @ObservationIgnored private var windowSince: [Int: Date] = [:]
+    @ObservationIgnored private var closedEarly: [Int: Date] = [:]
     /// The settings popover; the toolbar button and ⌘, both open it.
     /// The Discover page is showing, for finding something to install.
     var isDiscovering = false { didSet { if !isDiscovering { previewing = nil } } }
@@ -481,6 +482,19 @@ final class AppModel {
         }
     }
 
+    /// Offers to report a game that was over within seconds of its window opening, when nobody asked it to quit. It gets
+    /// a moment first, since a launcher closes the same way before its game opens. Quitting from the game's own menu
+    /// looks the same too, but takes longer than this to reach.
+    private func noticeClosing(_ game: Game, now: Date, steamIsUp: Bool) {
+        let id = game.id
+        if let since = windowSince.removeValue(forKey: id), now.timeIntervalSince(since) < 20, quitAsked[id] == nil, steamIsUp {
+            closedEarly[id] = now
+        }
+        guard let closed = closedEarly[id], now.timeIntervalSince(closed) > 8 else { return }
+        closedEarly[id] = nil
+        if steamIsUp, launchStarted[id] == nil, panel == nil, error == nil { open(.report(game, .closed)) }
+    }
+
     /// Works out each game's state from its processes. It never ends a game; only `quit` does that.
     private func updateStates(_ snapshot: Engine.Snapshot, questions: Set<Int>, heard: Set<Int>) {
         let steamIsUp = !snapshot.steam.isEmpty && !steamIsStopping
@@ -488,9 +502,9 @@ final class AppModel {
         for game in games {
             let id = game.id
             let processes = snapshot.processes(of: game)
-            if callingOff[id] != nil { states[id] = nil; continue }
+            if callingOff[id] != nil { states[id] = nil; windowSince[id] = nil; closedEarly[id] = nil; continue }
             guard !processes.isEmpty else {
-                if let seen = firstSeen[id] { if now.timeIntervalSince(seen) < 180 { troubled.insert(id) } else { troubled.remove(id) } }
+                noticeClosing(game, now: now, steamIsUp: steamIsUp)
                 firstSeen[id] = nil
                 windowSeen.remove(id)
                 quitAsked[id] = nil
@@ -549,7 +563,6 @@ final class AppModel {
                     launchStarted[id] = nil
                     states[id] = nil
                     failedToStart = game
-                    troubled.insert(id)
                     error = "\(game.name) didn't start. Open Steam to see what it needs."
                 } else {
                     states[id] = starting(id, at: steamIsUp ? .game : .steam)
@@ -559,7 +572,8 @@ final class AppModel {
 
             if firstSeen[id] == nil { firstSeen[id] = now }
             let hasWindow = Engine.hasWindow(processes)
-            if hasWindow { windowSeen.insert(id) }
+            closedEarly[id] = nil   // a launcher that made way for its game
+            if hasWindow { windowSeen.insert(id); if windowSince[id] == nil { windowSince[id] = now } }
             if windowSeen.contains(id) {   // it may be minimized or on another Space by now, and is still being played
                 launchStarted[id] = nil
                 if hasWindow { windowGone[id] = nil } else if windowGone[id] == nil { windowGone[id] = now }

@@ -12,6 +12,12 @@ struct ReportPanel: View {
     @State private var copied: String?
     @State private var icon: CGImage?
 
+    /// `problem` is what Port already knows went wrong.
+    init(game: Game, problem: ProblemReport.Problem? = nil) {
+        self.game = game
+        _problem = State(initialValue: problem)
+    }
+
     private var report: ProblemReport? {
         problem.map {
             ProblemReport(game: game, problem: $0, note: note, speed: speed,
@@ -42,16 +48,12 @@ struct ReportPanel: View {
             if report != nil { Button(isCopied ? "Copied" : "Copy") { copy() }.buttonStyle(QuietButton(large: true)) }
         }
         .animation(.smooth(duration: 0.28), value: problem == nil)
-        .onAppear { problem = Self.firstProblem }
         .task {
             speed = PlayReport.load(for: game.id)
             icon = await Task.detached { [game] in GameShortcuts.icon(for: game.id, side: 88) }.value
             await model.mods.look(at: game)
         }
     }
-
-    /// Already chosen, for rendering the panel to an image.
-    static var firstProblem: ProblemReport.Problem?
 
     private func choice(_ choice: ProblemReport.Problem) -> some View {
         let isChosen = problem == choice, shape = RoundedRectangle(cornerRadius: 12, style: .continuous)

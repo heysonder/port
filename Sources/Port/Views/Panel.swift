@@ -12,7 +12,7 @@ enum Panel: Equatable {
     case saveConflict(SaveConflict)
     case mods(Game)
     /// What went wrong in a game, for its player to pass on.
-    case report(Game)
+    case report(Game, ProblemReport.Problem?)
     /// A game's saves couldn't be synced, asked for Steam.
     case syncFailed(game: Int, name: String)
 }
@@ -78,7 +78,7 @@ struct PanelView: View {
         case .agreements(let game, let name, let list): AgreementPanel(game: game, name: name, list: list)
         case .saveConflict(let conflict): SaveConflictPanel(conflict: conflict)
         case .mods(let game): ModsPanel(game: model.games.first { $0.id == game.id } ?? game)   // as it is now
-        case .report(let game): ReportPanel(game: game)
+        case .report(let game, let problem): ReportPanel(game: game, problem: problem)
         case .syncFailed(let game, let name): SyncFailedPanel(game: game, name: name)
         }
     }

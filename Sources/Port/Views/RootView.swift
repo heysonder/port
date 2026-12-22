@@ -112,7 +112,7 @@ struct RootView: View {
         }
         .alert("Something went wrong", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("OK", role: .cancel) {}
-            if let game = model.failedToStart { Button("Write a Report…") { model.open(.report(game)) } }
+            if let game = model.failedToStart { Button("Write a Report…") { model.open(.report(game, .start)) } }
         } message: {
             Text(model.error ?? "")
         }

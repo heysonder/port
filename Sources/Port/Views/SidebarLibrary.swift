@@ -108,6 +108,7 @@ struct GameMenu: View {
         if showsPageItem { Button("Game Page") { model.viewing = game.id } }
         Divider()
         Button("Show in Finder") { model.reveal(game.folder) }
+        Button("Didn't Work…") { model.open(.report(game, nil)) }.disabled(!game.isInstalled)
         Button("Uninstall…", role: .destructive, action: uninstall)
     }
 }
