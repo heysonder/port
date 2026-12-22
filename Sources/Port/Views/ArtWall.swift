@@ -4,6 +4,10 @@ import SwiftUI
 struct ArtWall: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var covers: [URL] = PictureStore.wall
+    /// Since when Port has been behind another app, where the wall stands still, and how long it has been in all: the
+    /// covers go on from where they were, not from where they would have been.
+    @State private var stopped: Date?
+    @State private var away: TimeInterval = 0
 
     /// Well-known games, only for their covers.
     private static let games = [1091500, 1332010, 1145360, 292030, 1422450, 367520, 1174180, 413150, 620, 1245620, 268910, 753640,
@@ -29,6 +33,11 @@ struct ArtWall: View {
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in stopped = stopped ?? Date() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if let since = stopped { away += Date().timeIntervalSince(since) }
+            stopped = nil
+        }
         .task {
             while covers.isEmpty, !Task.isCancelled {   // a Mac that is offline gets them when it isn't
                 let found = await Store.games(Self.games, filtered: false).compactMap(\.poster)
@@ -42,8 +51,8 @@ struct ArtWall: View {
     private func column(_ index: Int) -> some View {
         let mine = covers.enumerated().filter { $0.offset % Self.columns == index }.map(\.element)
         let length = CGFloat(mine.count) * (Self.width * 1.5 + Self.gap)
-        return TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion)) { timeline in
-            let time = reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate
+        return TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || stopped != nil)) { timeline in
+            let time = reduceMotion ? 0 : (stopped ?? timeline.date).timeIntervalSinceReferenceDate - away
             let moved = CGFloat((time * (index.isMultiple(of: 2) ? 9 : 12)).truncatingRemainder(dividingBy: Double(length)))
             VStack(spacing: Self.gap) {
                 ForEach(0..<mine.count * 2, id: \.self) { place in   // twice over, so that the end runs into the start
