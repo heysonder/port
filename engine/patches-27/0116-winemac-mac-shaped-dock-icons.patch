@@ -1,0 +1,401 @@
+winemac.drv: Mac-shaped Dock icons
+
+Windows icons get a rounded square and follow the Mac's icon style.
+
+Source: CrossOver's cocoa_icon_utils.m (Tim Clem for CodeWeavers, LGPL-2.1-or-later), with Port's
+own drawing.
+
+diff --git a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in
+--- a/dlls/winemac.drv/Makefile.in
++++ b/dlls/winemac.drv/Makefile.in
+@@ -26,6 +26,7 @@ SOURCES = \
+ 	cocoa_display.m \
+ 	cocoa_event.m \
+ 	cocoa_gcmouse.m \
++	cocoa_icon_utils.m \
+ 	cocoa_main.m \
+ 	cocoa_opengl.m \
+ 	cocoa_status_item.m \
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -25,6 +25,7 @@
+ #import "cocoa_cursorclipping.h"
+ #import "cocoa_event.h"
+ #import "cocoa_window.h"
++#import "cocoa_icon_utils.h"
+ 
+ #pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
+ 
+@@ -1191,7 +1192,9 @@ static BOOL port_dock_wanted;
+     {
+         NSImage* nsimage = nil;
+ 
+-        if ([images count])
++        nsimage = [WineIconUtils maskedAppIconFromCGImages:images];
++
++        if (!nsimage && [images count])
+         {
+             NSSize bestSize = NSZeroSize;
+             id image;
+diff --git a/dlls/winemac.drv/cocoa_icon_utils.h b/dlls/winemac.drv/cocoa_icon_utils.h
+new file mode 100644
+--- /dev/null
++++ b/dlls/winemac.drv/cocoa_icon_utils.h
+@@ -0,0 +1,34 @@
++/*
++ * MACDRV Cocoa icon utilities
++ *
++ * Copyright 2025 Tim Clem for CodeWeavers Inc.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* CW Hack 25964 */
++
++#import <AppKit/AppKit.h>
++
++NS_ASSUME_NONNULL_BEGIN
++
++@interface WineIconUtils : NSObject
++
++/* Returns nil on error. Result is autoreleased. */
+++ (NSImage *) maskedAppIconFromCGImages:(NSArray *)images;
++
++@end
++
++NS_ASSUME_NONNULL_END
+diff --git a/dlls/winemac.drv/cocoa_icon_utils.m b/dlls/winemac.drv/cocoa_icon_utils.m
+new file mode 100644
+--- /dev/null
++++ b/dlls/winemac.drv/cocoa_icon_utils.m
+@@ -0,0 +1,317 @@
++/*
++ * MACDRV Cocoa icon utilities
++ *
++ * Copyright 2025 Tim Clem for CodeWeavers Inc.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* CW Hack 25964 */
++
++#include "config.h"
++#import "cocoa_icon_utils.h"
++
++#pragma GCC diagnostic ignored "-Wdeclaration-after-statement"
++
++
++/* Port: draws the rounded square itself instead of using CrossOver's mask picture. An icon that isn't a full
++ * square goes on a plate in its own colours. */
++
++/* What an icon's picture looks like, measured on a small copy of it. */
++struct port_icon_look
++{
++    double  edge;       /* how much of the outermost frame is drawn on, 0 to 1 */
++    NSRect  box;        /* the drawn part, as fractions of the picture, measured from the bottom left */
++    BOOL    rim;        /* the drawn part has an evenly coloured outline, like a badge */
++    CGFloat top[3];     /* that outline's colour where it meets the top, 0 to 1 */
++    CGFloat bottom[3];  /* and the bottom */
++    double  light;      /* how light the drawn part is, 0 to 1 */
++    double  cover;      /* how much of the whole picture is drawn on, 0 to 1 */
++};
++
++/* Port: the icon style chosen in System Settings. macOS doesn't restyle an icon that a running program sets. */
++enum port_icon_style { PORT_ICONS_LIGHT, PORT_ICONS_DARK, PORT_ICONS_GREY };
++static enum port_icon_style port_icon_style(void)
++{
++    NSDictionary *global = [NSUserDefaults.standardUserDefaults persistentDomainForName:NSGlobalDomain];
++    NSString *theme = global[@"AppleIconAppearanceTheme"];
++    if (![theme isKindOfClass:NSString.class]) return PORT_ICONS_LIGHT;  /* the default, or a macOS without the choice */
++    if ([theme hasPrefix:@"Clear"] || [theme hasPrefix:@"Tinted"]) return PORT_ICONS_GREY;
++    if ([theme hasSuffix:@"Dark"]) return PORT_ICONS_DARK;
++    return [theme hasSuffix:@"Automatic"] && [global[@"AppleInterfaceStyle"] isEqual:@"Dark"] ? PORT_ICONS_DARK : PORT_ICONS_LIGHT;
++}
++
++enum { PORT_LOOK = 128 };  /* the small copy is this many pixels square */
++
++/* The colour of the first solid pixels met walking in from one side (0 top, 1 bottom, 2 left, 3 right) along
++   the middle third of the lines. FALSE if too few lines meet one or the colours differ too much. */
++static BOOL port_rim_colour(const uint8_t *px, int side, CGFloat mean[3])
++{
++    enum { N = PORT_LOOK, first = N / 3, last = N - N / 3 };
++    double sum[3] = {0, 0, 0}, squares[3] = {0, 0, 0};
++    int i, d, c, hits = 0;
++
++    for (i = first; i < last; i++)
++    {
++        for (d = 0; d < N - 2; d++)
++        {
++            int e = d + 2;  /* two pixels further in, past the blended edge */
++            int x = side == 2 ? e : side == 3 ? N - 1 - e : i;
++            int y = side == 0 ? e : side == 1 ? N - 1 - e : i;
++            int x0 = side == 2 ? d : side == 3 ? N - 1 - d : i;
++            int y0 = side == 0 ? d : side == 1 ? N - 1 - d : i;
++            const uint8_t *at = px + (y * N + x) * 4;
++
++            if (px[(y0 * N + x0) * 4 + 3] < 250) continue;
++            if (at[3] < 250) break;
++            for (c = 0; c < 3; c++) { sum[c] += at[c]; squares[c] += at[c] * at[c]; }
++            hits++;
++            break;
++        }
++    }
++    if (hits < (last - first) * 4 / 5) return FALSE;
++    for (c = 0; c < 3; c++)
++    {
++        double m = sum[c] / hits;
++        if (squares[c] / hits - m * m > 20 * 20) return FALSE;
++        mean[c] = m / 255;
++    }
++    return TRUE;
++}
++
++@implementation WineIconUtils
++
+++ (double) percentOfNonTransparentPixelsAlongEdgeOfImage:(NSImage *)image
++{
++    static const int edgeSize = 50;  /* @ 1024x1024 */
++
++    CGContextRef ctx;
++    NSRect fullRect = NSMakeRect(0, 0, 1024, 1024);
++    size_t bitsPerPixel = 8;
++    size_t bytesPerRow = bitsPerPixel * fullRect.size.width;
++    uint8_t *data = calloc(bytesPerRow * fullRect.size.height, sizeof(uint8_t));
++
++    if (!data)
++        return 0;
++
++    ctx = CGBitmapContextCreate(data, fullRect.size.width, fullRect.size.height, bitsPerPixel, bytesPerRow, NULL, (CGBitmapInfo)kCGImageAlphaOnly);
++    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
++
++    /* Mask the image to a frame around the edges. */
++    [NSColor.whiteColor set];
++    NSFrameRectWithWidth(fullRect, edgeSize);
++
++    [image drawInRect:fullRect
++             fromRect:NSZeroRect
++            operation:NSCompositingOperationDestinationIn
++             fraction:1.0
++       respectFlipped:YES
++                hints:nil];
++
++    NSGraphicsContext.currentContext = nil;
++
++    size_t nonTransparentPixels = 0;
++    for (size_t y = 0; y < fullRect.size.height; y++)
++    {
++        for(size_t x = 0; x < fullRect.size.width; x++)
++        {
++            if (data[x + y * bytesPerRow] != 0)
++                nonTransparentPixels++;
++        }
++    }
++
++    size_t maxNonTransparentPixels = (size_t)((edgeSize * fullRect.size.width * 2) + (edgeSize * fullRect.size.height * 2) - (edgeSize * edgeSize * 4));
++    double pct = nonTransparentPixels / (double)maxNonTransparentPixels;
++
++    CGContextRelease(ctx);
++    free(data);
++
++    return pct;
++}
++
+++ (BOOL) port_measure:(NSImage *)image look:(struct port_icon_look *)look
++{
++    enum { N = PORT_LOOK, frame = 6 };
++    uint8_t *px = calloc(N * N, 4);
++    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++    CGContextRef ctx = px && space ? CGBitmapContextCreate(px, N, N, 8, N * 4, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast) : NULL;
++    int x, y, c, x0 = N, y0 = N, x1 = -1, y1 = -1, edge = 0, solid = 0, drawn = 0;
++    double light = 0;
++    CGFloat left[3], right[3];
++
++    if (space) CGColorSpaceRelease(space);
++    if (!ctx) { free(px); return NO; }
++
++    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
++    [image drawInRect:NSMakeRect(0, 0, N, N) fromRect:NSZeroRect operation:NSCompositingOperationCopy
++             fraction:1.0 respectFlipped:YES hints:@{ NSImageHintInterpolation: @(NSImageInterpolationHigh) }];
++    NSGraphicsContext.currentContext = nil;
++    CGContextRelease(ctx);
++
++    for (y = 0; y < N; y++)  /* row 0 is the top of the picture */
++    {
++        for (x = 0; x < N; x++)
++        {
++            const uint8_t *at = px + (y * N + x) * 4;
++            if (at[3] <= 16) continue;
++            drawn++;
++            if (x < x0) x0 = x;
++            if (x > x1) x1 = x;
++            if (y < y0) y0 = y;
++            if (y > y1) y1 = y;
++            if (x < frame || y < frame || x >= N - frame || y >= N - frame) edge++;
++            if (at[3] >= 128) { light += (0.2126 * at[0] + 0.7152 * at[1] + 0.0722 * at[2]) / at[3]; solid++; }
++        }
++    }
++    if (x1 < 0) { free(px); return NO; }  /* nothing drawn at all */
++
++    look->edge = edge / (double)(4 * frame * (N - frame));
++    look->box = NSMakeRect(x0 / (double)N, (N - 1 - y1) / (double)N, (x1 - x0 + 1) / (double)N, (y1 - y0 + 1) / (double)N);
++    look->light = solid ? light / solid : 0.5;
++    look->cover = drawn / (double)(N * N);
++
++    /* A badge: one colour all round, or one that runs evenly from its top to its bottom, as Steam's does. */
++    look->rim = port_rim_colour(px, 0, look->top) && port_rim_colour(px, 1, look->bottom) &&
++                port_rim_colour(px, 2, left) && port_rim_colour(px, 3, right);
++    for (c = 0; look->rim && c < 3; c++)
++    {
++        CGFloat middle = (look->top[c] + look->bottom[c]) / 2;
++        if (fabs(left[c] - middle) > 0.25 || fabs(right[c] - middle) > 0.25) look->rim = NO;
++    }
++
++    free(px);
++    return YES;
++}
++
+++ (NSImage *) maskIconToRoundRect:(NSImage *)icon destinationDimension:(NSUInteger)destDim
++{
++    /* A Mac app icon, on a 1024 grid: a rounded square 824 across in the middle, with a soft shadow under it. */
++    static const CGFloat gridSize = 1024, shapeSize = 824, shapeRadius = 185.4;
++    static const CGFloat shadowDrop = 10, shadowBlur = 20, shadowAlpha = 0.3;
++    /* How far inside the shape an icon that isn't a full square is drawn: a badge sits close to the edge, since
++       the plate carries on its colour; anything else gets room around it. */
++    static const CGFloat badgeInset = 36, looseInset = 110;
++    /* An icon drawn on this much of its outermost frame is a full square, and is only cut to the shape. So is
++       one that covers this much of its picture without being a badge: a square with rough or soft edges, which
++       is enlarged until those edges fall outside the shape. */
++    static const double fullSquareEdge = 0.9, fullSquareCover = 0.8;
++
++    struct port_icon_look look;
++    CGFloat scale = destDim / gridSize;
++    NSRect shape = NSMakeRect((gridSize - shapeSize) / 2 * scale, (gridSize - shapeSize) / 2 * scale,
++                              shapeSize * scale, shapeSize * scale);
++    NSBezierPath *outline = [NSBezierPath bezierPathWithRoundedRect:shape xRadius:shapeRadius * scale yRadius:shapeRadius * scale];
++    NSColor *top, *bottom;
++    NSRect iconRect = shape;
++    NSImage *result;
++
++    if (![self port_measure:icon look:&look])
++        return nil;
++
++    enum port_icon_style style = port_icon_style();
++    if (style != PORT_ICONS_LIGHT)  /* as macOS draws them: near black, or a shade lighter under artwork that is itself dark */
++    {
++        CGFloat lift = look.light < 0.25 && !look.rim ? 0.16 : 0;
++        top = [NSColor colorWithSRGBRed:0.19 + lift green:0.19 + lift blue:0.20 + lift alpha:1];
++        bottom = [NSColor colorWithSRGBRed:0.08 + lift green:0.08 + lift blue:0.09 + lift alpha:1];
++    }
++    else if (look.rim)
++    {
++        top = [NSColor colorWithSRGBRed:look.top[0] green:look.top[1] blue:look.top[2] alpha:1];
++        bottom = [NSColor colorWithSRGBRed:look.bottom[0] green:look.bottom[1] blue:look.bottom[2] alpha:1];
++    }
++    else if (look.light > 0.6)  /* light artwork reads best on a dark plate, and the other way round */
++    {
++        top = [NSColor colorWithSRGBRed:0.27 green:0.27 blue:0.29 alpha:1];
++        bottom = [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.17 alpha:1];
++    }
++    else
++    {
++        top = [NSColor colorWithSRGBRed:0.98 green:0.98 blue:0.99 alpha:1];
++        bottom = [NSColor colorWithSRGBRed:0.86 green:0.86 blue:0.89 alpha:1];
++    }
++
++    if (look.edge < fullSquareEdge && !look.rim && look.cover >= fullSquareCover)
++    {
++        CGFloat side = MAX(shape.size.width / look.box.size.width, shape.size.height / look.box.size.height) * 1.04;
++        iconRect = NSMakeRect(NSMidX(shape) - side * NSMidX(look.box), NSMidY(shape) - side * NSMidY(look.box), side, side);
++    }
++    else if (look.edge < fullSquareEdge)
++    {
++        /* Size and place the whole picture so that its drawn part sits centred in the room it is given. */
++        NSRect room = NSInsetRect(shape, (look.rim ? badgeInset : looseInset) * scale, (look.rim ? badgeInset : looseInset) * scale);
++        CGFloat side = MIN(room.size.width / look.box.size.width, room.size.height / look.box.size.height);
++        iconRect = NSMakeRect(NSMidX(room) - side * NSMidX(look.box), NSMidY(room) - side * NSMidY(look.box), side, side);
++    }
++
++    result = [[NSImage alloc] initWithSize:NSMakeSize(destDim, destDim)];
++    [result lockFocusFlipped:NO];
++
++    [NSGraphicsContext saveGraphicsState];
++    {
++        NSShadow *shadow = [[NSShadow new] autorelease];
++        shadow.shadowOffset = NSMakeSize(0, -shadowDrop * scale);
++        shadow.shadowBlurRadius = shadowBlur * scale;
++        shadow.shadowColor = [NSColor colorWithWhite:0 alpha:shadowAlpha];
++        [shadow set];
++        [bottom set];
++        [outline fill];
++    }
++    [NSGraphicsContext restoreGraphicsState];
++
++    [NSGraphicsContext saveGraphicsState];
++    [outline addClip];
++    [[[[NSGradient alloc] initWithStartingColor:top endingColor:bottom] autorelease] drawInRect:shape angle:-90];
++    [icon drawInRect:iconRect
++            fromRect:NSZeroRect
++           operation:NSCompositingOperationSourceOver
++            fraction:1.0
++      respectFlipped:YES
++               hints:@{ NSImageHintInterpolation: @(NSImageInterpolationHigh) }];
++    if (style == PORT_ICONS_GREY)  /* clear and tinted icons have no colours of their own */
++    {
++        [[NSColor grayColor] set];
++        NSRectFillUsingOperation(shape, NSCompositingOperationSaturation);
++    }
++    [NSGraphicsContext restoreGraphicsState];
++
++    [result unlockFocus];
++    return result;
++}
++
+++ (NSImage *) maskedAppIconFromCGImages:(NSArray *)images
++{
++    /* The dimensions of image we will generate for an app icon. The largest
++       available Windows icon will be composited into an image of this size. */
++    static const NSUInteger appIconSize = 512;
++
++    if (images.count == 0)
++        return nil;
++
++    NSArray *sortedImages = [images sortedArrayUsingComparator:^(id a, id b) {
++        size_t ha = CGImageGetHeight((CGImageRef)a), hb = CGImageGetHeight((CGImageRef)b);
++        if (ha == hb) return NSOrderedSame;
++        return ha > hb ? NSOrderedDescending : NSOrderedAscending;
++    }];
++
++    NSImage *biggestImage = [[NSImage alloc] initWithCGImage:(CGImageRef)sortedImages.lastObject
++                                                        size:NSZeroSize];
++
++    NSImage *res = [self maskIconToRoundRect:biggestImage destinationDimension:appIconSize];
++    [biggestImage release];
++    return [res autorelease];
++}
++
++@end

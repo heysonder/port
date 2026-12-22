@@ -1,0 +1,517 @@
+winemac.drv: all of the functions D3DMetal looks up
+
+D3DMetal calls 24 functions through the macdrv_functions table. Highball's version has the ten that
+DXMT needs, so Direct3D 11 crashed.
+
+Source: CrossOver's d3dmetal.c (Brendan Shanks for CodeWeavers, LGPL-2.1-or-later), fitted by Port.
+
+diff --git a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in
+--- a/dlls/winemac.drv/Makefile.in
++++ b/dlls/winemac.drv/Makefile.in
+@@ -1,7 +1,7 @@
+ MODULE    = winemac.drv
+ UNIXLIB   = winemac.so
+ IMPORTS   = uuid rpcrt4 user32 gdi32 win32u
+-DELAYIMPORTS = ole32 shell32 imm32
++DELAYIMPORTS = advapi32 ole32 shell32 imm32
+ UNIX_LIBS    = \
+ 	-lwin32u \
+ 	-framework Accelerate \
+diff --git a/dlls/winemac.drv/dllmain.c b/dlls/winemac.drv/dllmain.c
+--- a/dlls/winemac.drv/dllmain.c
++++ b/dlls/winemac.drv/dllmain.c
+@@ -22,6 +22,7 @@
+ #include "ntstatus.h"
+ #include "windef.h"
+ #include "winbase.h"
++#include "winreg.h"
+ #include "ntgdi.h"
+ #include "macdrv_res.h"
+ #include "shellapi.h"
+@@ -369,6 +370,44 @@ cleanup:
+ }
+ 
+ 
++/* Port: D3DMetal's registry calls (from CrossOver's winemac.drv) */
++static NTSTATUS WINAPI macdrv_regcreateopenkeyexa(void *arg, ULONG size)
++{
++    struct regcreateopenkeyexa_params *params = arg;
++    LONG result;
++
++    if (params->create)
++        result = RegCreateKeyExA(UlongToHandle(params->hkey), param_ptr(params->name), params->reserved,
++                                 param_ptr(params->class), params->options, params->access,
++                                 param_ptr(params->security), param_ptr(params->retkey),
++                                 param_ptr(params->disposition));
++    else
++        result = RegOpenKeyExA(UlongToHandle(params->hkey), param_ptr(params->name), params->options,
++                               params->access, param_ptr(params->retkey));
++    *(LONG *)param_ptr(params->result) = result;
++    return 0;
++}
++
++static NTSTATUS WINAPI macdrv_regqueryvalueexa(void *arg, ULONG size)
++{
++    struct regqueryvalueexa_params *params = arg;
++
++    *(LONG *)param_ptr(params->result) =
++        RegQueryValueExA(UlongToHandle(params->hkey), param_ptr(params->name), param_ptr(params->reserved),
++                         param_ptr(params->type), param_ptr(params->data), param_ptr(params->count));
++    return 0;
++}
++
++static NTSTATUS WINAPI macdrv_regsetvalueexa(void *arg, ULONG size)
++{
++    struct regsetvalueexa_params *params = arg;
++
++    *(LONG *)param_ptr(params->result) =
++        RegSetValueExA(UlongToHandle(params->hkey), param_ptr(params->name), params->reserved,
++                       params->type, param_ptr(params->data), params->count);
++    return 0;
++}
++
+ static BOOL process_attach(void)
+ {
+     struct init_params params;
+@@ -399,6 +438,9 @@ static BOOL process_attach(void)
+     params.strings = strings;
+     params.app_icon_callback = (UINT_PTR)macdrv_app_icon;
+     params.app_quit_request_callback = (UINT_PTR)macdrv_app_quit_request;
++    params.regcreateopenkeyexa_callback = (UINT_PTR)macdrv_regcreateopenkeyexa;
++    params.regqueryvalueexa_callback = (UINT_PTR)macdrv_regqueryvalueexa;
++    params.regsetvalueexa_callback = (UINT_PTR)macdrv_regsetvalueexa;
+ 
+     if (MACDRV_CALL(init, &params)) return FALSE;
+ 
+diff --git a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
+--- a/dlls/winemac.drv/macdrv.h
++++ b/dlls/winemac.drv/macdrv.h
+@@ -84,6 +84,9 @@ extern bool allow_software_rendering;
+ 
+ extern UINT64 app_icon_callback;
+ extern UINT64 app_quit_request_callback;
++extern UINT64 regcreateopenkeyexa_callback;
++extern UINT64 regqueryvalueexa_callback;
++extern UINT64 regsetvalueexa_callback;
+ 
+ extern const char* debugstr_cf(CFTypeRef t);
+ 
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -57,6 +57,9 @@ bool enable_app_nap = false;
+ pthread_key_t macdrv_thread_data_key = 0;
+ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
++UINT64 regcreateopenkeyexa_callback = 0;
++UINT64 regqueryvalueexa_callback = 0;
++UINT64 regsetvalueexa_callback = 0;
+ 
+ CFDictionaryRef localized_strings;
+ 
+@@ -420,6 +423,9 @@ static NTSTATUS macdrv_init(void *arg)
+ 
+     app_icon_callback = params->app_icon_callback;
+     app_quit_request_callback = params->app_quit_request_callback;
++    regcreateopenkeyexa_callback = params->regcreateopenkeyexa_callback;
++    regqueryvalueexa_callback = params->regqueryvalueexa_callback;
++    regsetvalueexa_callback = params->regsetvalueexa_callback;
+ 
+     status = SessionGetInfo(callerSecuritySession, NULL, &attributes);
+     if (status != noErr || !(attributes & sessionHasGraphicAccess))
+@@ -612,12 +618,18 @@ static NTSTATUS wow64_init(void *arg)
+         ULONG strings;
+         UINT64 app_icon_callback;
+         UINT64 app_quit_request_callback;
++        UINT64 regcreateopenkeyexa_callback;
++        UINT64 regqueryvalueexa_callback;
++        UINT64 regsetvalueexa_callback;
+     } *params32 = arg;
+     struct init_params params;
+ 
+     params.strings = UlongToPtr(params32->strings);
+     params.app_icon_callback = params32->app_icon_callback;
+     params.app_quit_request_callback = params32->app_quit_request_callback;
++    params.regcreateopenkeyexa_callback = params32->regcreateopenkeyexa_callback;
++    params.regqueryvalueexa_callback = params32->regqueryvalueexa_callback;
++    params.regsetvalueexa_callback = params32->regsetvalueexa_callback;
+     return macdrv_init(&params);
+ }
+ 
+diff --git a/dlls/winemac.drv/unixlib.h b/dlls/winemac.drv/unixlib.h
+--- a/dlls/winemac.drv/unixlib.h
++++ b/dlls/winemac.drv/unixlib.h
+@@ -41,6 +41,10 @@ struct init_params
+     struct localized_string *strings;
+     UINT64 app_icon_callback;
+     UINT64 app_quit_request_callback;
++    /* Port: registry access for D3DMetal (window.c, macdrv_functions) */
++    UINT64 regcreateopenkeyexa_callback;
++    UINT64 regqueryvalueexa_callback;
++    UINT64 regsetvalueexa_callback;
+ };
+ 
+ /* macdrv_quit_result params */
+@@ -71,6 +75,47 @@ struct dnd_query_exited_params
+     UINT32 hwnd;
+ };
+ 
++/* Port: D3DMetal's registry calls, run on the Windows side (from CrossOver's winemac.drv) */
++struct regcreateopenkeyexa_params
++{
++    struct dispatch_callback_params dispatch;
++    UINT32 create;
++    UINT32 hkey;
++    UINT64 name;
++    UINT32 reserved;
++    UINT64 class;
++    UINT32 options;
++    UINT32 access;
++    UINT64 security;
++    UINT64 retkey;
++    UINT64 disposition;
++    UINT64 result;
++};
++
++struct regqueryvalueexa_params
++{
++    struct dispatch_callback_params dispatch;
++    UINT32 hkey;
++    UINT64 name;
++    UINT64 reserved;
++    UINT64 type;
++    UINT64 data;
++    UINT64 count;
++    UINT64 result;
++};
++
++struct regsetvalueexa_params
++{
++    struct dispatch_callback_params dispatch;
++    UINT32 hkey;
++    UINT64 name;
++    UINT32 reserved;
++    UINT32 type;
++    UINT64 data;
++    UINT32 count;
++    UINT64 result;
++};
++
+ static inline void *param_ptr(UINT64 param)
+ {
+     return (void *)(UINT_PTR)param;
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -2185,32 +2185,41 @@ void init_win_context(void)
+ }
+ 
+ 
+-/***********************************************************************
+- *              macdrv_functions (DXMT)
+- *
+- * Highball: DXMT's winemetal.so looks up "macdrv_functions" to put a Metal
+- * view into a window. The table's layout is CrossOver's. Its get_win_data
+- * returns a struct that starts with the hwnd, the Cocoa window, the Cocoa
+- * view and the client Cocoa view; this Wine's macdrv_win_data is shaped
+- * differently, so the wrapper returns that shape and keeps the real data,
+- * with its lock held, for release_win_data.
+- */
+-struct dxmt_win_data
++/* Port: the table D3DMetal and DXMT look up in winemac.so. It and the window data layout are those of CrossOver's
++ * d3dmetal.c (Brendan Shanks for CodeWeavers). get_win_data holds the window data lock until release_win_data. */
++struct d3dmetal_win_data
+ {
+     HWND              hwnd;
+     WineWindow       *cocoa_window;
+     WineContentView  *cocoa_view;
+     WineContentView  *client_cocoa_view;
+-    struct macdrv_win_data *real;
++    RECT              window_rect;
++    RECT              whole_rect;
++    RECT              client_rect;
++    int               pixel_format;
++    COLORREF          color_key;
++    HANDLE            drag_event;
++    unsigned int      on_screen : 1;
++    unsigned int      shaped : 1;
++    unsigned int      layered : 1;
++    unsigned int      ulw_layered : 1;
++    unsigned int      per_pixel_alpha : 1;
++    unsigned int      minimized : 1;
++    void             *padding[2];             /* padding[0]: the real macdrv_win_data */
+ };
++C_ASSERT(sizeof(struct d3dmetal_win_data) == 120);
+ 
+-static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
++static void d3dm_init_display_devices(BOOL force)
++{
++}
++
++static struct d3dmetal_win_data *d3dm_get_win_data(HWND hwnd)
+ {
+     struct macdrv_win_data *data = get_win_data(hwnd);
+-    struct dxmt_win_data *ret;
++    struct d3dmetal_win_data *ret;
+ 
+     if (!data) return NULL;
+-    if (!(ret = malloc(sizeof(*ret))))
++    if (!(ret = calloc(1, sizeof(*ret))))
+     {
+         release_win_data(data);
+         return NULL;
+@@ -2218,27 +2227,196 @@ static struct dxmt_win_data *dxmt_get_win_data(HWND hwnd)
+     ret->hwnd = data->hwnd;
+     ret->cocoa_window = data->cocoa_window;
+     /* This Wine has a client view only while a GL or Vulkan surface presents into the
+-     * window; DXMT puts its Metal view into the window's content view otherwise. */
++     * window; the Metal view goes into the window's content view otherwise. */
+     ret->cocoa_view = data->client_view;
+     if (!ret->cocoa_view && data->cocoa_window)
+         ret->cocoa_view = macdrv_get_window_content_view(data->cocoa_window);
+     ret->client_cocoa_view = ret->cocoa_view;
+-    ret->real = data;
++    ret->window_rect = data->rects.window;
++    ret->whole_rect = data->rects.visible;
++    ret->client_rect = data->rects.client;
++    ret->color_key = CLR_INVALID;
++    ret->drag_event = data->drag_event;
++    ret->on_screen = data->on_screen;
++    ret->shaped = data->shaped;
++    ret->layered = data->layered;
++    ret->ulw_layered = data->ulw_layered;
++    ret->per_pixel_alpha = data->per_pixel_alpha;
++    ret->minimized = data->minimized;
++    ret->padding[0] = data;
+     return ret;
+ }
+ 
+-static void dxmt_release_win_data(struct dxmt_win_data *data)
++static void d3dm_release_win_data(struct d3dmetal_win_data *data)
+ {
+     if (!data) return;
+-    release_win_data(data->real);
++    release_win_data(data->padding[0]);
+     free(data);
+ }
+ 
++extern void OnMainThread(void *block);
++
++static void d3dm_on_main_thread(void *block)
++{
++    OnMainThread(block);
++}
++
++static LONG WINAPI d3dm_RegQueryValueExA(HKEY key, const char *name, DWORD *reserved, DWORD *type, BYTE *buf, DWORD *count)
++{
++    LONG result = ERROR_CALL_NOT_IMPLEMENTED;
++    void *ret_ptr;
++    ULONG ret_len;
++    struct regqueryvalueexa_params params =
++    {
++        .dispatch = {.callback = regqueryvalueexa_callback},
++        .hkey = HandleToUlong(key),
++        .name = (UINT_PTR)name,
++        .reserved = (UINT_PTR)reserved,
++        .type = (UINT_PTR)type,
++        .data = (UINT_PTR)buf,
++        .count = (UINT_PTR)count,
++        .result = (UINT_PTR)&result,
++    };
++
++    if (!regqueryvalueexa_callback) return result;
++    KeUserDispatchCallback(&params.dispatch, sizeof(params), &ret_ptr, &ret_len);
++    return result;
++}
++
++static LONG WINAPI d3dm_RegSetValueExA(HKEY key, const char *name, DWORD reserved, DWORD type, const BYTE *buf, DWORD count)
++{
++    LONG result = ERROR_CALL_NOT_IMPLEMENTED;
++    void *ret_ptr;
++    ULONG ret_len;
++    struct regsetvalueexa_params params =
++    {
++        .dispatch = {.callback = regsetvalueexa_callback},
++        .hkey = HandleToUlong(key),
++        .name = (UINT_PTR)name,
++        .reserved = reserved,
++        .type = type,
++        .data = (UINT_PTR)buf,
++        .count = count,
++        .result = (UINT_PTR)&result,
++    };
++
++    if (!regsetvalueexa_callback) return result;
++    KeUserDispatchCallback(&params.dispatch, sizeof(params), &ret_ptr, &ret_len);
++    return result;
++}
++
++static LONG d3dm_reg_create_open(BOOL create, HKEY key, const char *name, DWORD reserved, char *class, DWORD options,
++                                 DWORD access, SECURITY_ATTRIBUTES *security, HKEY *retkey, DWORD *disposition)
++{
++    LONG result = ERROR_CALL_NOT_IMPLEMENTED;
++    void *ret_ptr;
++    ULONG ret_len;
++    struct regcreateopenkeyexa_params params =
++    {
++        .dispatch = {.callback = regcreateopenkeyexa_callback},
++        .create = create,
++        .hkey = HandleToUlong(key),
++        .name = (UINT_PTR)name,
++        .reserved = reserved,
++        .class = (UINT_PTR)class,
++        .options = options,
++        .access = access,
++        .security = (UINT_PTR)security,
++        .retkey = (UINT_PTR)retkey,
++        .disposition = (UINT_PTR)disposition,
++        .result = (UINT_PTR)&result,
++    };
++
++    if (!regcreateopenkeyexa_callback) return result;
++    KeUserDispatchCallback(&params.dispatch, sizeof(params), &ret_ptr, &ret_len);
++    return result;
++}
++
++static LONG WINAPI d3dm_RegOpenKeyExA(HKEY key, const char *name, DWORD options, DWORD access, HKEY *retkey)
++{
++    return d3dm_reg_create_open(FALSE, key, name, 0, NULL, options, access, NULL, retkey, NULL);
++}
++
++static LONG WINAPI d3dm_RegCreateKeyExA(HKEY key, const char *name, DWORD reserved, char *class, DWORD options,
++                                        DWORD access, SECURITY_ATTRIBUTES *security, HKEY *retkey, DWORD *disposition)
++{
++    return d3dm_reg_create_open(TRUE, key, name, reserved, class, options, access, security, retkey, disposition);
++}
++
++static LONG WINAPI d3dm_RegCloseKey(HKEY key)
++{
++    if (!key) return ERROR_INVALID_HANDLE;
++    if ((UINT_PTR)key >= 0x80000000 && (UINT_PTR)key <= 0xffffffff) return ERROR_SUCCESS;
++    return RtlNtStatusToDosError(NtClose(key));
++}
++
++static BOOL WINAPI d3dm_EnumDisplayMonitors(HDC hdc, RECT *rect, MONITORENUMPROC proc, LPARAM lparam)
++{
++    return NtUserEnumDisplayMonitors(hdc, rect, proc, lparam);
++}
++
++static BOOL WINAPI d3dm_GetMonitorInfoA(HMONITOR monitor, MONITORINFO *info)
++{
++    MONITORINFOEXW miW;
++    BOOL ret;
++
++    if (info->cbSize == sizeof(MONITORINFO)) return NtUserGetMonitorInfo(monitor, info);
++    if (info->cbSize != sizeof(MONITORINFOEXA)) return FALSE;
++
++    miW.cbSize = sizeof(miW);
++    if ((ret = NtUserGetMonitorInfo(monitor, (MONITORINFO *)&miW)))
++    {
++        MONITORINFOEXA *miA = (MONITORINFOEXA *)info;
++        unsigned int i;
++        miA->rcMonitor = miW.rcMonitor;
++        miA->rcWork = miW.rcWork;
++        miA->dwFlags = miW.dwFlags;
++        for (i = 0; i < sizeof(miA->szDevice) - 1 && miW.szDevice[i]; i++) miA->szDevice[i] = (char)miW.szDevice[i];
++        miA->szDevice[i] = 0;
++    }
++    return ret;
++}
++
++static BOOL WINAPI d3dm_AdjustWindowRectEx(RECT *rect, DWORD style, BOOL menu, DWORD ex_style)
++{
++    return NtUserAdjustWindowRect(rect, style, menu, ex_style, NtUserGetSystemDpiForProcess(NULL));
++}
++
++static LONG_PTR WINAPI d3dm_GetWindowLongPtrW(HWND hwnd, int index)
++{
++    return NtUserGetWindowLongPtrW(hwnd, index);
++}
++
++static BOOL WINAPI d3dm_GetWindowRect(HWND hwnd, RECT *rect)
++{
++    return NtUserGetWindowRect(hwnd, rect, NtUserGetWinMonitorDpi(hwnd, MDT_DEFAULT));
++}
++
++static BOOL WINAPI d3dm_MoveWindow(HWND hwnd, int x, int y, int cx, int cy, BOOL repaint)
++{
++    return NtUserMoveWindow(hwnd, x, y, cx, cy, repaint);
++}
++
++static BOOL WINAPI d3dm_SetWindowPos(HWND hwnd, HWND after, int x, int y, int cx, int cy, UINT flags)
++{
++    return NtUserSetWindowPos(hwnd, after, x, y, cx, cy, flags);
++}
++
++static INT WINAPI d3dm_GetSystemMetrics(INT index)
++{
++    return NtUserGetSystemMetrics(index);
++}
++
++static LONG_PTR WINAPI d3dm_SetWindowLongPtrW(HWND hwnd, INT offset, LONG_PTR newval)
++{
++    return NtUserSetWindowLongPtr(hwnd, offset, newval, FALSE);
++}
++
+ struct macdrv_functions_t
+ {
+     void (*macdrv_init_display_devices)(BOOL);
+-    struct dxmt_win_data *(*get_win_data)(HWND hwnd);
+-    void (*release_win_data)(struct dxmt_win_data *data);
++    struct d3dmetal_win_data *(*get_win_data)(HWND hwnd);
++    void (*release_win_data)(struct d3dmetal_win_data *data);
+     WineWindow *(*macdrv_get_cocoa_window)(HWND hwnd, bool require_on_screen);
+     MTLDevice_id (*macdrv_create_metal_device)(void);
+     void (*macdrv_release_metal_device)(MTLDevice_id d);
+@@ -2246,18 +2424,47 @@ struct macdrv_functions_t
+     CAMetalLayer *(*macdrv_view_get_metal_layer)(WineMetalView *v);
+     void (*macdrv_view_release_metal_view)(WineMetalView *v);
+     void (*on_main_thread)(void *block);
++    LONG (WINAPI *RegQueryValueExA)(HKEY, const char *, DWORD *, DWORD *, BYTE *, DWORD *);
++    LONG (WINAPI *RegSetValueExA)(HKEY, const char *, DWORD, DWORD, const BYTE *, DWORD);
++    LONG (WINAPI *RegOpenKeyExA)(HKEY, const char *, DWORD, DWORD, HKEY *);
++    LONG (WINAPI *RegCreateKeyExA)(HKEY, const char *, DWORD, char *, DWORD, DWORD, SECURITY_ATTRIBUTES *, HKEY *, DWORD *);
++    LONG (WINAPI *RegCloseKey)(HKEY);
++    BOOL (WINAPI *EnumDisplayMonitors)(HDC, RECT *, MONITORENUMPROC, LPARAM);
++    BOOL (WINAPI *GetMonitorInfoA)(HMONITOR, MONITORINFO *);
++    BOOL (WINAPI *AdjustWindowRectEx)(RECT *, DWORD, BOOL, DWORD);
++    LONG_PTR (WINAPI *GetWindowLongPtrW)(HWND, int);
++    BOOL (WINAPI *GetWindowRect)(HWND, RECT *);
++    BOOL (WINAPI *MoveWindow)(HWND, int, int, int, int, BOOL);
++    BOOL (WINAPI *SetWindowPos)(HWND, HWND, int, int, int, int, UINT);
++    INT (WINAPI *GetSystemMetrics)(INT);
++    LONG_PTR (WINAPI *SetWindowLongPtrW)(HWND, INT, LONG_PTR);
+ };
++C_ASSERT(sizeof(struct macdrv_functions_t) == 192);
+ 
+ __attribute__((visibility("default"))) struct macdrv_functions_t macdrv_functions =
+ {
+-    NULL,
+-    dxmt_get_win_data,
+-    dxmt_release_win_data,
++    d3dm_init_display_devices,
++    d3dm_get_win_data,
++    d3dm_release_win_data,
+     macdrv_get_cocoa_window,
+     macdrv_create_metal_device,
+     macdrv_release_metal_device,
+     macdrv_view_create_metal_view,
+     macdrv_view_get_metal_layer,
+     macdrv_view_release_metal_view,
+-    NULL,
++    d3dm_on_main_thread,
++    d3dm_RegQueryValueExA,
++    d3dm_RegSetValueExA,
++    d3dm_RegOpenKeyExA,
++    d3dm_RegCreateKeyExA,
++    d3dm_RegCloseKey,
++    d3dm_EnumDisplayMonitors,
++    d3dm_GetMonitorInfoA,
++    d3dm_AdjustWindowRectEx,
++    d3dm_GetWindowLongPtrW,
++    d3dm_GetWindowRect,
++    d3dm_MoveWindow,
++    d3dm_SetWindowPos,
++    d3dm_GetSystemMetrics,
++    d3dm_SetWindowLongPtrW,
+ };

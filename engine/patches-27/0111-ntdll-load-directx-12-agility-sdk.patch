@@ -1,0 +1,68 @@
+ntdll: load a game's own DirectX 12 runtime (Agility SDK)
+
+GTA V Enhanced stops with ERR_GFX_D3D_NOD3D12 without it.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/loader.c b/dlls/ntdll/loader.c
+--- a/dlls/ntdll/loader.c
++++ b/dlls/ntdll/loader.c
+@@ -1870,6 +1870,50 @@ static NTSTATUS MODULE_InitDLL( WINE_MODREF *wm, UINT reason, LPVOID lpReserved
+ }
+ 
+ 
++/* Port: load the DirectX 12 runtime that a program ships (the "Agility SDK") as Windows' d3d12.dll does.
++ * D3DMetal's doesn't, and GTA V Enhanced then reports that DirectX 12 is missing. */
++static void port_load_agility_sdk( const WINE_MODREF *d3d12 )
++{
++    static BOOL done;
++    HMODULE exe = NtCurrentTeb()->Peb->ImageBaseAddress, module;
++    unsigned int i, dir = 0, len;
++    const char **path_var, *path;
++    UNICODE_STRING str;
++    ANSI_STRING name;
++    WINE_MODREF *wm;
++    WCHAR *buffer;
++    void *version;
++
++    if (done || wcsicmp( d3d12->ldr.BaseDllName.Buffer, L"d3d12.dll" )) return;
++    done = TRUE;
++    RtlInitAnsiString( &name, "D3D12SDKVersion" );
++    if (LdrGetProcedureAddress( exe, &name, 0, &version )) return;
++    RtlInitAnsiString( &name, "D3D12SDKPath" );
++    if (LdrGetProcedureAddress( exe, &name, 0, (void **)&path_var ) || !(path = *path_var)) return;
++    if (!(wm = get_modref( exe ))) return;
++
++    len = strlen( path );
++    if (!(len >= 2 && path[1] == ':'))  /* relative to the program's folder */
++    {
++        dir = wm->ldr.FullDllName.Length / sizeof(WCHAR);
++        while (dir && wm->ldr.FullDllName.Buffer[dir - 1] != '\\') dir--;
++    }
++    if (!(buffer = RtlAllocateHeap( GetProcessHeap(), 0, (dir + len + 16) * sizeof(WCHAR) ))) return;
++    memcpy( buffer, wm->ldr.FullDllName.Buffer, dir * sizeof(WCHAR) );
++    for (i = 0; i < len; i++) buffer[dir + i] = (path[i] == '/') ? '\\' : (unsigned char)path[i];
++    i = dir + len;
++    if (len && buffer[i - 1] != '\\') buffer[i++] = '\\';
++    wcscpy( buffer + i, L"D3D12Core.dll" );
++    RtlInitUnicodeString( &str, buffer );
++    if (LdrLoadDll( NULL, 0, &str, &module ))
++    {
++        RtlInitUnicodeString( &str, L"d3d12core.dll" );
++        LdrLoadDll( NULL, 0, &str, &module );
++    }
++    RtlFreeHeap( GetProcessHeap(), 0, buffer );
++}
++
++
+ /*************************************************************************
+  *		process_attach
+  *
+@@ -1944,6 +1988,7 @@ static NTSTATUS process_attach( LDR_DDAG_NODE *node, LPVOID lpReserved )
+         if (status == STATUS_SUCCESS)
+         {
+             wm->ldr.Flags |= LDR_PROCESS_ATTACHED;
++            port_load_agility_sdk( wm );
+         }
+         else
+         {

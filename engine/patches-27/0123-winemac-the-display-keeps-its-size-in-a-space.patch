@@ -1,0 +1,69 @@
+winemac.drv: the display keeps its size in a full-screen space
+
+Switching the display mode broke the space and froze the game in a corner.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_display.m b/dlls/winemac.drv/cocoa_display.m
+--- a/dlls/winemac.drv/cocoa_display.m
++++ b/dlls/winemac.drv/cocoa_display.m
+@@ -75,6 +75,20 @@ size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height
+     return height - lround(height * part);
+ }
+ 
++/* Port: whether games get a full-screen space of their own. The display mode is then never switched, which would
++ * take the display away from macOS. */
++int port_uses_spaces(void)
++{
++    static int wanted = -1;
++
++    if (wanted < 0)
++    {
++        const char *setting = getenv("PORT_FULLSCREEN_SPACE");
++        wanted = setting && (setting[0] == '1' || setting[0] == '2');
++    }
++    return wanted;
++}
++
+ /* The height above what programs see on the first screen, where coordinates start. */
+ CGFloat port_screen_top(void)
+ {
+diff --git a/dlls/winemac.drv/display.c b/dlls/winemac.drv/display.c
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -701,6 +701,9 @@ static CGDisplayModeRef find_best_display_mode(DEVMODEW *devmode, CFArrayRef dis
+         if (!refresh_rate)
+             refresh_rate = 60;
+ 
++        /* Port: only the display's own size (port_uses_spaces). */
++        if (port_uses_spaces() && !is_original) continue;
++
+         /* Port: below the notch. */
+         if (port_screen_height(CGMainDisplayID(), width, height) != height)
+         {
+@@ -868,12 +871,14 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+                 devmodes[i].dmPelsHeight *= 2;
+             }
+         }
++        else if (port_uses_spaces()) devmodes[i].dmPelsWidth = 0;  /* Port: not offered */
+     }
+     free_display_mode_descriptor(desc);
+ 
+     /* Port: below the notch, only the sizes that fit there, each once. */
+     for (i = 0; i < count; i++)
+     {
++        if (!devmodes[i].dmPelsWidth) continue;
+         if (i != original)
+         {
+             if (port_screen_height(display_id, devmodes[i].dmPelsWidth, devmodes[i].dmPelsHeight) != devmodes[i].dmPelsHeight) continue;
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -252,6 +252,7 @@ extern int macdrv_get_adapters(uint64_t gpu_id, struct macdrv_adapter** adapters
+ extern void macdrv_free_adapters(struct macdrv_adapter* adapters);
+ /* Port: the screen as programs see it, which may start below the notch. */
+ extern size_t port_screen_height(CGDirectDisplayID display, size_t width, size_t height);
++extern int port_uses_spaces(void);
+ extern CGRect port_screen_rect(CGDirectDisplayID display, CGRect rect);
+ extern CGFloat port_screen_top(void);
+ 

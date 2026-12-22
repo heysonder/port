@@ -1,0 +1,3 @@
+The patches in this folder change Wine, and are under Wine's own license: the GNU Lesser General Public
+License, version 2.1 or (at your option) any later version. Its text is in Sources/Port/Licenses/LGPL-2.1.txt.
+The rest of this repository is under the GNU Affero General Public License, version 3, in the LICENSE file at its top.

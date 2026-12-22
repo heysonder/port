@@ -1,0 +1,54 @@
+winemac.drv: send raw mouse movement as it comes
+
+Movement was held back until the cursor moved, so TF2 got it in uneven lumps. Needs Raw Input on in
+the game.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_gcmouse.m b/dlls/winemac.drv/cocoa_gcmouse.m
+--- a/dlls/winemac.drv/cocoa_gcmouse.m
++++ b/dlls/winemac.drv/cocoa_gcmouse.m
+@@ -22,6 +22,7 @@
+ #import "macdrv.h"
+ 
+ #include <AvailabilityMacros.h>
++#include <time.h>
+ #ifdef MAC_OS_VERSION_11_0
+ #import <AppKit/AppKit.h>
+ #import <GameController/GameController.h>
+@@ -33,6 +34,7 @@ static NSMutableSet<GCMouse *> *configured_mice;
+ static void configure_mouse(GCMouse *mouse)
+ {
+     __block float remainder_x = 0, remainder_y = 0;
++    __block uint64_t last_sent = 0;
+     GCMouseInput *input;
+ 
+     if (!mouse || [configured_mice containsObject:mouse]) return;
+@@ -41,6 +43,8 @@ static void configure_mouse(GCMouse *mouse)
+ 
+     [input setMouseMovedHandler:^(GCMouseInput *input, float delta_x, float delta_y) {
+         struct raw_mouse raw;
++        uint64_t now;
++        UINT flags = 0;
+ 
+         remainder_x += delta_x;
+         remainder_y -= delta_y;
+@@ -50,7 +54,17 @@ static void configure_mouse(GCMouse *mouse)
+         remainder_y -= raw.data[0].y;
+ 
+         raw.count = 1;
+-        macdrv_send_mouse_input(NULL, 0, 0, 0, 0, NtGetTickCount(), &raw);
++        if (!raw.data[0].x && !raw.data[0].y) return;
++
++        /* Port: win32u holds raw movement back until other input is sent, which reaches a game that recentres the
++         * cursor in uneven lumps. Send it at once, at most about 1000 times a second. */
++        now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++        if (now - last_sent >= 900000)
++        {
++            flags = MOUSEEVENTF_MOVE_NOCOALESCE;
++            last_sent = now;
++        }
++        macdrv_send_mouse_input(NULL, flags, 0, 0, 0, NtGetTickCount(), &raw);
+     }];
+ 
+     [configured_mice addObject:mouse];

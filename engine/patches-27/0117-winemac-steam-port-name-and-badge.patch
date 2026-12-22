@@ -1,0 +1,70 @@
+winemac.drv: "Steam (Port)", with Port's badge
+
+Tells Port's Steam apart from Steam for Mac.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1223,6 +1223,10 @@ static BOOL port_dock_wanted;
+                 nsimage = nil;
+         }
+ 
++        // Port: tells Port's Steam apart from Steam for Mac.
++        if (nsimage && !strcmp(dock_name, "Steam (Port)"))
++            nsimage = [WineIconUtils port_badgedIcon:nsimage];
++
+         self.applicationIcon = nsimage;
+     }
+ 
+diff --git a/dlls/winemac.drv/cocoa_icon_utils.h b/dlls/winemac.drv/cocoa_icon_utils.h
+--- a/dlls/winemac.drv/cocoa_icon_utils.h
++++ b/dlls/winemac.drv/cocoa_icon_utils.h
+@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
+ /* Returns nil on error. Result is autoreleased. */
+ + (NSImage *) maskedAppIconFromCGImages:(NSArray *)images;
+ 
+++ (NSImage *) port_badgedIcon:(NSImage *)icon;
++
+ @end
+ 
+ NS_ASSUME_NONNULL_END
+diff --git a/dlls/winemac.drv/cocoa_icon_utils.m b/dlls/winemac.drv/cocoa_icon_utils.m
+--- a/dlls/winemac.drv/cocoa_icon_utils.m
++++ b/dlls/winemac.drv/cocoa_icon_utils.m
+@@ -314,4 +314,22 @@ static BOOL port_rim_colour(const uint8_t *px, int side, CGFloat mean[3])
+     return [res autorelease];
+ }
+ 
++/* Port: adds Port's own icon in the bottom right corner, if Port is installed. */
+++ (NSImage *) port_badgedIcon:(NSImage *)icon
++{
++    NSURL *port = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"sh.cmf.port"];
++    NSImage *badge = port ? [NSWorkspace.sharedWorkspace iconForFile:port.path] : nil;
++
++    if (!badge) return icon;
++    return [NSImage imageWithSize:NSMakeSize(1024, 1024) flipped:NO drawingHandler:^BOOL(NSRect r){
++        NSDictionary *hints = @{ NSImageHintInterpolation: @(NSImageInterpolationHigh) };
++        CGFloat side = NSWidth(r) * 0.5;
++
++        [icon drawInRect:r fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:hints];
++        [badge drawInRect:NSMakeRect(NSMaxX(r) - side, NSMinY(r), side, side) fromRect:NSZeroRect
++                operation:NSCompositingOperationSourceOver fraction:1.0 respectFlipped:YES hints:hints];
++        return YES;
++    }];
++}
++
+ @end
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -277,7 +277,7 @@ static void port_name_program(const WCHAR *path, const WCHAR *appname, DWORD len
+     int bytes;
+ 
+     if (!wcsicmp(appname, helperW))
+-        strcpy(dock_name, "Steam");
++        strcpy(dock_name, "Steam (Port)");
+     else
+     {
+         for (p = path; p && *p && !start; p++)

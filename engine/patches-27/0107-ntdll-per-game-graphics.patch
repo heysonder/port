@@ -1,0 +1,81 @@
+ntdll: per-game graphics
+
+Games listed in PORT_METALFX_FILE see an NVIDIA GPU and get DLSS through MetalFX. PORT_GPU names the
+card.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -1140,6 +1140,62 @@ static void port_check_wine_dlls_only( const UNICODE_STRING *nt_name )
+ }
+ 
+ 
++/* Port: whether the program is under steamapps\common\<folder>, for a folder listed in the file that the
++ * environment variable names, one to a line. */
++static BOOL port_game_is_listed( const UNICODE_STRING *nt_name, const char *variable )
++{
++    static const char common[] = "\\steamapps\\common\\";
++    const char *path = getenv( variable );
++    char name[1024], line[256], *folder, *end;
++    BOOL found = FALSE;
++    FILE *file;
++    int len;
++
++    if (!path || !*path) return FALSE;
++    len = ntdll_wcstoumbs( nt_name->Buffer, nt_name->Length / sizeof(WCHAR), name, sizeof(name) - 1, FALSE );
++    if (len <= 0) return FALSE;
++    name[len] = 0;
++    for (folder = name; *folder; folder++) if (*folder == '/') *folder = '\\';
++    if (!(folder = strcasestr( name, common ))) return FALSE;
++    folder += sizeof(common) - 1;
++    if (!(end = strchr( folder, '\\' ))) return FALSE;
++    *end = 0;
++    if (!(file = fopen( path, "r" ))) return FALSE;
++    while (!found && fgets( line, sizeof(line), file ))
++    {
++        line[strcspn( line, "\r\n" )] = 0;
++        found = *line && !strcasecmp( line, folder );
++    }
++    fclose( file );
++    return found;
++}
++
++/* Port: a game listed in PORT_METALFX_FILE sees an NVIDIA GPU, and D3DMetal runs DLSS on MetalFX. */
++static void port_choose_graphics( const UNICODE_STRING *nt_name )
++{
++    /* PORT_GPU is the card to show, "<device id>;<name>". */
++    const char *gpu, *model;
++    char id[16];
++
++    if (!port_game_is_listed( nt_name, "PORT_METALFX_FILE" )) return;
++
++    gpu = getenv( "PORT_GPU" );
++    model = gpu ? strchr( gpu, ';' ) : NULL;
++    setenv( "D3DM_ENABLE_METALFX", "1", 1 );
++    if (model && model - gpu < sizeof(id))
++    {
++        memcpy( id, gpu, model - gpu );
++        id[model - gpu] = 0;
++        setenv( "D3DM_VENDOR_ID", "0x10de", 1 );
++        setenv( "D3DM_DEVICE_ID", id, 1 );
++        setenv( "D3DM_DEVICE_DESCRIPTION", model + 1, 1 );
++        /* Deadlock turns off background shader creation when an NVIDIA card's revision is below 0xA1. */
++        setenv( "D3DM_DEVICE_REVISION", "0xa1", 0 );
++    }
++    fprintf( stderr, "port metalfx: on, as %s\n", model ? model + 1 : "D3DMetal's own card" );
++}
++
++
+ /***********************************************************************
+  *           find_builtin_dll
+  */
+@@ -1463,6 +1519,7 @@ NTSTATUS load_main_exe( UNICODE_STRING *nt_name, USHORT load_machine )
+     if (loadorder == LO_DISABLED) NtTerminateProcess( GetCurrentProcess(), status );
+ 
+     port_check_wine_dlls_only( nt_name );
++    port_choose_graphics( nt_name );
+ 
+     InitializeObjectAttributes( &attr, nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
+     if (!get_nt_and_unix_names( &attr, &true_nt_name, &unix_name, FILE_OPEN, FALSE ))

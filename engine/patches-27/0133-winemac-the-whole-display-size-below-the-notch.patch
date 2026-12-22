@@ -1,0 +1,56 @@
+winemac.drv: offer the whole display size below the notch
+
+A game that had saved that size fell back to the smallest one.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/display.c b/dlls/winemac.drv/display.c
+--- a/dlls/winemac.drv/display.c
++++ b/dlls/winemac.drv/display.c
+@@ -842,6 +842,14 @@ LONG macdrv_ChangeDisplaySettings(LPDEVMODEW displays, LPCWSTR primary_name, HWN
+             size_t width = desc->width, height = port_screen_height(CGMainDisplayID(), desc->width, desc->height);
+             size_t own_width = port_share_pixels(width, 1), own_height = port_share_pixels(height, 1);
+ 
++            /* The whole size, notch included, which a game may have saved: gives all of the screen below the
++             * notch. */
++            if (mode->dmPelsWidth == own_width && mode->dmPelsHeight > own_height &&
++                mode->dmPelsHeight <= port_share_pixels(desc->height, 1))
++            {
++                if (port_mode_pixels(width) != own_width || port_mode_pixels_y(height) != own_height) port_scale_set(1, 1);
++                continue;
++            }
+             if (port_size_fits(mode->dmPelsWidth, mode->dmPelsHeight, own_width, own_height))
+             {
+                 if (mode->dmPelsWidth != port_mode_pixels(width) || mode->dmPelsHeight != port_mode_pixels_y(height))
+@@ -880,7 +888,7 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+     CFArrayRef modes;
+     int original = -1, kept = 0;
+     DEVMODEW own = {0};
+-    size_t own_width = 0, own_height = 0;
++    size_t own_width = 0, own_height = 0, notch_height = 0;
+ 
+     modes = copy_display_modes(display_id, TRUE);
+     if (!modes)
+@@ -918,6 +926,7 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+             size_t height = port_screen_height(display_id, devmodes[i].dmPelsWidth, devmodes[i].dmPelsHeight);
+             if (height != devmodes[i].dmPelsHeight)
+             {
++                notch_height = devmodes[i].dmPelsHeight;
+                 devmodes[i].dmPelsHeight = height;
+                 original = i;
+             }
+@@ -966,6 +975,14 @@ static DEVMODEW *display_get_modes(CGDirectDisplayID display_id, int *modes_coun
+             devmodes[count].dmPelsHeight = port_share_pixels(own_height, port_shares[i]);
+             count++;
+         }
++    /* Port: below the notch, also offer the whole size, for a game that saved it before. */
++    if (own_width && notch_height > own_height && port_uses_spaces() && port_scale_shared() && count + 1 < CFArrayGetCount(modes))
++    {
++        devmodes[count] = own;
++        devmodes[count].dmPelsWidth = port_share_pixels(own_width, 1);
++        devmodes[count].dmPelsHeight = port_share_pixels(notch_height, 1);
++        count++;
++    }
+     if (own_width && port_uses_spaces() && port_scale_shared())
+         for (i = 0; i < ARRAY_SIZE(port_usual_sizes) && count + 1 < CFArrayGetCount(modes); i++)
+         {

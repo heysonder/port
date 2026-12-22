@@ -1,0 +1,28 @@
+ntdll: search WINEDLLPATH before Wine's own folder
+
+Lets D3DMetal, in a folder of its own, replace the built-in Direct3D.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -302,8 +302,7 @@ static void set_dll_path(void)
+     dll_paths = malloc( (count + 2) * sizeof(*dll_paths) );
+     count = 0;
+ 
+-    if (!build_dir) dll_paths[count++] = dll_dir;
+-
++    /* Port: searched before Wine's own directory, so that D3DMetal can replace the built-in Direct3D. */
+     if (path)
+     {
+         path = strdup(path);
+@@ -311,6 +310,8 @@ static void set_dll_path(void)
+         free( path );
+     }
+ 
++    if (!build_dir) dll_paths[count++] = dll_dir;
++
+     for (i = 0; i < count; i++) dll_path_maxlen = max( dll_path_maxlen, strlen(dll_paths[i]) );
+     dll_paths[count] = NULL;
+ }

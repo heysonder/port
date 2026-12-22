@@ -1,0 +1,31 @@
+winemac.drv: going back to the display's own size fills the screen
+
+A game that did so drew into the top left corner.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -2506,7 +2506,8 @@ static CAMetalLayer *port_new_metal_layer(void)
+     {
+         for (NSView* inside in [view subviews])
+         {
+-            if ([inside isKindOfClass:[WineBaseView class]])
++            /* Port: a Metal view follows the size of its parent by itself. */
++            if ([inside isKindOfClass:[WineBaseView class]] && ![inside isKindOfClass:[WineMetalView class]])
+             {
+                 NSRect frame = inside.frame;
+                 frame.origin.x = port_rescaled(frame.origin.x, across);
+@@ -2543,6 +2544,11 @@ static CAMetalLayer *port_new_metal_layer(void)
+             [self setFrameAndWineFrame:[self frameRectForContentRect:frame]];
+             ignore_windowResize = FALSE;
+         }
++        else if (port_space && port_staysBelowNotch() && !enteringFullScreen && !exitingFullScreen)
++        {
++            /* Port: below the notch the window may still have its size in the old pixels. */
++            [self windowDidResize:nil skipSizeMove:TRUE];
++        }
+     }
+ 
+     + (void) port_scaleChangedBy:(double)across down:(double)down

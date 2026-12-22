@@ -1,0 +1,18 @@
+loader: declare microphone use
+
+macOS doesn't ask for permission without it.
+
+Source: Port.
+
+diff --git a/loader/wine_info.plist.in b/loader/wine_info.plist.in
+--- a/loader/wine_info.plist.in
++++ b/loader/wine_info.plist.in
+@@ -26,5 +26,8 @@
+     <string>WineApplication</string>
+     <key>LSUIElement</key>
+     <string>1</string>
++    <!-- Port: without this macOS refuses to ask about the microphone at all. -->
++    <key>NSMicrophoneUsageDescription</key>
++    <string>A Windows game is asking to use the microphone.</string>
+ </dict>
+ </plist>

@@ -1,0 +1,225 @@
+winemac.drv: name programs for macOS, and show Steam once in the Dock
+
+Every program was called "Wine", and Steam's two programs both had an icon.
+
+Source: Port.
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -74,6 +74,32 @@ static NSString* WineLocalizedString(unsigned int stringID)
+ }
+ 
+ 
++/* Port: sets the name macOS shows for this process. There is no public call for this; does nothing if it is
++ * missing. */
++static void port_set_dock_name(void)
++{
++    typedef CFTypeRef (*get_asn_t)(void);
++    typedef OSStatus (*set_item_t)(int, CFTypeRef, CFStringRef, CFStringRef, CFDictionaryRef *);
++    CFBundleRef services;
++    get_asn_t get_asn;
++    set_item_t set_item;
++    CFStringRef *key, name;
++    CFTypeRef asn;
++
++    if (!dock_name[0]) return;
++    if (!(services = CFBundleGetBundleWithIdentifier(CFSTR("com.apple.LaunchServices")))) return;
++    get_asn = (get_asn_t)CFBundleGetFunctionPointerForName(services, CFSTR("_LSGetCurrentApplicationASN"));
++    set_item = (set_item_t)CFBundleGetFunctionPointerForName(services, CFSTR("_LSSetApplicationInformationItem"));
++    key = (CFStringRef *)CFBundleGetDataPointerForName(services, CFSTR("_kLSDisplayNameKey"));
++    if (!get_asn || !set_item || !key || !*key || !(asn = get_asn())) return;
++    if (!(name = CFStringCreateWithCString(NULL, dock_name, kCFStringEncodingUTF8))) return;
++    set_item(-2 /* the current login session */, asn, *key, name, NULL);
++    CFRelease(name);
++}
++
++/* Port: set while port_watchWindows puts the program in the Dock */
++static BOOL port_dock_wanted;
++
+ @implementation WineApplication
+ 
+ @synthesize wineController;
+@@ -232,13 +258,38 @@ static NSString* WineLocalizedString(unsigned int stringID)
+             NSString* title;
+             NSMenuItem* item;
+ 
++            // Port: the program can still show windows and take the keyboard. port_watchWindows decides when it is
++            // in the Dock.
++            if (dock_hidden || (dock_while_shown && !port_dock_wanted))
++            {
++                if (dock_while_shown)
++                    [self port_watchWindows];
++
++                if ([NSApp activationPolicy] == NSApplicationActivationPolicyProhibited)
++                    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++                if (activateIfTransformed)
++                    [self tryToActivateIgnoringOtherApps:YES];
++                return;
++            }
++
++            // Port: set again below, because registering with the Dock can put the bundle's name back.
++            port_set_dock_name();
+             [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++            port_set_dock_name();
++            for (NSNumber* delay in @[@1, @5, @20])
++            {
++                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay.intValue * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
++                    port_set_dock_name();
++                });
++            }
+ 
+             if (activateIfTransformed)
+                 [self tryToActivateIgnoringOtherApps:YES];
+ 
+-            if (!enable_app_nap)
++            static BOOL keptAwake;  // Port: this can run more than once
++            if (!enable_app_nap && !keptAwake)
+             {
++                keptAwake = YES;
+                 [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+                                                                 reason:@"Running Windows program"] retain]; // intentional leak
+             }
+@@ -248,6 +299,7 @@ static NSString* WineLocalizedString(unsigned int stringID)
+             // Application menu
+             submenu = [[[NSMenu alloc] initWithTitle:WineLocalizedString(STRING_MENU_WINE)] autorelease];
+             bundleName = [[NSBundle mainBundle] objectForInfoDictionaryKey:(NSString*)kCFBundleNameKey];
++            if (dock_name[0]) bundleName = [NSString stringWithUTF8String:dock_name];
+ 
+             if ([bundleName length])
+                 title = [NSString stringWithFormat:WineLocalizedString(STRING_MENU_ITEM_HIDE_APPNAME), bundleName];
+@@ -312,6 +364,58 @@ static NSString* WineLocalizedString(unsigned int stringID)
+         }
+     }
+ 
++    /* Port: puts the program in the Dock only while it has a real window. It leaves after three looks without one,
++     * since Steam closes one window just before it opens the next. */
++    - (void) port_watchWindows
++    {
++        static BOOL watching;
++        if (watching) return;
++        watching = YES;
++
++        // macOS won't let another app unhide one that is out of the Dock, so Port asks with this notification.
++        [[NSDistributedNotificationCenter defaultCenter] addObserverForName:@"PortShowSteam" object:nil queue:[NSOperationQueue mainQueue]
++                                                                 usingBlock:^(NSNotification* note){
++            if ([NSApp isHidden])
++                [NSApp unhide:nil];
++            [self tryToActivateIgnoringOtherApps:YES];
++        }];
++
++        NSTimer* timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer* t){
++            static int looksWithout;
++            BOOL inDock = [NSApp activationPolicy] == NSApplicationActivationPolicyRegular;
++            BOOL shown = NO;
++
++            if (![NSApp isHidden])
++            {
++                for (NSWindow* w in [NSApp windows])
++                {
++                    WineWindow* window = (WineWindow*)w;
++                    if (![w isKindOfClass:[WineWindow class]]) continue;
++                    if (![w isVisible] && ![w isMiniaturized]) continue;
++                    // Leave out notices and menus.
++                    if (window.floating || window.preventsAppActivation) continue;
++                    if (NSWidth(w.frame) < 300 || NSHeight(w.frame) < 200) continue;
++                    shown = YES;
++                    break;
++                }
++            }
++
++            if (shown)
++            {
++                looksWithout = 0;
++                if (!inDock)
++                {
++                    port_dock_wanted = YES;
++                    [self transformProcessToForeground:NO];
++                    port_dock_wanted = NO;
++                }
++            }
++            else if (inDock && ++looksWithout >= 3)
++                [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++        }];
++        [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSRunLoopCommonModes];
++    }
++
+     /* Port: lets Port show that a game is quitting. */
+     - (void) port_sayQuitting
+     {
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -119,6 +119,9 @@ extern CFDictionaryRef localized_strings;
+ extern bool retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
++extern char dock_name[256];  /* Port: the program's name for macOS, in UTF-8 */
++extern bool dock_hidden;     /* Port: never in the Dock */
++extern bool dock_while_shown; /* Port: in the Dock only while it has a window */
+ 
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -53,6 +53,9 @@ bool use_precise_scrolling = true;
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ bool retina_enabled = false;
+ bool enable_app_nap = false;
++char dock_name[256] = "";
++bool dock_hidden = false;
++bool dock_while_shown = false;
+ 
+ pthread_key_t macdrv_thread_data_key = 0;
+ UINT64 app_icon_callback = 0;
+@@ -263,6 +266,40 @@ static inline DWORD get_config_key(HKEY defkey, HKEY appkey, const char *name,
+ }
+ 
+ 
++/* Port: names the program for macOS: a game after its Steam folder, anything else after its executable. */
++static void port_name_program(const WCHAR *path, const WCHAR *appname, DWORD len)
++{
++    static const WCHAR steamW[] = {'s','t','e','a','m','.','e','x','e',0};
++    static const WCHAR helperW[] = {'s','t','e','a','m','w','e','b','h','e','l','p','e','r','.','e','x','e',0};
++    static const WCHAR commonW[] = {'\\','s','t','e','a','m','a','p','p','s','\\','c','o','m','m','o','n','\\',0};
++    const WCHAR *start = NULL, *end = NULL, *p;
++    DWORD n = 0;
++    int bytes;
++
++    if (!wcsicmp(appname, helperW))
++        strcpy(dock_name, "Steam");
++    else
++    {
++        for (p = path; p && *p && !start; p++)
++            if (!wcsnicmp(p, commonW, ARRAY_SIZE(commonW) - 1)) start = p + ARRAY_SIZE(commonW) - 1;
++        if (start && (end = wcschr(start, '\\')) && end > start) n = end - start;
++        else
++        {
++            start = appname;
++            n = len;
++            if (n > 4 && appname[n - 4] == '.') n -= 4;
++        }
++        bytes = n ? ntdll_wcstoumbs(start, n, dock_name, sizeof(dock_name) - 1, FALSE) : 0;
++        dock_name[bytes > 0 ? bytes : 0] = 0;
++        if (start == appname && dock_name[0] >= 'a' && dock_name[0] <= 'z') dock_name[0] += 'A' - 'a';
++    }
++
++    /* steam.exe works out of sight; its helper owns every window. Only the helper is shown in the Dock. */
++    dock_hidden = !wcsicmp(appname, steamW);
++    dock_while_shown = !wcsicmp(appname, helperW);
++}
++
++
+ /***********************************************************************
+  *              setup_options
+  *
+@@ -285,6 +322,8 @@ static void setup_options(void)
+     if ((p = wcsrchr(appname, '\\'))) appname = p + 1;
+     len = lstrlenW(appname);
+ 
++    port_name_program(RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer, appname, len);
++
+     if (len && len < MAX_PATH)
+     {
+         HKEY tmpkey;

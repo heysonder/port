@@ -1,0 +1,42 @@
+win32u: Steam games are DPI aware
+
+Games drew at half size on Retina displays.
+
+Source: Port.
+
+diff --git a/dlls/win32u/sysparams.c b/dlls/win32u/sysparams.c
+--- a/dlls/win32u/sysparams.c
++++ b/dlls/win32u/sysparams.c
+@@ -5972,6 +5972,22 @@ static DWORD get_config_key( HKEY defkey, HKEY appkey, const char *name,
+     return ERROR_FILE_NOT_FOUND;
+ }
+ 
++/* Port: whether this program is in Steam's library. */
++static BOOL port_is_steam_game(void)
++{
++    static const WCHAR common[] = {'\\','s','t','e','a','m','a','p','p','s','\\','c','o','m','m','o','n','\\',0};
++    const WCHAR *path = RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer;
++    UINT i, j;
++
++    if (!path) return FALSE;
++    for (i = 0; path[i]; i++)
++    {
++        for (j = 0; common[j] && path[i + j] && RtlDowncaseUnicodeChar( path[i + j] ) == common[j]; j++) ;
++        if (!common[j]) return TRUE;
++    }
++    return FALSE;
++}
++
+ static char *get_app_compat_flags( const WCHAR *appname )
+ {
+     char buffer[4096];
+@@ -6124,6 +6140,9 @@ void sysparams_init(void)
+         if (strstr( app_compat_flags, "HIGHDPIAWARE" )) NtUserSetProcessDpiAwarenessContext( NTUSER_DPI_SYSTEM_AWARE, 0 );
+         if (strstr( app_compat_flags, "DPIUNAWARE" )) NtUserSetProcessDpiAwarenessContext( NTUSER_DPI_UNAWARE, 0 );
+     }
++    /* Port: a game unaware of DPI is told a Retina screen is half its size, and its picture is stretched. */
++    else if (port_is_steam_game())
++        NtUserSetProcessDpiAwarenessContext( NTUSER_DPI_SYSTEM_AWARE, 0 );
+     free( app_compat_flags );
+ }
+ 

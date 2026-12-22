@@ -1,0 +1,20 @@
+explorer: no tray icons in the menu bar when they are turned off
+
+The Mac driver showed them without looking at NoTrayItemsDisplay.
+
+Source: Port.
+
+diff --git a/programs/explorer/systray.c b/programs/explorer/systray.c
+--- a/programs/explorer/systray.c
++++ b/programs/explorer/systray.c
+@@ -909,7 +909,9 @@ static BOOL handle_incoming(HWND hwndSource, COPYDATASTRUCT *cds)
+                                       icon_data, icon_data + cbMaskBits);
+     }
+     /* try forwarding to the display driver first */
+-    if (cds->dwData == NIM_ADD || !(icon = get_icon( nid.hWnd, nid.uID )))
++    /* Port: with NoTrayItemsDisplay set, keep the icon from the display driver, which would show it. */
++    if (cds->dwData != NIM_ADD) icon = get_icon( nid.hWnd, nid.uID );
++    if (!no_tray_items && (cds->dwData == NIM_ADD || !icon))
+     {
+         if ((ret = NtUserMessageCall( hwndSource, WINE_SYSTRAY_NOTIFY_ICON, cds->dwData, 0,
+                                       &nid, NtUserSystemTrayCall, FALSE )) != -1)
