@@ -235,7 +235,7 @@ private struct CheckRow: View {
         Button { withAnimation(.smooth(duration: 0.2)) { isOn.toggle() } } label: {
             HStack(alignment: .top, spacing: 12) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isOn ? AnyShapeStyle(Iridium.sheen) : AnyShapeStyle(Theme.raised))
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(isOn ? AnyShapeStyle(Color.white) : AnyShapeStyle(Theme.raised))
                     RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white.opacity(isOn ? 0 : 0.14))
                     Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.black.opacity(0.8))
                         .scaleEffect(isOn ? 1 : 0.5).opacity(isOn ? 1 : 0)
