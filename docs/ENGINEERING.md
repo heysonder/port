@@ -105,7 +105,10 @@ The app is Swift and SwiftUI, and is the only part most people see.
 - **Mods** (`Mods`, `ModRules`). A game Port has rules for has a Mods entry on its page, and takes mods dropped there.
   Each game's rules are a type of their own, listed in `ModGames`; Deadlock's (`DeadlockMods`) copies `.vpk` files into
   `game/citadel/addons` and lists that folder in `gameinfo.gi` with lines marked as Port's (`GameInfo`). An update of
-  the game can undo that, so Port looks again whenever it looks at the library. Nothing in a download is ever run.
+  the game can undo that, so Port looks again whenever it looks at the library. Games whose mods are loose files share
+  `PlacedMods`, with a `ModLayout` each for where files go; it keeps a list in `port-mods.json` in the game's folder,
+  never replaces a file that is there, and refuses mods that need a loader (SKSE, UE4SS and so on). Nothing in a
+  download is ever run.
 - **Updates** (`Updater`). Port asks GitHub for the latest release and checks its signature before installing it.
 
 ## 7. The add-on beside each game

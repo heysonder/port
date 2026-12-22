@@ -6,6 +6,7 @@ import Foundation
 struct DeadlockMods: ModRules {
     let game = 1422450
     let accepts = "A .vpk file, or the .zip, .7z or .rar it came in"
+    let kinds: Set<String> = ["vpk"]
 
     private static let offEnding = ".off"
     private static let recordName = "port-mods.json"
@@ -92,7 +93,7 @@ struct DeadlockMods: ModRules {
     // MARK: Changing it
 
     func add(_ file: URL, to folder: URL) throws {
-        let package = try ModPackage(file, kind: "vpk")
+        let package = try ModPackage(file, kinds: kinds)
         defer { package.cleanUp() }
         // A package can come in parts: skin_dir.vpk lists what is in skin_000.vpk, skin_001.vpk and so on.
         let parts = package.files.filter { partNumber($0) != nil }

@@ -48,6 +48,7 @@ struct ModsPanel: View {
             Image(systemName: "square.and.arrow.down").font(.system(size: 24)).foregroundStyle(Theme.dim)
             Text("No mods yet").font(.system(size: 13.5, weight: .medium))
             Text(ModGames.rules(for: game.id)?.accepts ?? "").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 420)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 44)
         .overlay { RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5])) }
@@ -84,7 +85,7 @@ struct ModsPanel: View {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true   // Safari unpacks a .zip as it downloads it
-        panel.allowedContentTypes = (Array(ModPackage.archives) + ["vpk"]).compactMap { UTType(filenameExtension: $0) } + [.folder]
+        panel.allowedContentTypes = ModPackage.archives.union(ModGames.rules(for: game.id)?.kinds ?? []).compactMap { UTType(filenameExtension: $0) } + [.folder]
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         panel.message = "Choose a mod for \(game.name)"
         panel.prompt = "Add"

@@ -14,7 +14,8 @@ struct Mod: Identifiable, Hashable, Sendable {
 }
 
 /// How one game takes mods: which files, where they go, and what has to be told about them. Games have nothing in
-/// common here, so each has rules of its own. Another game is a new type, and a line in `all`.
+/// common here, so each has rules of its own. A game that only
+/// wants files in the right folder is a line in `PlacedMods.all`; any other is a new type, and a line in `ModGames`.
 ///
 /// Everything here reads and writes files and is meant to be called off the main thread, with the game closed.
 protocol ModRules: Sendable {
@@ -22,6 +23,8 @@ protocol ModRules: Sendable {
     var game: Int { get }
     /// What can be added, for the person choosing a file.
     var accepts: String { get }
+    /// The endings of the files that can be added by themselves, besides archives and folders.
+    var kinds: Set<String> { get }
     /// `folder` is the game's install folder, in each of these.
     func mods(in folder: URL) -> [Mod]
     /// Adds what is in a file the person downloaded, or in a folder it was unpacked to.
@@ -33,7 +36,7 @@ protocol ModRules: Sendable {
 }
 
 enum ModGames {
-    private static let all: [any ModRules] = [DeadlockMods()]
+    private static let all: [any ModRules] = [DeadlockMods()] + PlacedMods.all
 
     /// Nil for a game Port has no rules for.
     static func rules(for game: Int) -> (any ModRules)? { all.first { $0.game == game } }
