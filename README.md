@@ -16,6 +16,10 @@
   <a href="https://github.com/heysonder/port/releases">Releases</a>
 </p>
 
+<p align="center">
+  <a href="https://www.cmf.sh/port/trailer"><img src="docs/images/trailer.png" alt="Watch Port's trailer"></a>
+</p>
+
 ## Overview
 
 Port is a Mac app for the Windows games in your Steam library. Sign in, pick a game and press Play. There's no
