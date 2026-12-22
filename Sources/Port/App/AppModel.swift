@@ -72,6 +72,8 @@ final class AppModel {
     private var didTidy = false
     /// When each game that Steam has no record of was first found missing.
     private var missingSince: [Int: Date] = [:]
+    /// Games seen on their way here, for the sound when they are done.
+    private var installing: Set<Int> = []
     /// The games that last had their shortcuts made, so that happens only when the list changes.
     private var shortcutState: [String]?
     /// Goes up when game icons were made again, for the lists that show them.
@@ -355,6 +357,7 @@ final class AppModel {
         cloudQuestions = aboutCloud
         let found = keepingBrieflyMissing(scanned)
         if found != games {
+            soundFinishedDownloads(found)
             games = found
             let ids = found.map(\.id)   // so that pressing Play doesn't have to wait for Steam's cache to be read
             Task.detached(priority: .utility) { ids.forEach { _ = Agreements.all(for: $0) } }
@@ -415,6 +418,18 @@ final class AppModel {
         }
         guard !kept.isEmpty else { return scanned }
         return (scanned + kept).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// Plays a sound when a game that was still being installed is all here. One that finished while Port was closed
+    /// says nothing, and neither does an update of a game that was already installed.
+    private func soundFinishedDownloads(_ found: [Game]) {
+        // Two looks at the library can overlap and the older one land last; a game that was here a moment ago isn't new.
+        let here = Set(games.filter(\.isInstalled).map(\.id))
+        let finished = found.filter { $0.isInstalled && !$0.isUpdating && installing.contains($0.id) }
+        installing.formIntersection(found.map(\.id))   // an install that was called off
+        installing.subtract(finished.map(\.id))
+        installing.formUnion(found.filter { !$0.isInstalled && !here.contains($0.id) }.map(\.id))
+        if !finished.isEmpty { NSSound(named: "Glass")?.play() }
     }
 
     /// Keeps Discord's status in step with what is being played.
@@ -1172,6 +1187,7 @@ final class AppModel {
         games = []
         catalog = nil
         missingSince = [:]
+        installing = []   // a game half here in one engine can be whole in the other
         viewing = nil
         isDiscovering = false
         (engineIsRunning, steamIsRunning, serverPid, doorIsOpen) = (false, false, nil, false)
