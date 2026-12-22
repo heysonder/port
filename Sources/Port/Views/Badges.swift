@@ -22,7 +22,7 @@ struct Badge: Identifiable, Hashable {
         (["PvP", "Online PvP", "LAN PvP", "Shared/Split Screen PvP"], Badge(name: "PvP", symbol: "scope",
                meaning: "Player versus player: you compete against real people instead of the computer.")),
         (["Cross-Platform Multiplayer"], Badge(name: "Cross-play", symbol: "arrow.left.arrow.right",
-               meaning: "You can play with people who have the game on other systems, such as a console.")),
+               meaning: "You can play with people who have the game on another kind of computer, such as Windows and Linux. For some games that includes consoles.")),
         (["Full controller support", "Partial Controller Support", "DualSense Controller Support", "Xbox Controller Support"],
          Badge(name: "Controller", symbol: "gamecontroller.fill",
                meaning: "It works with a game controller. Some games still need a mouse and keyboard for a few things, such as menus.")),
