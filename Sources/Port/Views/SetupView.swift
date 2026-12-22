@@ -37,7 +37,7 @@ struct SetupView: View {
     private let clear = AnyView(Color.clear)
     private var isOn27: Bool { model.engineInUse == .iridium27 }
     /// Over the title while Iridium 27 is being set up.
-    private var engineIcon: AnyView? { isOn27 ? AnyView(IridiumIcon(side: 56)) : nil }
+    private var engineIcon: AnyView? { isOn27 ? AnyView(PortMeetsIridium(icon: model.settings.appIcon)) : nil }
 
     /// After Iridium 27 couldn't be set up. If something of it still runs, Port stops that first and changes over then.
     private func useIridium26() {
@@ -275,6 +275,49 @@ private struct IridiumIcon: View {
         if let logo = Iridium.logo {
             Image(nsImage: logo).resizable().interpolation(.high).frame(width: side, height: side).accessibilityHidden(true)
         }
+    }
+}
+
+/// Port's icon, as it was chosen, and an arrow to Iridium 27's.
+private struct PortMeetsIridium: View {
+    let icon: AppIcon
+
+    var body: some View {
+        HStack(spacing: 14) {
+            IconTile(icon: icon, side: 56).padding(-4)   // without its room for the ring of a chosen one
+            PixelArrow()
+            IridiumIcon(side: 56)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// An arrow of square pixels, like Iridium's icon, in its pale colours. A glint runs through it, a column at a time.
+private struct PixelArrow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let rows = ["......#...", ".......#..", "........#.", "##########", "........#.", ".......#..", "......#..."].map(Array.init)
+    private static let pixel: CGFloat = 2.5
+    /// The columns, and the pause before the next glint.
+    private static let steps = 10 + 9
+
+    var body: some View {
+        let width = CGFloat(Self.rows[0].count) * Self.pixel, height = CGFloat(Self.rows.count) * Self.pixel
+        TimelineView(.animation(minimumInterval: 0.08, paused: reduceMotion)) { time in
+            let glint = reduceMotion ? nil : Int(time.date.timeIntervalSinceReferenceDate / 0.08) % Self.steps
+            Iridium.sheen.mask {
+                Canvas { context, _ in
+                    for (y, row) in Self.rows.enumerated() {
+                        for (x, mark) in row.enumerated() where mark == "#" {
+                            let behind = glint.map { $0 - x } ?? 0
+                            let light = (0...3).contains(behind) ? 1 - Double(behind) * 0.12 : 0.6
+                            context.fill(Path(CGRect(x: CGFloat(x) * Self.pixel, y: CGFloat(y) * Self.pixel, width: Self.pixel, height: Self.pixel)),
+                                         with: .color(.white.opacity(light)))
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: width, height: height)
     }
 }
 

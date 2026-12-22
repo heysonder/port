@@ -18,6 +18,7 @@ final class SetupStage {
         guard self.window !== window else { return }
         end()
         self.window = window
+        SetupMusic.shared.hasEnded = false
         let center = NotificationCenter.default
         let changes: [(Notification.Name, Any?)] = [
             (NSApplication.didBecomeActiveNotification, nil), (NSApplication.didResignActiveNotification, nil),
@@ -39,6 +40,7 @@ final class SetupStage {
 
     func set(music: Bool) {
         wantsMusic = music
+        if !music { SetupMusic.shared.hush() }
         update()
     }
 
@@ -92,11 +94,16 @@ final class SetupMusic {
     static let shared = SetupMusic()
     private var isPlaying = false
     private var player: AVAudioPlayer?
+    private var started = Date.distantPast
+    private var ending: AVAudioPlayer?
+    private var leaving: NSObjectProtocol?
+    /// The ending has been played, and the pages still on their way out mustn't bring the music back.
+    fileprivate(set) var hasEnded = false
     /// Goes up with every change, so that a fade that has been overtaken doesn't stop the player.
     private var change = 0
 
     func play(_ plays: Bool, fadingOver fade: Double) {
-        guard plays != isPlaying else { return }
+        guard plays != isPlaying, !(plays && hasEnded) else { return }
         isPlaying = plays
         change += 1
         let change = change
@@ -106,6 +113,7 @@ final class SetupMusic {
                 player?.numberOfLoops = -1   // it begins and ends in silence, so there is no seam to hear
                 player?.volume = 0
             }
+            started = .now
             player?.play()
             player?.setVolume(1, fadeDuration: fade)
         } else {
@@ -115,6 +123,30 @@ final class SetupMusic {
                 if self.change == change { player?.pause() }
             }
         }
+    }
+
+    /// Setup is done: the music fades into a chord of its own, with two soft notes going up. The second lands 1.1
+    /// seconds in, as the next page comes up. The pages don't wait for it, and it doesn't stop for a click on the next one. Silent when
+    /// the music is, because it is turned off or another app is in front.
+    func end() {
+        guard isPlaying, let player else { return }
+        hasEnded = true
+        // The music is in C until the chord that leads into Dawn, at 2:03, and in D from there.
+        let key = player.currentTime.truncatingRemainder(dividingBy: player.duration) < 123 ? "c" : "d"
+        ending = Bundle.main.url(forResource: "music-setup-end-\(key)", withExtension: "mp3").flatMap { try? AVAudioPlayer(contentsOf: $0) }
+        ending?.volume = Float(min(1, max(0.3, Date.now.timeIntervalSince(started) / 3)))   // no louder than music that is still coming in
+        ending?.play()
+        play(false, fadingOver: 2.2)
+        leaving = leaving ?? NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { SetupMusic.shared.hush() }
+        }
+    }
+
+    /// Cuts the ending short, softly.
+    func hush() {
+        guard hasEnded, ending?.isPlaying == true else { return }
+        ending?.setVolume(0, fadeDuration: 0.6)
+        player?.setVolume(0, fadeDuration: 0.6)
     }
 }
 

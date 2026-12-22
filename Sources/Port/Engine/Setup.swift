@@ -89,7 +89,10 @@ final class SetupModel {
         failure = nil
         Task {
             await run()
-            if failure == nil { try? await Task.sleep(for: .seconds(1)) }
+            if failure == nil {
+                SetupMusic.shared.end()
+                try? await Task.sleep(for: .seconds(1))
+            }
             withAnimation(.easeOut(duration: 0.4)) { isOnScreen = false }
         }
     }
