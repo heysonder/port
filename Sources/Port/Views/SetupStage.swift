@@ -288,32 +288,31 @@ private struct MusicButton: View {
 
     var body: some View {
         let isOn = model.settings.setupMusic
-        Button { withAnimation(.snappy(duration: 0.3)) { model.settings.setupMusic.toggle() } } label: {
+        // Nothing moves and the size stays, on or off: only the picture and the brightness change, at once.
+        Button { model.settings.setupMusic.toggle() } label: {
             HStack(spacing: 7) {
-                Image(systemName: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(isOn ? 0.92 : 0.55)).frame(width: 17)
-                    .contentTransition(.symbolEffect(.replace))
-                Text(isOn ? "Music" : "Music Off").font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(isOn ? 0.92 : 0.55)).fixedSize()
+                Image(systemName: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 11.5, weight: .medium)).frame(width: 17)
+                Text("Music").font(.system(size: 12, weight: .medium)).fixedSize()
             }
+            .foregroundStyle(.white.opacity((isOn ? 0.9 : 0.5) + (isHovered ? 0.1 : 0)))
             .padding(.horizontal, 14).frame(height: 32)
-            .background(.white.opacity(isHovered ? 0.12 : 0.03), in: Capsule())
-            .background(.ultraThinMaterial, in: Capsule())
             .contentShape(Capsule())
+            .modifier(ClearGlass())
         }
         .buttonStyle(.plain)
-        .onHover { over in withAnimation(.easeOut(duration: 0.15)) { isHovered = over } }
+        .onHover { isHovered = $0 }
         .help(isOn ? "Turn the music off" : "Turn the music on")
         .accessibilityLabel(isOn ? "Turn the music off" : "Turn the music on")
     }
 }
 
-/// Coming into focus, as pictures do when they have loaded (`Picture`).
-private struct Focus: ViewModifier {
-    let blur: CGFloat
-    func body(content: Content) -> some View { content.blur(radius: blur).opacity(blur > 0 ? 0 : 1) }
-}
-
-extension AnyTransition {
-    static var focus: AnyTransition { .modifier(active: Focus(blur: 20), identity: Focus(blur: 0)) }
+/// The clearest Liquid Glass, which bends what is behind it, or a frosted capsule before macOS 26.
+private struct ClearGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.clear, in: Capsule())
+        } else {
+            content.background(.ultraThinMaterial, in: Capsule())
+        }
+    }
 }

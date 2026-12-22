@@ -3,7 +3,6 @@ import SwiftUI
 /// First run: a few choices, then one progress bar for the whole setup.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isChoosing = Self.previewsChoices
     /// The page that asks which engine to set up, when this Mac can have Iridium 27.
     @State private var isPickingEngine = Self.previewsEngines
@@ -22,7 +21,7 @@ struct SetupView: View {
                 else if isChoosing { choices }
                 else { start }
             }
-            .transition(reduceMotion ? .opacity : .focus)
+            .transition(.opacity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {   // the covers are drawn once, behind every page
