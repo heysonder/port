@@ -10,6 +10,8 @@ struct PlacedMods: ModRules {
     let accepts: String
     let layout: ModLayout
     var kinds: Set<String> { layout.kinds }
+    /// GameBanana's button for these games, where it has one, is for a mod manager of their own.
+    let linkScheme: String? = nil
 
     static let all = [
         PlacedMods(game: 489830, accepts: "A .zip, .7z or .rar for Skyrim Special Edition. Mods that need SKSE won’t work yet.", layout: .skyrim),
@@ -63,14 +65,14 @@ struct PlacedMods: ModRules {
 
     // MARK: Changing it
 
-    func add(_ file: URL, to folder: URL) throws {
+    func add(_ file: URL, named known: String?, to folder: URL) throws {
         let package = try ModPackage(file, kinds: kinds)
         defer { package.cleanUp() }
         let files = try layout.place(package)
-        let name = title(package.name), paths = files.keys.sorted()
+        let name = known ?? title(package.name), paths = files.keys.sorted()
         // Forgets what was deleted in Finder, so that it doesn't count as being here.
-        let known = Set(mods(in: folder).map(\.id))
-        var notes = try self.notes(folder).filter { known.contains($0.key) }
+        let present = Set(mods(in: folder).map(\.id))
+        var notes = try self.notes(folder).filter { present.contains($0.key) }
         let size = files.values.reduce(Int64(0)) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
         if notes.values.contains(where: { $0.name == name && $0.size == size && $0.files == paths }) { throw ModProblem("“\(name)” is already here.") }
         try checkRoom(for: paths, named: name, notes, folder)

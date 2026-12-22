@@ -7,6 +7,7 @@ struct DeadlockMods: ModRules {
     let game = 1422450
     let accepts = "A .vpk file, or the .zip, .7z or .rar it came in"
     let kinds: Set<String> = ["vpk"]
+    let linkScheme: String? = "deadlock-mod-manager"
 
     private static let offEnding = ".off"
     private static let recordName = "port-mods.json"
@@ -92,7 +93,7 @@ struct DeadlockMods: ModRules {
 
     // MARK: Changing it
 
-    func add(_ file: URL, to folder: URL) throws {
+    func add(_ file: URL, named name: String?, to folder: URL) throws {
         let package = try ModPackage(file, kinds: kinds)
         defer { package.cleanUp() }
         // A package can come in parts: skin_dir.vpk lists what is in skin_000.vpk, skin_001.vpk and so on.
@@ -117,7 +118,7 @@ struct DeadlockMods: ModRules {
         do {
             var notes = self.notes(folder).filter { taken.contains($0.key) }   // and forgets what was deleted in Finder
             for (id, main) in zip(free, mains) {
-                let title = self.title(main, in: package, isAlone: mains.count == 1)
+                let title = self.title(main, in: package, named: name, isAlone: mains.count == 1)
                 if notes.values.contains(where: { $0.name == title && $0.size == size(main) }) { throw ModProblem("“\(title)” is already here.") }
                 let copy = { (from: URL, ending: String) in
                     let to = addons(folder).appendingPathComponent("\(id)_\(ending).vpk")
@@ -194,7 +195,8 @@ struct DeadlockMods: ModRules {
     }
 
     /// The file's own name, unless that is only a number; then the download's, with the folder it was in when there are several.
-    private func title(_ main: URL, in package: ModPackage, isAlone: Bool) -> String {
+    private func title(_ main: URL, in package: ModPackage, named name: String?, isAlone: Bool) -> String {
+        if let name { return isAlone ? name : "\(name): \(title(main, in: package, named: nil, isAlone: false))" }
         var own = main.deletingPathExtension().lastPathComponent
         if own.lowercased().hasSuffix("_dir") { own = String(own.dropLast(4)) }
         if own.range(of: #"^pak\d+$"#, options: [.regularExpression, .caseInsensitive]) != nil {

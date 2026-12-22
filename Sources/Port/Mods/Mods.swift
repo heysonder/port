@@ -8,6 +8,8 @@ final class Mods {
     private(set) var found: [Int: [Mod]] = [:]
     /// The game whose mods are being changed.
     private(set) var changing: Int?
+    /// How much of a mod has arrived from GameBanana, from 0 to 1.
+    private(set) var arriving: Double?
     /// What went wrong with the last change, shown where it was made.
     var problem: String?
 
@@ -26,10 +28,10 @@ final class Mods {
     }
 
     /// Adds each file, going on to the next when one can't be.
-    func add(_ files: [URL], to game: Game) async {
+    func add(_ files: [URL], named name: String? = nil, to game: Game) async {
         await change(game) { rules in
             var problems: [String] = []
-            for file in files { do { try rules.add(file, to: game.folder) } catch { problems.append(error.localizedDescription) } }
+            for file in files { do { try rules.add(file, named: name, to: game.folder) } catch { problems.append(error.localizedDescription) } }
             if !problems.isEmpty { throw ModProblem(problems.joined(separator: "\n")) }
         }
     }
@@ -38,7 +40,8 @@ final class Mods {
     func remove(_ mod: Mod, from game: Game) async { await change(game) { try $0.remove(mod, from: game.folder) } }
 
     private func change(_ game: Game, _ work: @escaping @Sendable (any ModRules) throws -> Void) async {
-        guard changing == nil, let rules = ModGames.rules(for: game.id) else { return }
+        guard let rules = ModGames.rules(for: game.id) else { return }
+        while changing != nil { try? await Task.sleep(for: .milliseconds(200)) }   // one after the other
         changing = game.id
         problem = nil
         problem = await Task.detached { () -> String? in
@@ -46,6 +49,19 @@ final class Mods {
         }.value
         await look(at: game)
         changing = nil
+    }
+
+    /// Nil when it couldn't be had, with `problem` saying why.
+    func fetch(_ link: ModLink) async -> GameBanana.Download? {
+        while arriving != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        (arriving, problem) = (0, nil)
+        defer { arriving = nil }
+        do {
+            return try await GameBanana.fetch(link) { done in Task { @MainActor in if self.arriving != nil { self.arriving = done } } }
+        } catch {
+            problem = "The mod couldn’t be downloaded. \(error.localizedDescription)"
+            return nil
+        }
     }
 
     /// Puts back what an update of a game undid. Called with the games that are on this Mac and at rest, each time Port

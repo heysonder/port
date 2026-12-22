@@ -109,6 +109,7 @@ The app is Swift and SwiftUI, and is the only part most people see.
   `PlacedMods`, with a `ModLayout` each for where files go; it keeps a list in `port-mods.json` in the game's folder,
   never replaces a file that is there, and refuses mods that need a loader (SKSE, UE4SS and so on). Nothing in a
   download is ever run.
+  GameBanana's 1-Click Install button opens a link meant for the game's mod manager, which Port answers to (`ModLink`).
 - **Updates** (`Updater`). Port asks GitHub for the latest release and checks its signature before installing it.
 
 ## 7. The add-on beside each game

@@ -28,6 +28,14 @@
 				<string>sh.cmf.port</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>GameBanana 1-Click Install for Deadlock</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>deadlock-mod-manager</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
