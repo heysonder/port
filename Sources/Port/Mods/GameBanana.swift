@@ -36,7 +36,8 @@ enum GameBanana {
         let (arrived, response) = try await download(URL(string: "https://gamebanana.com/mmdl/\(link.file)")!, progress)
         let folder = arrived.deletingLastPathComponent()
         let host = response.url?.host?.lowercased() ?? ""
-        guard (response as? HTTPURLResponse)?.statusCode == 200, response.url?.scheme == "https", host == "gamebanana.com" || host.hasSuffix(".gamebanana.com") else {
+        // For a file that has been taken down it sends a page saying so, sometimes as if all were well.
+        guard (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType != "text/html", response.url?.scheme == "https", host == "gamebanana.com" || host.hasSuffix(".gamebanana.com") else {
             try? FileManager.default.removeItem(at: folder)
             throw ModProblem("GameBanana didn’t have that file. Download it from the mod’s page and drop it here instead.")
         }
