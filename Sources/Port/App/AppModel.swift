@@ -758,7 +758,11 @@ final class AppModel {
                 states[game.id] = nil
                 return
             }
-            if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }   // this launch is what starts Steam
+            // This launch is what starts Steam. After a restart, `engineIsRunning` can't say so: a look at what is running
+            // that began before the old Steam was gone may have set it again. The new Steam was then taken for one opened
+            // by hand, and its window came up over the game a minute later.
+            if restart { engineIsRunning = false; steamIsRunning = false }
+            if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }
             let arguments = (quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments + displayArguments(for: game)
             if engineIsRunning { askedOfRunningSteam[game.id] = arguments }
             startedWith[game.id] = arguments
