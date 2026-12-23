@@ -160,9 +160,21 @@ private struct GameSettings: View {
         @Bindable var model = model
         Form {
             Section {
-                Toggle(isOn: $model.settings.frameRateCounter) {
+                if EngineKind.active != .iridium27 {   // only Iridium 27 has Port's own counter
+                    Toggle(isOn: $model.settings.frameRateCounter) {
+                        Text("FPS counter")
+                        Text("A small readout in the top-left corner of games.")
+                    }
+                } else {
+                Picker(selection: Binding<FrameRateStyle?>(
+                    get: { model.settings.frameRateCounter ? model.settings.frameRateStyle : nil },
+                    set: { model.settings.frameRateCounter = $0 != nil; if let style = $0 { model.settings.frameRateStyle = style } })) {
+                    Text("Off").tag(FrameRateStyle?.none)
+                    ForEach(FrameRateStyle.allCases, id: \.self) { Text($0.title).tag(FrameRateStyle?.some($0)) }
+                } label: {
                     Text("FPS counter")
-                    Text("A small readout in the top-left corner of games.")
+                    Text("A small readout in the top-left corner of games. Port's is a bare number; Apple's is the Metal overlay.")
+                }
                 }
                 Toggle(isOn: Binding(get: { model.settings.retina }, set: { model.setRetina($0) })) {
                     Text("Full Retina resolution")

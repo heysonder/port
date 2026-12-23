@@ -40,6 +40,21 @@ extension Settings {
     }
 }
 
+/// What draws the FPS counter.
+enum FrameRateStyle: String, Codable, CaseIterable {
+    /// Port's own: a bare number drawn into the game's frames by the add-on (engine/companion/counter.m).
+    case port
+    /// Apple's Metal overlay, cut down to its frame rate. It also writes frame times to the log (scripts/dev/fps.sh).
+    case metal
+
+    var title: String {
+        switch self {
+        case .port: "Port's"
+        case .metal: "Apple's Metal overlay"
+        }
+    }
+}
+
 /// What a game that fills the screen gets.
 enum FullScreen: String, Codable, CaseIterable {
     /// A full-screen space of its own, over the whole display.
@@ -86,6 +101,8 @@ struct Settings: Codable, Equatable {
     var closeSteamWhenIdle = false
     /// A small FPS readout in the top-left corner of games.
     var frameRateCounter = false
+    /// Which counter that is.
+    var frameRateStyle = FrameRateStyle.port
     /// Note in the log what a game was doing each time it froze.
     var recordsFreezes = false
     /// What Home shows under your games.
@@ -144,6 +161,7 @@ struct Settings: Codable, Equatable {
         keepSteamInBackground = (try? values.decode(Bool.self, forKey: .keepSteamInBackground)) ?? true
         closeSteamWhenIdle = (try? values.decode(Bool.self, forKey: .closeSteamWhenIdle)) ?? false
         frameRateCounter = (try? values.decode(Bool.self, forKey: .frameRateCounter)) ?? false
+        frameRateStyle = (try? values.decode(FrameRateStyle.self, forKey: .frameRateStyle)) ?? .port
         recordsFreezes = (try? values.decode(Bool.self, forKey: .recordsFreezes)) ?? frameRateCounter   // once one setting
         showsThisWeek = (try? values.decode(Bool.self, forKey: .showsThisWeek)) ?? true
         showsAchievements = (try? values.decode(Bool.self, forKey: .showsAchievements)) ?? true

@@ -37,13 +37,14 @@ enum Engine {
     /// - Parameters:
     ///   - maintenance: for commands that set up the cellar. It stops Wine offering to download
     ///     Mono and Gecko, which would wait on a dialog nobody can see.
-    ///   - frameRateCounter: turns on Apple's Metal overlay, cut down to a small FPS readout in the top-left corner.
-    ///     It also writes each second's frame times to the log, for looking into a slow game afterwards.
+    ///   - frameRateCounter: has the add-on draw the frame rate into a game's frames, small, in the top-left corner
+    ///     (engine/companion/counter.m), or turns on Apple's Metal overlay instead, as `frameRateStyle` says. Only Iridium 27 has Port's own; the others
+    ///     always get Apple's.
     ///   - recordsFreezes: has games note in the log what was going on whenever no new frame came for a while.
     ///   - fullScreen: whether a game that fills the screen gets a space of its own.
-    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, renderScale: Double = 1, session: String? = nil, hidden: Bool = false) -> [String: String] {
+    static func environment(maintenance: Bool = false, frameRateCounter: Bool = false, frameRateStyle: FrameRateStyle = .port, recordsFreezes: Bool = false, fullScreen: FullScreen = .desktop, renderScale: Double = 1, session: String? = nil, hidden: Bool = false) -> [String: String] {
         if EngineKind.active == .iridium27 {
-            return environment27(maintenance: maintenance, frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session, hidden: hidden)
+            return environment27(maintenance: maintenance, frameRateCounter: frameRateCounter, frameRateStyle: frameRateStyle, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session, hidden: hidden)
         }
         var env = ProcessInfo.processInfo.environment
         let d3dmetal = Paths.d3dmetal
@@ -67,15 +68,7 @@ enum Engine {
             d3dmetal.appendingPathComponent("external").path,
             "/usr/lib",
         ].joined(separator: ":")
-        if frameRateCounter {
-            env["MTL_HUD_ENABLED"] = "1"
-            env["MTL_HUD_ELEMENTS"] = "fps"
-            env["MTL_HUD_ALIGNMENT"] = "topleft"
-            env["MTL_HUD_SCALE"] = "0.1"     // the overlay never goes narrower than 300 pixels
-            env["MTL_HUD_OPACITY"] = "0.8"
-            env["MTL_HUD_LOG_ENABLED"] = "1"
-            env["MTL_HUD_LOG_SHADER_ENABLED"] = "1"     // and each shader as it is built, to see whether a freeze was waiting for one
-        }
+        if frameRateCounter { env.merge(frameRateReadout(.metal)) { $1 } }   // Port's own counter has only been tried on Iridium 27
         if maintenance || hidden, let companion = Paths.companion {   // nothing Port does by itself puts a window up
             env["DYLD_INSERT_LIBRARIES"] = companion.path
             env["PORT_HIDE_WINDOWS"] = "1"
@@ -107,12 +100,32 @@ enum Engine {
         return env
     }
 
+    /// What shows the frame rate: Port's own counter, or Apple's Metal overlay, cut down to a small readout in the same
+    /// corner. That one also writes each second's frame times to the log, which scripts/dev/fps.sh reads. The defaults
+    /// `frameRateGraph` and `frameRateSmall` change how Port's own looks.
+    private static func frameRateReadout(_ style: FrameRateStyle) -> [String: String] {
+        let defaults = UserDefaults.standard
+        guard style == .metal else {
+            let options = [("frameRateGraph", "graph"), ("frameRateSmall", "small")].filter { defaults.bool(forKey: $0.0) }.map { $0.1 }
+            return ["PORT_FPS_COUNTER": options.isEmpty ? "1" : options.joined(separator: ",")]
+        }
+        return [
+            "MTL_HUD_ENABLED": "1",
+            "MTL_HUD_ELEMENTS": "fps",
+            "MTL_HUD_ALIGNMENT": "topleft",
+            "MTL_HUD_SCALE": "0.1",     // the overlay never goes narrower than 300 pixels
+            "MTL_HUD_OPACITY": "0.8",
+            "MTL_HUD_LOG_ENABLED": "1",
+            "MTL_HUD_LOG_SHADER_ENABLED": "1",     // and each shader as it is built, to see whether a freeze was waiting for one
+        ]
+    }
+
     /// Iridium 27's environment: what Iridium 26's does, for an engine that has D3DMetal 4 built in, Apple's
     /// translator for Intel code and no Rosetta. Left out: the second D3DMetal (there is only D3DMetal 4) and
     /// Classic's window files (Port 1.1's, for Intel). The game resolution and session are patch 0127, motion blur
     /// and competitive mode patch 0128 (engine/work/native/port-patches/PORTING.md).
     /// See engine/work/native/steam-ir.sh, the script this was first worked out in.
-    private static func environment27(maintenance: Bool, frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double, session: String?, hidden: Bool) -> [String: String] {
+    private static func environment27(maintenance: Bool, frameRateCounter: Bool, frameRateStyle: FrameRateStyle, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double, session: String?, hidden: Bool) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
         let engine = Paths.engine
         env["WINEPREFIX"] = Paths.cellar.path
@@ -150,15 +163,7 @@ enum Engine {
         // Deadlock turns off building shaders in the background when an NVIDIA card's revision is below 0xA1.
         // Patch 0107 sets it too, for the games it names a card for; this covers D3DMetal's own card in the rest.
         env["D3DM_DEVICE_REVISION"] = "0xa1"
-        if frameRateCounter {
-            env["MTL_HUD_ENABLED"] = "1"
-            env["MTL_HUD_ELEMENTS"] = "fps"
-            env["MTL_HUD_ALIGNMENT"] = "topleft"
-            env["MTL_HUD_SCALE"] = "0.1"
-            env["MTL_HUD_OPACITY"] = "0.8"
-            env["MTL_HUD_LOG_ENABLED"] = "1"
-            env["MTL_HUD_LOG_SHADER_ENABLED"] = "1"
-        }
+        if frameRateCounter { env.merge(frameRateReadout(frameRateStyle)) { $1 } }
         // The add-on hides what Port runs by itself. For a game it gives the game its identity for the Games app
         // (found from the game's command line, as Wine 12 has no Dock-named copies of the loader), its icon, the
         // play rating and the freeze log.

@@ -117,6 +117,9 @@ static _Atomic unsigned paces[PACES];   // how many frames took how long, in qua
 // where it had been drawing 135. So it is done only when asked for (a file named pace-shown beside Port's other
 // settings), and the line a minute is otherwise made from the gaps between frames drawn.
 static bool detailed, askShown;
+static const char *counter;   // PORT_FPS_COUNTER: draw the frame rate into the game's frames (counter.m)
+void startCounter(const char *options);
+void countFrame(id drawable, double at, double gap);
 static _Atomic double lastShown;
 static _Atomic unsigned shown[PACES], dropped, drawn[PACES];
 
@@ -151,8 +154,11 @@ static void reportPace(_Atomic unsigned *from, const char *what, unsigned lost)
             ({ unsigned n = 0; for (int i = 100; i < PACES; i++) n += counts[i]; n; }), lost);
 }
 
-static void watchFrames(void)
+/// For the recorder and the counter both, whichever comes first.
+void watchFrames(void)
 {
+    static atomic_flag watched = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&watched)) return;
     Class layer = objc_getClass("CAMetalLayer");
     SEL selector = sel_registerName("nextDrawable");
     struct objc_method *method = class_getInstanceMethod(layer, selector);
@@ -177,6 +183,7 @@ static void watchFrames(void)
             if (detailed) atomic_fetch_add(&drawn[pace], 1);
         }
         atomic_fetch_add(&frames, 1);
+        if (counter) countFrame((id)result, end, took);
         return result;
     }));
 }
@@ -346,10 +353,12 @@ static void *watch(void *unused)
 
 static void imageAdded(const struct mach_header *header, intptr_t slide)
 {
-    static atomic_flag started = ATOMIC_FLAG_INIT;
+    static atomic_flag started = ATOMIC_FLAG_INIT, counting = ATOMIC_FLAG_INIT;
     Dl_info info;
-    if (!dladdr(header, &info) || !info.dli_fname || !strstr(info.dli_fname, "D3DMetal.framework")) return;
-    if (atomic_flag_test_and_set(&started)) return;
+    if (!dladdr(header, &info) || !info.dli_fname) return;
+    bool direct3D = strstr(info.dli_fname, "D3DMetal.framework"), vulkan = strstr(info.dli_fname, "libMoltenVK.dylib");
+    if (counter && (direct3D || vulkan) && !atomic_flag_test_and_set(&counting)) startCounter(counter);
+    if (!direct3D || (!tallyFile[0] && !detailed) || atomic_flag_test_and_set(&started)) return;
     pthread_t thread; pthread_create(&thread, NULL, watch, NULL); pthread_detach(thread);
 }
 
@@ -365,7 +374,8 @@ void startRecorder(int game)
         char file[1024]; snprintf(file, sizeof(file), "%.*s/pace-shown", (int)(slash - blur), blur);
         askShown = access(file, F_OK) == 0;
     }
-    if (!sessions && !detailed) return;
+    counter = getenv("PORT_FPS_COUNTER");
+    if (!sessions && !detailed && !counter) return;
     mach_timebase_info_data_t base; mach_timebase_info(&base);
     toMs = (double)base.numer / base.denom / 1e6;
     _dyld_register_func_for_add_image(imageAdded);

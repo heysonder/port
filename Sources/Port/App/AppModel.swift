@@ -1330,6 +1330,10 @@ final class AppModel {
             get { UserDefaults.standard.bool(forKey: "session.frameRateCounter") }
             nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.frameRateCounter") }
         }
+        var frameRateStyle: String? {
+            get { UserDefaults.standard.string(forKey: "session.frameRateStyle") }
+            nonmutating set { UserDefaults.standard.set(newValue, forKey: "session.frameRateStyle") }
+        }
         /// The session was started by a Port that can change motion blur and MetalFX and log frame times while games run.
         var liveSettings: Bool {
             get { UserDefaults.standard.bool(forKey: "session.liveSettings6") }
@@ -1365,6 +1369,7 @@ final class AppModel {
     private var sessionIsCurrent: Bool {
         guard let serverPid, Int(serverPid) == session.server else { return false }
         return session.frameRateCounter == settings.frameRateCounter && session.liveSettings
+            && (!settings.frameRateCounter || session.frameRateStyle == settings.frameRateStyle.rawValue)
             && session.retina == drawsRetina && session.recordsFreezes == settings.recordsFreezes
             && session.fullScreen == settings.fullScreen.rawValue && session.renderScale == renderScale
     }
@@ -1418,6 +1423,7 @@ final class AppModel {
             // Getting ready can take a while. Called off or stopped meanwhile: Steam is not started after all.
             guard !Task.isCancelled, stops == stopsAsked else { return }
             session.frameRateCounter = settings.frameRateCounter
+            session.frameRateStyle = settings.frameRateStyle.rawValue
             session.recordsFreezes = settings.recordsFreezes
             session.fullScreen = settings.fullScreen.rawValue
             session.renderScale = renderScale
@@ -1432,7 +1438,7 @@ final class AppModel {
             awaitingSession = true
         }
         do {
-            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, session: session.stamp, newSession: newSession)
+            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, frameRateStyle: settings.frameRateStyle, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, session: session.stamp, newSession: newSession)
             if newSession { steamStarted = Date() }
             steamIsRunning = true
             engineIsRunning = true

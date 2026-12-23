@@ -234,7 +234,8 @@ it. Port sends nothing.
 macOS presents no frames otherwise.
 
 - `measure.sh` reports the running game's renderer, GPU load and per-thread CPU load.
-- `fps.sh <pid>` turns the Metal HUD's logged frame times into frame-rate statistics.
+- `fps.sh <pid>` turns the Metal HUD's logged frame times into frame-rate statistics. The FPS counter has to be set
+  to Apple's Metal overlay for those: Port's own counter (`engine/companion/counter.m`) logs nothing.
 - `bench-game.sh <label> <width> <height>` runs a scripted in-game benchmark on Fears to Fathom - Home Alone
   (Steam app 1671340). It clicks through the game's menus from inside Wine, since macOS blocks synthetic clicks.
 - `launch-test.sh <app id> <exe> <launches>` opens and closes a game over and over and records any launch that hangs

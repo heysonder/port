@@ -9,14 +9,14 @@ enum Steam {
 
     /// Starts Steam, or hands the arguments to the Steam that is already running.
     /// - Parameter newSession: true when this call starts Steam, which also starts a new log.
-    static func run(_ arguments: [String], frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double = 1, session: String? = nil, newSession: Bool) throws {
+    static func run(_ arguments: [String], frameRateCounter: Bool, frameRateStyle: FrameRateStyle, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double = 1, session: String? = nil, newSession: Bool) throws {
         let kind = EngineKind.active
         // Port keeps Steam's windows hidden either way; see `EngineKind.startsSteamSilently`.
         let arguments = kind.startsSteamSilently ? arguments : arguments.filter { $0 != "-silent" }
         // The log says which engine wrote it, once there is more than one.
         if newSession, kind != .iridium26 { try? "port: \(kind.title), \(Paths.engine.path)\n".write(to: Paths.logs.appendingPathComponent("steam.log"), atomically: true, encoding: .utf8) }
         let steam = Shell.process(Paths.wine, ["steam.exe"] + arguments,
-                                  environment: Engine.environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session),
+                                  environment: Engine.environment(frameRateCounter: frameRateCounter, frameRateStyle: frameRateStyle, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session),
                                   directory: Paths.steam, log: "steam.log", freshLog: newSession && kind == .iridium26)
         try steam.run()
         if newSession, kind == .iridium27 { watchBrowserHelper() }
