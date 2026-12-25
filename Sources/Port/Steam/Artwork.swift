@@ -1,11 +1,17 @@
 import Foundation
 import ImageIO
 
-/// Poster art for a game: Steam's own library art when the client has fetched it, otherwise Valve's CDN.
+/// Poster art for a game: Steam's own library art when the client has fetched it, otherwise Valve's CDN. For a game from
+/// another store, the picture that store names.
 enum Artwork {
     private static let libraryNames = ["library_600x900.jpg", "library_capsule.jpg", "header.jpg"]
 
     static func load(for id: Int) async -> Data? {
+        if StoreKind(of: id) != .steam {
+            if let kept = try? Data(contentsOf: cacheFile(for: id)) { return kept }
+            guard let game = Stores.record(of: id), let poster = game.poster ?? game.banner else { return nil }
+            return await fetch(poster, id: id)
+        }
         if let url = local(for: id), let data = try? Data(contentsOf: url) {
             // A wide header kept from before Port knew where newer games keep their poster: look for the poster once.
             guard url == cacheFile(for: id), isWide(url), !FileManager.default.fileExists(atPath: noPoster(for: id).path) else { return data }
@@ -24,6 +30,7 @@ enum Artwork {
     /// A web address for a game's picture, for showing somewhere that fetches it itself (Discord).
     /// The poster, whose title sits in the middle, survives being cropped to a square; the wide header doesn't.
     static func remoteURL(for id: Int) async -> URL? {
+        if StoreKind(of: id) != .steam { return Stores.record(of: id).flatMap { $0.poster ?? $0.banner } }
         for url in [poster(for: id)].compactMap({ $0 }) + cdn(for: id) {
             var request = URLRequest(url: url)
             request.httpMethod = "HEAD"
@@ -59,8 +66,8 @@ enum Artwork {
     }
 
     /// The wide picture and the see-through title Steam shows on a game's page, once its client has fetched them.
-    static func banner(for id: Int) -> URL? { inLibraryCache("library_hero.jpg", id) }
-    static func logo(for id: Int) -> URL? { inLibraryCache("logo.png", id) }
+    static func banner(for id: Int) -> URL? { StoreKind(of: id) != .steam ? Stores.record(of: id)?.banner : inLibraryCache("library_hero.jpg", id) }
+    static func logo(for id: Int) -> URL? { StoreKind(of: id) != .steam ? Stores.record(of: id)?.logo : inLibraryCache("logo.png", id) }
 
     private static func inLibraryCache(_ name: String, _ id: Int) -> URL? {
         for root in libraryCaches(id) {

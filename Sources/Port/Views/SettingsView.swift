@@ -2,10 +2,10 @@ import SwiftUI
 
 /// Port's settings window (⌘,).
 struct SettingsView: View {
-    static let width: CGFloat = 580
+    static let width: CGFloat = 640
 
     enum Pane: String, CaseIterable {
-        case general, games, steam, icon, storage, advanced, credits
+        case general, games, steam, accounts, icon, storage, advanced, credits
 
         var title: String { self == .icon ? "Personalization" : rawValue.capitalized }   // "icon" is also what the last page shown is remembered by
 
@@ -14,6 +14,7 @@ struct SettingsView: View {
             case .general: "gearshape"
             case .games: "gamecontroller"
             case .steam: "cloud"
+            case .accounts: "person.crop.circle"
             case .icon: "paintbrush"
             case .advanced: "wrench.and.screwdriver"
             case .credits: "heart"
@@ -26,6 +27,7 @@ struct SettingsView: View {
             case .general: GeneralSettings()
             case .games: GameSettings()
             case .steam: SteamSettings()
+            case .accounts: AccountSettings()
             case .icon: PersonalizationSettings()
             case .advanced: AdvancedSettings()
             case .credits: CreditsSettings()
@@ -485,11 +487,12 @@ private struct CreditsSettings: View {
                 row("CodeWeavers", model.engineInUse == .iridium27 ? "Iridium 26 is built from the Wine source they publish for CrossOver 26.3. Iridium 27 is Wine 12 itself, with Port's own changes." : "Port's engine is built from the Wine source they publish for CrossOver 26.3, with Port's own changes.", "https://www.codeweavers.com/crossover")
                 row("D3DMetal", "Turns Windows graphics into Metal. Part of Apple's Game Porting Toolkit, under Apple's own license.", "https://developer.apple.com/games/game-porting-toolkit/")
                 row("Salamander Grand Piano", "Alexander Holm's piano recordings, under CC BY 3.0. The Still sound and the piano in the setup music are made from them.", "https://archive.org/details/SalamanderGrandPianoV3")
+                row("Legendary", "Signs in to Epic Games and downloads its games, under GPL 3. It isn't part of Port, which downloads it if you connect Epic Games.", "https://github.com/derrod/legendary")
                 row("MoltenVK, FreeType, GnuTLS and SDL", "Open source libraries that Wine uses.", "https://github.com/KhronosGroup/MoltenVK")
             } header: {
                 Text("Port is built on")
             } footer: {
-                Text("Port isn't made or endorsed by CodeWeavers, Apple, Valve or the Wine project.")
+                Text("Port isn't made or endorsed by CodeWeavers, Apple, Valve, Epic Games, Blizzard or the Wine project.")
             }
             Section {
                 LabeledContent {

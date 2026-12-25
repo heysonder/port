@@ -8,7 +8,7 @@ struct ThisWeek: View {
     @State private var pointedAt: PlayTime.Day?
 
     private func name(_ id: Int) -> String? {
-        model.games.first { $0.id == id }?.name ?? model.catalog?.games.first { $0.id == id }?.name
+        model.games.first { $0.id == id }?.name ?? model.ownedGames.first { $0.id == id }?.name
     }
 
     private var comparison: String? {

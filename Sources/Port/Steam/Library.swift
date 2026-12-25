@@ -22,8 +22,11 @@ struct Game: Identifiable, Hashable {
         guard !isInstalled || isUpdating, bytesToDownload > 0 else { return nil }
         return min(1, Double(bytesDownloaded) / Double(bytesToDownload))
     }
+    /// Its download was paused in Port. Steam's own are paused in Steam.
+    var isPaused: Bool { store != .steam && stateFlags & 512 != 0 }
     /// What Steam is doing with the game's files, or nil when they are all here.
     var downloadStatus: String? {
+        if isPaused { return "Paused" }
         if isInstalled { return isUpdating ? "Update in progress" : nil }
         return downloadFraction.map { "Downloading \(Int($0 * 100))%" } ?? "Waiting to download"
     }
@@ -75,7 +78,7 @@ enum Drives {
     }
 }
 
-/// Reads Steam's own records of what is installed.
+/// Reads the stores' own records of what is installed: Steam's here, and those of the stores that are connected.
 enum Library {
     /// Lists the games that use MetalFX where the engine looks as each one starts.
     static func tellEngineAboutMetalFX(_ games: [Game]) {
@@ -113,7 +116,7 @@ enum Library {
                                  bytesToDownload: toDownload, bytesDownloaded: downloaded)
             }
         }
-        return games.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return (games.values + Stores.installed()).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
     private static let remembered = NSLock()

@@ -30,6 +30,7 @@ struct LaunchButtons: View {
         }
         .buttonStyle(SolidButton(accent: accent))
         .animation(.snappy(duration: 0.3), value: state)
+        .disabled(state == nil && progress == nil && game.cantRun)
         .help(stops ? "Click to cancel" : "")
         if state == .stuck {
             Button("Quit Game") { model.forceQuit(game) }.buttonStyle(QuietButton(large: true)).transition(.opacity)

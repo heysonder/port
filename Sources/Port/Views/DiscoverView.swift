@@ -13,7 +13,7 @@ struct DiscoverView: View {
     /// Games on the account that aren't on this Mac, narrowed to what was typed.
     private var owned: [OwnedGame] {
         let here = Set(model.games.map(\.id)), pasted = Steam.appID(from: term)
-        return (model.catalog?.games ?? []).filter { game in
+        return model.ownedGames.filter { game in
             !here.contains(game.id) && (term.isEmpty || game.id == pasted || game.name.localizedCaseInsensitiveContains(term))
         }
     }
@@ -59,6 +59,7 @@ struct DiscoverView: View {
             if let shelves = model.shelves {
                 if let first = shelves.first { shelf(first, width: 420) }
                 library
+                ForEach(model.stores.connected.filter { $0.program != nil }, id: \.kind) { LauncherRow(store: $0).padding(.horizontal, 24) }
                 ForEach(shelves.dropFirst()) { row in
                     shelf(row, width: 260)
                     if row.title == Store.onSale, let sale = model.sale {
@@ -82,7 +83,7 @@ struct DiscoverView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     title("Ready to Install")
-                    Text("In your Steam library").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    Text(model.stores.connected.isEmpty ? "In your Steam library" : "In your libraries").font(.system(size: 12)).foregroundStyle(Theme.dim)
                     Spacer()
                     Button(showsWholeLibrary ? "Show Less" : "Show All \(owned.count)") { showsWholeLibrary.toggle() }
                         .buttonStyle(.plain).font(.system(size: 12.5, weight: .medium)).foregroundStyle(.white.opacity(0.7))
@@ -131,8 +132,10 @@ struct DiscoverView: View {
     private func title(_ text: String) -> some View { ShelfTitle(text: text) }
 
     private func poster(_ game: OwnedGame) -> some View {
-        ArtCard(name: game.name, art: game.poster, ratio: 2 / 3, side: 480) {
+        ArtCard(name: game.name, ratio: 2 / 3) {
             model.preview(game)
+        } art: {
+            Picture(url: game.poster, side: 480, blur: 20) { ArtName(name: game.name) }.storeTag(game.id, game.name)
         } caption: {
             Text(game.sizeLabel ?? " ").font(Theme.mono(10.5)).foregroundStyle(Theme.dim)
         }

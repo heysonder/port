@@ -8,6 +8,7 @@ struct Gameplay: Codable, Equatable {
     /// Wikidata records each game's Steam app ID, so the article is matched by number and never guessed from a
     /// name. Nil when there is no article, or it has no such section. Found text is kept for a month.
     static func load(for id: Int) async -> Gameplay? {
+        guard StoreKind(of: id) == .steam else { return nil }
         let file = Paths.details.appendingPathComponent("\(id)-gameplay.json")
         let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Gameplay.self, from: $0) }
         let age = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date).map { -$0.timeIntervalSinceNow }

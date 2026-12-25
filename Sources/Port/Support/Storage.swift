@@ -9,7 +9,7 @@ struct Storage: Equatable {
         let kind: Kind
         let bytes: Int64
         let folder: URL
-        /// The game's number at Steam, for its icon and artwork.
+        /// The game's number, for its icon and artwork.
         var game: Int? = nil
         var id: String { name + folder.path }
     }
@@ -37,7 +37,8 @@ struct Storage: Equatable {
         let steam = size(Paths.steam), users = Paths.drive.appendingPathComponent("users"), saves = size(users)
         add("Steam", "Port's own Steam, and downloads under way", .steam, FileManager.default.fileExists(atPath: common.path) ? Paths.steam : Paths.drive, steam - inSteam)
         add("Saves and game data", "What games keep in the Windows user folder", .saves, users, saves)
-        add("Windows files", "The rest of the C: drive", .windows, Paths.drive, size(Paths.cellar) - steam - saves)
+        let otherGames = parts.filter { $0.kind == .game && $0.folder.path.hasPrefix(Paths.cellar.path + "/") && !$0.folder.path.hasPrefix(Paths.steam.path) }.reduce(0) { $0 + $1.bytes }
+        add("Windows files", "The rest of the C: drive", .windows, Paths.drive, size(Paths.cellar) - steam - saves - otherGames)
         add("Engine", "Iridium, which runs the games", .engine, Paths.engine, size(Paths.engine))
         if let caches = Paths.dockNames?.deletingLastPathComponent() {
             let shaders = ["d3dm", "sh.cmf.port.engine"].map(caches.appendingPathComponent)
@@ -45,7 +46,7 @@ struct Storage: Equatable {
         }
         let backups = Paths.engineBackups
         add("Backups", "Earlier versions of Port and its engine", .backups, backups, size(backups, onlyItsOwn: true))
-        add("Port", "The app, its pictures and its logs", .other, Bundle.main.bundleURL, size(Bundle.main.bundleURL) + size(Paths.pictures) + size(Paths.logs))
+        add("Port", "The app, its pictures and its logs", .other, Bundle.main.bundleURL, size(Bundle.main.bundleURL) + size(Paths.pictures) + size(Paths.logs) + Stores.ownFolders.reduce(0) { $0 + size($1) })
         return Storage(disk: volume.volumeName ?? "This Mac", total: Int64(total), free: free, parts: parts.sorted { $0.bytes > $1.bytes })
     }
 

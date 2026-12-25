@@ -34,7 +34,7 @@ struct GamePage: View {
                             .textSelection(.enabled)
                             .frame(maxWidth: 640, alignment: .leading)
                     }
-                    if offer?.mayNotRun == true { mayNotRun }
+                    if let warning { notice(warning) }
                     divider
                     facts
                     if showsMore { more }
@@ -77,15 +77,22 @@ struct GamePage: View {
         }
     }
 
+    /// Why the game may not run here, when there is something that says so.
+    private var warning: StoreWarning? {
+        if let found = Stores.shelf(for: game.id)?.warning(about: game) { return found }
+        guard offer?.mayNotRun == true else { return nil }
+        return StoreWarning(title: "This one may not run in Port", detail: "Steam says it doesn't work on the Steam Deck, which runs Windows games in a similar way.")
+    }
+
     /// Laid out like StuckNotice, but in the page's own grays: it is something to know, not something that went wrong.
-    private var mayNotRun: some View {
+    private func notice(_ warning: StoreWarning) -> some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.warning)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 3) {
-                Text("This one may not run in Port").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
-                Text("Steam says it doesn't work on the Steam Deck, which runs Windows games in a similar way.")
+                Text(warning.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.95))
+                Text(warning.detail)
                     .font(.system(size: 12)).foregroundStyle(Theme.dim).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -101,12 +108,19 @@ struct GamePage: View {
         VStack(alignment: .leading, spacing: 12) {
             StuckNotice(game: game)
             HStack(spacing: 10) {
-                if let offer { self.offer(offer) } else { LaunchButtons(game: game, accent: accent) }
-                Button(showsMore ? "Less Info" : "More Info") {
-                    withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
+                if let offer { self.offer(offer) }
+                else if game.store != .steam, !game.isInstalled { StoreDownload(game: game, accent: accent) }
+                else { LaunchButtons(game: game, accent: accent) }
+                if let store = model.stores.store(of: game.id), store.program != nil {
+                    Button("Open \(store.kind.title)") { model.openLauncher(of: store) }.buttonStyle(QuietButton(large: true))
                 }
-                .buttonStyle(QuietButton(large: true))
-                .help("How it plays, screenshots and features")
+                if game.store == .steam {   // where all of it comes from
+                    Button(showsMore ? "Less Info" : "More Info") {
+                        withAnimation(.easeOut(duration: 0.18)) { showsMore.toggle() }
+                    }
+                    .buttonStyle(QuietButton(large: true))
+                    .help("How it plays, screenshots and features")
+                }
                 Spacer(minLength: 0)
                 if !posts.isEmpty {
                     let hasUpdates = posts.contains(where: \.isUpdate)
@@ -118,6 +132,10 @@ struct GamePage: View {
                 }
             }
             .animation(.snappy(duration: 0.3), value: model.states[game.id])
+            if let title = launcherToMeet {
+                Text("\(title) opens too, and starts the game. The first time, it may ask you to sign in.")
+                    .font(.system(size: 12)).foregroundStyle(Theme.dim)
+            }
             if model.confirmingInSteam == game.id, !model.games.contains(where: { $0.id == game.id }) {
                 Text("Steam needs you to confirm this one. Click Install in its window.")
                     .font(.system(size: 12)).foregroundStyle(Theme.dim).transition(.opacity)
@@ -125,7 +143,13 @@ struct GamePage: View {
         }
     }
 
-    private var owned: OwnedGame? { model.catalog?.games.first { $0.id == game.id } }
+    /// The launcher a game comes with, until the game has been played once.
+    private var launcherToMeet: String? {
+        guard game.isInstalled, details.lastPlayed == nil, let store = model.stores.store(of: game.id), store.program != nil else { return nil }
+        return store.kind.title
+    }
+
+    private var owned: OwnedGame? { model.ownedGames.first { $0.id == game.id } }
 
     /// Installing, getting or buying, whichever applies.
     @ViewBuilder private func offer(_ offer: StoreGame) -> some View {
@@ -134,7 +158,8 @@ struct GamePage: View {
             Button("Open") { model.viewing = offer.id }.buttonStyle(style).help("It's already on this Mac")
         } else if let owned {
             Button("Install") { model.install(owned) }.buttonStyle(style)
-                .help(model.states.isEmpty ? "Downloads it to this Mac" : "The download starts when you quit your game")
+                .disabled(Stores.shelf(for: owned.id)?.cantRun(owned.name) == true)
+                .help(model.states.isEmpty || owned.store != .steam ? "Downloads it to this Mac" : "The download starts when you quit your game")
         } else if model.adding == offer.id {
             Button {} label: { BusyLabel(text: "Adding to Your Account…", isBusy: true, color: accent.text) }.buttonStyle(style)
         } else if model.catalog?.licensed.contains(offer.id) == true {
@@ -164,6 +189,7 @@ struct GamePage: View {
     private var facts: some View {
         let rows: [(String, String?)] = [
             ("Time played", details.playtime),
+            ("Store", game.store == .steam ? nil : game.store.title),
             ("Last played", details.lastPlayed?.formatted(.relative(presentation: .named))),
             ("Reviews", offer?.reviews),
             ("Size", offer == nil ? nil : owned?.sizeLabel),

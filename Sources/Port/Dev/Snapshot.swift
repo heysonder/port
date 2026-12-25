@@ -22,10 +22,14 @@ enum Snapshot {
         let size = settings != nil ? NSSize(width: SettingsView.width, height: 620) : NSSize(width: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WIDTH"].flatMap(Double.init) ?? 1040, height: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_HEIGHT"].flatMap(Double.init) ?? (more ? 1500 : 680))
         let uninstalls = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_UNINSTALL"] != nil   // its wall shows the real games' icons
         let library = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_LIBRARY"] != nil   // the real games, as they are, with their icons
-        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo : uninstalls || library ? Library.scan() : nil)
+        let withLauncher = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STORE"] == "launcher"   // and a third, with a launcher of its own
+        let withStore = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STORE"] != nil   // with --demo: a second store is connected
+        let model = AppModel(demo: ProcessInfo.processInfo.environment["PORT_SNAPSHOT_EMPTY"] != nil ? [] : useDemo ? demo + (withStore ? SampleStore.games : []) + (withLauncher ? SampleStore.launcherGames : []) : uninstalls || library ? Library.scan() : nil)
         if library {
             _ = IconStore.refresh(model.games.map(\.id), portIcon: "wine-porthole")
         }
+        if withStore { model.stores.preview(SampleStore()) }
+        if withLauncher { model.stores.preview(SampleStore(withLauncher: true)); model.previewLauncher(.battleNet) }
         model.viewing = game
         model.showsMoreInfo = more
         if let version = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_ENGINE_UPDATE"] { model.previewEngineUpdate(version) }   // with --demo

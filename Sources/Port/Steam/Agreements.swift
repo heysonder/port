@@ -18,6 +18,7 @@ enum Agreements {
 
     /// The agreements of `app`, in Steam's order. One with no version is left to Steam, which knows what to record for it.
     static func all(for app: Int) -> [Agreement] {
+        guard StoreKind(of: app) == .steam else { return [] }
         lock.lock()
         defer { lock.unlock() }
         if let found = known[app] { return found }

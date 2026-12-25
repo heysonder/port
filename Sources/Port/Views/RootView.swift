@@ -48,7 +48,7 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .bottomBar { if !usesSidebar, !isBare, !model.games.isEmpty || model.engineIsRunning { StatusBar() } }
+        .bottomBar { if !usesSidebar, !isBare, !model.games.isEmpty || model.engineIsRunning || model.stores.hasLauncher { StatusBar() } }
         .overlay { if let panel = model.panel { PanelView(panel: panel).transition(.opacity) } }
         .background(Theme.background.ignoresSafeArea())
         .foregroundStyle(.white)
@@ -155,6 +155,7 @@ struct StatusBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if model.offersEngineUpdate { EngineUpdateButton().transition(.opacity) }
+            ForEach(model.stores.connected.filter { $0.program != nil && $0.account != nil }, id: \.kind) { LauncherPill(store: $0) }
             running
         }
         .animation(.easeOut(duration: 0.25), value: model.offersEngineUpdate)
@@ -191,6 +192,45 @@ struct StatusBar: View {
             .help("Port has its own copy of Steam for Windows, separate from Steam for Mac. It starts and stops with Port.")
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// Whether a store's own launcher is running, over the status pill. A click opens its window.
+private struct LauncherPill: View {
+    @Environment(AppModel.self) private var model
+    let store: any GameStore
+
+    var body: some View {
+        let title = store.kind.title, isRunning = model.runningLaunchers.contains(store.kind)
+        let isPlaying = model.states.keys.contains { StoreKind(of: $0) == store.kind }
+        HStack(spacing: 7) {
+            Button { model.openLauncher(of: store) } label: {
+                HStack(spacing: 7) {
+                    Circle()
+                        .fill(isRunning ? AnyShapeStyle(Theme.live) : AnyShapeStyle(Color.white.opacity(0.28)))
+                        .frame(width: 6, height: 6)
+                    Text("\(title) is \(isRunning ? "ready" : "stopped")").foregroundStyle(.white.opacity(isRunning ? 0.85 : 0.55)).lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open \(title)")
+            if isRunning {
+                Button { model.stopLauncher(of: store) } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 8, weight: .bold))
+                        .frame(width: 18, height: 18)
+                        .background(Color.white.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isPlaying)
+                .padding(.leading, 2).padding(.trailing, -7)
+                .help(isPlaying ? "Quit your game first" : "Stop \(title), and what it is downloading")
+            }
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .padding(.horizontal, 11)
+        .frame(height: 26)
+        .pill()
     }
 }
 

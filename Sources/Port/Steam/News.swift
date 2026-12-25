@@ -19,7 +19,7 @@ struct News: Identifiable, Equatable, Sendable {
     /// The latest for these games, newest first: a few from each, so one that posts every day doesn't push out the others.
     static func latest(for games: [Int]) async -> [News] {
         let found = await withTaskGroup(of: [News].self) { group in
-            for game in games.prefix(12) { group.addTask { await posts(of: game, count: 4) } }
+            for game in games.filter({ StoreKind(of: $0) == .steam }).prefix(12) { group.addTask { await posts(of: game, count: 4) } }
             return await group.reduce(into: []) { $0 += $1 }
         }
         return Array(found.filter { $0.date > .now.addingTimeInterval(-90 * 86400) }.sorted { $0.date > $1.date }.prefix(10))
@@ -40,6 +40,7 @@ struct News: Identifiable, Equatable, Sendable {
 
     /// What one game's makers posted, newest first. Steam gives this to anyone, so it needs no signing in.
     static func posts(of game: Int, count: Int = 40) async -> [News] {
+        guard StoreKind(of: game) == .steam else { return [] }
         let address = "https://store.steampowered.com/events/ajaxgetpartnereventspageable/?clan_accountid=0&appid=\(game)&offset=0&count=\(count)&l=english"
         guard let url = URL(string: address), let (data, _) = try? await URLSession.shared.data(from: url) else { return [] }
         return await Task.detached(priority: .userInitiated) {

@@ -225,7 +225,7 @@ enum IconStore {
     }
 
     /// The largest icon inside a Windows program. The large ones are kept as ordinary PNG files.
-    private static func picture(inside program: URL) -> CGImage? {
+    static func picture(inside program: URL) -> CGImage? {
         guard let data = try? Data(contentsOf: program, options: .mappedIfSafe) else { return nil }
         let start = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), end = Data("IEND".utf8)
         var best: CGImage?, from = data.startIndex

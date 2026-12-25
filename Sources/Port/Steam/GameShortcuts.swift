@@ -135,6 +135,7 @@ enum GameShortcuts {
     /// icon in its Steam. Their icon then comes from Iridium 26's Steam, which is only read, and Port keeps a copy of it
     /// under the same name, so the icon is still there once Iridium 26 has been removed, and looks the same on both.
     static func iconFile(for id: Int) -> URL? {
+        guard StoreKind(of: id) == .steam else { return nil }   // `art` looks inside the game itself
         if let file = iconFile(for: id, in: Paths.cellar) { return file }
         guard EngineKind.active != .iridium26 else { return nil }
         let kept = Paths.icons.appendingPathComponent("Windows/\(id)")
@@ -175,6 +176,7 @@ enum GameShortcuts {
     }
 
     static func art(for id: Int, from file: URL?) -> CGImage? {
+        if let program = Stores.shelf(for: id)?.program(of: id), let inside = IconStore.picture(inside: program) { return inside }
         let icon = file.flatMap(picture)
         if (icon?.width ?? 0) < 64, let poster = Artwork.cached(for: id).flatMap(picture) { return poster }
         return icon

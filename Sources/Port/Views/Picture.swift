@@ -148,7 +148,7 @@ enum PictureStore {
     /// network again. Kept in Port's caches folder, which macOS may empty.
     private enum Disk {
         static let folder: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("sh.cmf.port/Pictures", isDirectory: true)
+            .appendingPathComponent("\(Paths.identity)/Pictures", isDirectory: true)
         static func file(for url: URL) -> URL? {
             var hash: UInt64 = 14695981039346656037   // FNV-1a: a stable name for the address
             for byte in url.absoluteString.utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }

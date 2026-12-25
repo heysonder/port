@@ -7,6 +7,8 @@ import Foundation
 ///         Cellar/            where Steam and its games live: a Wine prefix, i.e. a private Windows environment
 ///         Iridium 27/        the experimental engine, when there is one, and its own cellar, Cellar 27/ (`EngineKind`)
 ///         Settings/          Settings.json, and the notes the engine reads (MetalFX.txt and the like)
+///         Epic/              games from Epic Games, once it is connected, for both engines (`StoreKind.folder`)
+///                            Battle.net and its games are in the cellars, beside Steam
 ///         Artwork/           Covers, Details and Icons of the games
 ///         Logs/              setup.log, steam.log and Sessions
 enum Paths {
@@ -28,6 +30,10 @@ enum Paths {
 
     /// `PORT_HOME` points Port at another folder, so a clean install can be rehearsed without touching the real one.
     static var home: URL { place.home }
+    /// This copy keeps to a folder of its own (`PORT_HOME`), and the real Port may be running beside it.
+    static let isApart = ProcessInfo.processInfo.environment["PORT_HOME"].map { !$0.isEmpty } ?? false
+    /// Names what macOS keeps for this copy: "sh.cmf.port", unless it is one to be tried beside the real Port.
+    static let identity = Bundle.main.bundleIdentifier ?? "sh.cmf.port"
     /// Still laid out as Port 1.2 and earlier left it, until Iridium 26 has been stopped for long enough to tidy it.
     static var isOldLayout: Bool { place.isOld }
     private static func at(_ new: String, old: String) -> URL { home.appendingPathComponent(place.isOld ? old : new) }
@@ -96,6 +102,11 @@ enum Paths {
     /// Records which display mode the cellar was last set to ("Y" for Retina, "N" for not).
     static var displayMarker: URL { cellar.appendingPathComponent(".port-retina") }
 
+    /// The stores that are connected besides Steam. Not there unless one has been.
+    static var stores: URL { home.appendingPathComponent("Settings/Stores.json") }
+    /// When games from stores other than Steam were played.
+    static var playLog: URL { home.appendingPathComponent("Settings/PlayLog.txt") }
+
     /// Written once the move from Iridium 26 has been made. An older Port wrote `.port-games-brought` for its
     /// games-only version; a cellar with that counts as moved, and isn't moved again.
     static var movedMarker: URL {
@@ -113,7 +124,7 @@ enum Paths {
     static var details: URL { at("Artwork/Details", old: "Cache/Details") }
     /// Files needed for a moment while setting up, which macOS clears away by itself.
     static var scratch: URL {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sh.cmf.port.setup", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("\(identity).setup", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }

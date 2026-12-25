@@ -34,6 +34,8 @@ final class ScrollAxis {
         guard event.hasPreciseScrollingDeltas, !(event.phase.isEmpty && event.momentumPhase.isEmpty),
               let content = window.contentView, let frame = content.superview else { return false }
         let view = frame.hitTest(frame.convert(point, from: nil)) ?? content
+        // A web page scrolls itself and takes no notice of an event made here, so its swipes go their usual way.
+        if sequence(first: view, next: \.superview).contains(where: { $0.className.contains("WKWebView") }) { return false }
         if event.phase.contains(.mayBegin) || event.phase.contains(.began) { ScrollGlide.shared.stop() }
         // While gliding, the page never hears of a swipe at all. One that heard only the start of it would wait for the
         // rest, and stay wherever it had been pulled to.

@@ -8,6 +8,8 @@ struct HomeView: View {
     @State private var accent = GameAccent.plain
     @State private var news: [News] = []
     @State private var week: PlayTime?
+    /// The store whose games are shown, once there is more than Steam.
+    @State private var chosenStore: StoreKind?
     @State private var achievements: (latest: [Achievement], next: [Achievement]) = ([], [])
 
     /// One that is open comes first, then the latest played.
@@ -116,19 +118,22 @@ struct HomeView: View {
 
     private func summary(_ game: Game) -> String? {
         let details = played?[game.id]
-        let parts = [model.states[game.id] == nil ? lastPlayed(game).map { "Last played \($0)" } : nil, details?.playtime.map { "\($0) in all" }].compactMap { $0 }
+        let parts = [model.states[game.id] == nil ? lastPlayed(game).map { "Last played \($0)" } : nil, details?.playtime.map { "\($0) in all" }, model.stores.connected.isEmpty ? nil : game.store.title].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
     }
 
     private func lastPlayed(_ game: Game) -> String? { played?[game.id]?.lastPlayed?.formatted(.relative(presentation: .named)) }
 
     private var others: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let kinds = model.stores.connected.isEmpty ? [] : StoreKind.allCases.filter { kind in games.dropFirst().contains { $0.store == kind } }
+        let chosen = chosenStore.flatMap { kinds.contains($0) ? $0 : nil }
+        return VStack(alignment: .leading, spacing: 14) {
             title("Your Games").padding(.horizontal, 32)
+            if kinds.count > 1 { StoreChips(kinds: kinds, chosen: Binding { chosen } set: { chosenStore = $0 }).padding(.horizontal, 32) }
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
-                    ForEach(games.dropFirst()) { game in
-                        ArtCard(name: game.name, ratio: 2 / 3) { model.viewing = game.id } art: { Poster(game: game) } caption: {
+                    ForEach(games.dropFirst().filter { chosen == nil || $0.store == chosen }) { game in
+                        ArtCard(name: game.name, ratio: 2 / 3) { model.viewing = game.id } art: { Poster(game: game).storeTag(game.id, game.name) } caption: {
                             Text(game.downloadStatus ?? lastPlayed(game) ?? "Not played yet")
                                 .font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1)
                         }

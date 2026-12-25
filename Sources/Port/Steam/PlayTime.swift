@@ -1,6 +1,7 @@
 import Foundation
 
-/// When games were played. Steam notes each start and end in a log, so this goes back to before Port kept track.
+/// When games were played. Steam notes each start and end in a log, so this goes back to before Port kept track. For
+/// games from other stores Port keeps a log of its own.
 struct PlayTime: Equatable {
     struct Day: Equatable, Identifiable {
         let start: Date
@@ -27,7 +28,7 @@ struct PlayTime: Equatable {
         let logs = Paths.steam.appendingPathComponent("logs")
         let text = ["gameprocess_log.previous.txt", "gameprocess_log.txt"]
             .compactMap { try? Data(contentsOf: logs.appendingPathComponent($0)) }.map { String(decoding: $0, as: UTF8.self) }.joined(separator: "\n")
-        return week(of: sessions(in: text, open: open, now: now), now: now)
+        return week(of: sessions(in: text, open: open, now: now) + PlayLog.sessions(), now: now)
     }
 
     /// A game can be several programs, which Steam follows one by one: it is open from the first until the last is gone.

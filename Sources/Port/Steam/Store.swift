@@ -20,7 +20,7 @@ struct StoreGame: Identifiable, Hashable {
     /// Steam has found that it doesn't work on the Steam Deck, which translates Windows games much as Port does.
     let mayNotRun: Bool
 
-    var storePage: URL? { URL(string: "https://store.steampowered.com/app/\(id)") }
+    var storePage: URL? { StoreKind(of: id) != .steam ? nil : URL(string: "https://store.steampowered.com/app/\(id)") }
 }
 
 enum Store {

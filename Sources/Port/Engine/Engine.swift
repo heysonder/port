@@ -194,6 +194,22 @@ enum Engine {
         try await Shell.run(Paths.wine, arguments, environment: environment(maintenance: true), log: "setup.log")
     }
 
+    /// Starts a game by itself, in the surroundings Steam's games get from Steam (`Steam.run`), for a store whose own
+    /// launcher isn't there to do it. Windows' own "start" starts it and stays until it ends, so that the game is
+    /// begun by a Windows program: that is when the engine names it for the Dock and shows macOS its whole path, which
+    /// is how Port finds it again. Ending the returned process ends a game that has yet to come up.
+    /// - Parameter program: the game's program, as Windows sees it.
+    /// - Parameter extra: what it needs in its environment besides, and `overrides` is for the choice of DLLs there.
+    static func start(_ program: String, _ arguments: [String], in directory: URL, extra: [String: String] = [:], overrides: String? = nil, log: String = "game.log", frameRateCounter: Bool, recordsFreezes: Bool, fullScreen: FullScreen, renderScale: Double, session: String) throws -> Process {
+        try? "port: \(EngineKind.active.title), \(program)\n".write(to: Paths.logs.appendingPathComponent(log), atomically: true, encoding: .utf8)
+        var environment = environment(frameRateCounter: frameRateCounter, recordsFreezes: recordsFreezes, fullScreen: fullScreen, renderScale: renderScale, session: session)
+        environment.merge(extra) { $1 }
+        if let overrides { environment["WINEDLLOVERRIDES"] = [environment["WINEDLLOVERRIDES"], overrides].compactMap { $0 }.joined(separator: ";") }
+        let process = Shell.process(Paths.wine, ["start", "/exec", program] + arguments, environment: environment, directory: directory, log: log)
+        try process.run()
+        return process
+    }
+
     /// Waits until every program in the cellar has exited.
     static func waitUntilIdle() async {
         try? await Shell.run(Paths.wineserver, ["-w"], environment: environment(), log: "setup.log")
@@ -233,6 +249,13 @@ enum Engine {
         static func startsWithDrive(_ command: String) -> Bool {
             let start = command.prefix(3)
             return start.count == 3 && start.first!.isASCII && start.first!.isLetter && start.dropFirst() == ":\\"
+        }
+
+        /// The same command with its program written the usual way: Battle.net starts its own as "C:/Program Files…".
+        /// Only the program, up to ".exe": what follows is the program's business.
+        static func withBackslashes(_ command: String) -> String {
+            guard command.dropFirst().hasPrefix(":/"), let end = command.range(of: ".exe", options: .caseInsensitive)?.upperBound else { return command }
+            return command[..<end].replacingOccurrences(of: "/", with: "\\") + command[end...]
         }
 
         /// The program a command runs, lowercased: "c:\\…\\steamwebhelper.exe" without what was passed to it. A
@@ -292,7 +315,7 @@ enum Engine {
         for line in Shell.output("/bin/ps", ["-axo", "pid=,command="]).split(separator: "\n") {
             let trimmed = line.drop { $0 == " " }
             guard let space = trimmed.firstIndex(of: " "), let pid = Int32(trimmed[..<space]) else { continue }
-            let command = String(trimmed[trimmed.index(after: space)...])
+            let command = Snapshot.withBackslashes(String(trimmed[trimmed.index(after: space)...]))
             if command.contains(engine), command.contains("wineserver"), !command.hasSuffix(" -w"), !command.hasSuffix(" -k") {
                 result.server = pid
             }
@@ -303,7 +326,18 @@ enum Engine {
             }
         }
         if result.server == nil { result.programs = [] }
+        // `ps` shows Windows programs by their Windows names, which don't say whose they are. A copy of Port in a folder
+        // of its own must not take the real Port's Steam for its own, and stop it.
+        if Paths.isApart { result.programs.removeAll { !isOurs($0.pid) } }
         return result
+    }
+
+    /// Whether a program runs from this engine's own files, or from the copies of its loader made for the Dock.
+    private static func isOurs(_ pid: Int32) -> Bool {
+        var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        let path = String(cString: buffer)
+        return [Paths.engine.resolvingSymlinksInPath().path, Paths.dockNames?.path].compactMap { $0 }.contains { path.hasPrefix($0 + "/") }
     }
 
     /// Wine's programs appear to macOS as ordinary apps running the engine's loader, or for Steam and games, a

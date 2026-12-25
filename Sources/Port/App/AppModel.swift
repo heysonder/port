@@ -16,6 +16,8 @@ final class AppModel {
 
     let setup = SetupModel()
     let mods = Mods()
+    /// The stores besides Steam. Empty, and costing nothing, until one is connected.
+    let stores = Stores()
     private(set) var games: [Game] = []
     private(set) var states: [Int: GameState] = [:]
     private(set) var steamIsRunning = false
@@ -110,13 +112,20 @@ final class AppModel {
     private var steamStarted: Date?
     private var launchStarted: [Int: Date] = [:]
     private var launches: [Int: Task<Void, Never>] = [:]
+    /// What Port started itself, for games that Steam doesn't start (`Engine.start`).
+    private var programs: [Int: Process] = [:]
+    /// The engine runs a game that didn't need Steam, and Steam hasn't been started in this session.
+    private var steamIsAbsent = false
     /// Counts presses of stop, so that a start still getting ready when one came can tell.
     private var stopsAsked = 0
     /// Launches that were cancelled after Steam had been asked, until the game can no longer turn up.
     private var callingOff: [Int: Task<Void, Never>] = [:]
     /// How far a launch has got. It only ever moves forward, so the status never seems to go back a step
     /// while Steam comes up or the game hands over from its own launcher.
-    private enum LaunchStep: Int { case steam, game, loading }
+    private enum LaunchStep: Int, Comparable {
+        case steam, game, loading
+        static func < (first: LaunchStep, second: LaunchStep) -> Bool { first.rawValue < second.rawValue }
+    }
     private var launchStep: [Int: LaunchStep] = [:]
     /// When Steam was asked to start each game.
     private var handedToSteam: [Int: Date] = [:]
@@ -168,6 +177,7 @@ final class AppModel {
         // For a snapshot of a launch that got stuck (`PORT_SNAPSHOT_STUCK=1`): the first sample game.
         if let first = demo?.first, ProcessInfo.processInfo.environment["PORT_SNAPSHOT_STUCK"] != nil { states[first.id] = .stuck }
         guard demo == nil else { return }
+        stores.tell = { [weak self] in self?.error = $0 }
         EngineKind.active = Self.engineToStartWith(settings.engine)
         engineInUse = EngineKind.active
         setup.refresh()
@@ -372,12 +382,13 @@ final class AppModel {
         if wantedEngine != EngineKind.active { await followEngineChoice() }
         setup.refresh()
         guard setup.isComplete else { return }
+        stores.open()
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
         let (scanned, snapshot, questions, heard, aboutCloud) = await Task.detached(priority: .utility) {
             (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed), Steam.launchesWithCloudQuestion(handed))
         }.value
         cloudQuestions = aboutCloud
-        let found = keepingBrieflyMissing(scanned)
+        let found = keepingBrieflyMissing(stores.games(with: scanned))
         if found != games {
             tellOfFinishedDownloads(found)
             games = found
@@ -392,6 +403,10 @@ final class AppModel {
         engineIsRunning = snapshot.isRunning
         if !engineIsRunning { doorIsOpen = false }
         steamIsRunning = !snapshot.steam.isEmpty
+        if steamIsRunning || !engineIsRunning { steamIsAbsent = false }
+        else if games.contains(where: { $0.store != .steam && !snapshot.processes(of: $0).isEmpty })
+            || stores.connected.contains(where: { $0.program?.processes(in: snapshot).isEmpty == false }) { steamIsAbsent = true }   // from before Port was opened
+        noteLaunchers(snapshot)
         if !isFinishingEngineUpdate {
             let waiting = engineIsRunning ? await Task.detached(priority: .utility) { Cellar.waitingEngine() }.value : nil
             if waiting != waitingEngine { waitingEngine = waiting }
@@ -419,6 +434,94 @@ final class AppModel {
         warmUpSteam()
         stopSteamIfIdle()
         endStrandedHelpers(snapshot)
+    }
+
+    // MARK: Launchers of other stores
+
+    /// The stores whose own launcher is running. Always empty unless such a store is connected.
+    private(set) var runningLaunchers: Set<StoreKind> = []
+    /// Those that Port started only for a game. Nobody has asked for the window, so they may go when Port does.
+    private var launchersOnlyForGames: Set<StoreKind> = []
+
+    private func noteLaunchers(_ snapshot: Engine.Snapshot) {
+        let running = Set(stores.connected.filter { $0.program?.isRunning(in: snapshot) == true }.map(\.kind))
+        if running != runningLaunchers { runningLaunchers = running }
+        let starting = Set(launchStarted.keys.map(StoreKind.init(of:)))
+        launchersOnlyForGames.formIntersection(running.union(starting))
+    }
+
+    /// One was opened by hand, or is downloading something.
+    private var launchersHaveWork: Bool {
+        !runningLaunchers.subtracting(launchersOnlyForGames).isEmpty
+            || games.contains { !$0.isInstalled && runningLaunchers.contains($0.store) }
+    }
+
+    /// For snapshots.
+    func previewLauncher(_ kind: StoreKind) { runningLaunchers.insert(kind) }
+
+    /// Runs a program of a store's in the session that is on, or in a new one.
+    /// - Parameter program: the launcher whose window is to come to the front once it is there.
+    func run(_ launch: StoreLaunch, raising program: StoreProgram? = nil) async throws {
+        await warmUp?.value
+        guard await beginSession() != nil else { throw CancellationError() }
+        _ = try begin(launch)
+        if let program { raise(program) }
+    }
+
+    /// Opens a store's own window, starting its launcher if needed.
+    func openLauncher(of store: any GameStore) {
+        guard !isDemo else { return }
+        launchersOnlyForGames.remove(store.kind)
+        Task {
+            do { try await run(store.opening(), raising: store.program) } catch is CancellationError {} catch { self.error = error.localizedDescription }
+        }
+    }
+
+    func stopLauncher(of store: any GameStore) {
+        guard let program = store.program, !isDemo else { return }
+        Task {
+            await Task.detached { program.stop() }.value
+            await refresh()
+        }
+    }
+
+    private func begin(_ launch: StoreLaunch, adding more: @autoclosure () -> [String] = []) throws -> Process {
+        let process = try Engine.start(StoreLaunch.windowsPath(launch.program.path), launch.takesArguments ? launch.arguments(adding: more()) : launch.arguments(adding: []),
+                                       in: launch.directory, extra: launch.environment, overrides: launch.overrides, log: launch.log,
+                                       frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes,
+                                       fullScreen: settings.fullScreen, renderScale: renderScale, session: session.stamp)
+        if !engineIsRunning { steamIsAbsent = true }
+        engineIsRunning = true
+        return process
+    }
+
+    /// Starts a store's launcher ahead of a game and waits until it can be asked for one. Asked too early, it opens and
+    /// forgets the game. One that never seems ready is asked all the same.
+    private func readyLauncher(of store: any GameStore) async throws {
+        guard let program = store.program else { return }
+        func look() async -> Engine.Snapshot { await Task.detached { Engine.snapshot(noOlderThan: 1) }.value }
+        if program.isRunning(in: await look()) { return }
+        launchersOnlyForGames.insert(store.kind)
+        _ = try begin(store.opening())
+        for _ in 0..<60 {
+            try await Task.sleep(for: .seconds(1))
+            if program.isReady(in: await look()) { return try await Task.sleep(for: .seconds(5)) }   // it signs in meanwhile
+        }
+    }
+
+    /// macOS lets only the app in front hand that place over, and that is Port. Does nothing while the person is elsewhere.
+    private func raise(_ program: StoreProgram) {
+        Task {
+            for _ in 0..<100 {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard NSApp.isActive else { continue }
+                let ready = await Task.detached { program.processes(in: Engine.snapshot(noOlderThan: 1)).filter { Engine.hasWindow([$0]) } }.value
+                guard NSApp.isActive, let app = Engine.apps().first(where: { ready.contains($0.processIdentifier) }) else { continue }
+                NSApp.yieldActivation(to: app)
+                app.activate(from: .current, options: .activateAllWindows)
+                return
+            }
+        }
     }
 
     /// Steam has quit, but a browser helper of its is still there, using a processor core and keeping the engine
@@ -479,11 +582,13 @@ final class AppModel {
 
     /// The status for a launch that has reached `step`, or the later step it had already reached.
     private func starting(_ id: Int, at step: LaunchStep) -> GameState {
-        let step = max(launchStep[id]?.rawValue ?? 0, step.rawValue)
-        launchStep[id] = LaunchStep(rawValue: step)
+        let step = StoreKind(of: id) == .steam ? step.rawValue : max(step, .game).rawValue   // the others don't wait for Steam
+        launchStep[id] = LaunchStep(rawValue: max(launchStep[id]?.rawValue ?? 0, step))
         switch launchStep[id] {
         case .loading: return .starting("Loading…")
-        case .game: return .starting("Launching…")
+        case .game:
+            if let store = stores.store(of: id), store.program != nil, !runningLaunchers.contains(store.kind) { return .starting("Starting \(store.kind.title)…") }
+            return .starting("Launching…")
         default: return .starting(restartsSteam.contains(id) ? "Restarting Steam…" : "Starting Steam…")
         }
     }
@@ -501,6 +606,10 @@ final class AppModel {
         if steamIsUp, launchStarted[id] == nil, panel == nil, error == nil { open(.report(game, .closed)) }
     }
 
+    private func updating(_ game: Game) -> String {
+        "Updating\(game.downloadFraction.map { $0 > 0 ? " \(Int($0 * 100))%" : "" } ?? "")…"
+    }
+
     /// Works out each game's state from its processes. It never ends a game; only `quit` does that.
     private func updateStates(_ snapshot: Engine.Snapshot, questions: Set<Int>, heard: Set<Int>) {
         let steamIsUp = !snapshot.steam.isEmpty && !steamIsStopping
@@ -510,7 +619,8 @@ final class AppModel {
             let processes = snapshot.processes(of: game)
             if callingOff[id] != nil { states[id] = nil; windowSince[id] = nil; closedEarly[id] = nil; continue }
             guard !processes.isEmpty else {
-                noticeClosing(game, now: now, steamIsUp: steamIsUp)
+                noticeClosing(game, now: now, steamIsUp: steamIsUp || game.store != .steam)
+                if game.store != .steam, windowSeen.contains(id), let since = firstSeen[id] { PlayLog.add(id, from: since, to: now) }
                 firstSeen[id] = nil
                 windowSeen.remove(id)
                 quitAsked[id] = nil
@@ -518,6 +628,24 @@ final class AppModel {
                 slowToQuit.remove(id)
                 stayedOpen[id] = nil
                 guard let started = launchStarted[id] else { states[id] = nil; continue }
+                guard game.store == .steam else {
+                    // Its program has ended and so has everything else, or nothing has come of it for a long while.
+                    // A store's launcher may be waiting for someone to sign in or to agree to something, so it gets longer.
+                    let launcher = stores.store(of: id).flatMap { $0.program == nil ? nil : $0.kind.title }
+                    let isOver = programs[id].map { !$0.isRunning } == true && !snapshot.isRunning && now.timeIntervalSince(started) > 10
+                    if game.isUpdating {
+                        launchStarted[id] = now
+                        states[id] = .starting(updating(game))
+                    } else if isOver || now.timeIntervalSince(started) > (launcher == nil ? 120 : 300) {
+                        launchStarted[id] = nil
+                        states[id] = nil
+                        failedToStart = game
+                        error = "\(game.name) didn't start." + (launcher.map { " Open \($0) to see what it needs." } ?? "")
+                    } else {
+                        states[id] = starting(id, at: .game)
+                    }
+                    continue
+                }
                 if steamIsUp, handedToSteam[id] != nil { sawSteam.insert(id) }
                 if sawSteam.contains(id), !snapshot.isRunning {   // Steam was closed, and the launch went with it
                     launchStarted[id] = nil
@@ -563,8 +691,7 @@ final class AppModel {
                 if game.isUpdating {
                     // Steam updates a game before it will start it. That can take a while, so say so and keep waiting.
                     launchStarted[id] = now
-                    let percent = game.downloadFraction.map { $0 > 0 ? " \(Int($0 * 100))%" : "" } ?? ""
-                    states[id] = .starting("Updating\(percent)…")
+                    states[id] = .starting(updating(game))
                 } else if now.timeIntervalSince(started) > 120 {
                     launchStarted[id] = nil
                     states[id] = nil
@@ -609,8 +736,11 @@ final class AppModel {
     /// Steam was started by pressing Play and nobody has opened it by hand since. It may be in plain sight.
     private var steamCameWithGame = false
 
+    /// Steam is downloading or updating something, or is about to.
+    private var steamHasWork: Bool { games.contains { $0.store == .steam && ($0.isUpdating || !$0.isInstalled) } }
+
     private func stopSteamIfIdle() {
-        let busy = !states.isEmpty || games.contains { $0.isUpdating || !$0.isInstalled }
+        let busy = !states.isEmpty || steamHasWork || launchersHaveWork
         let mayStop = settings.closeSteamWhenIdle ? steamIsOnlyForGames || steamCameWithGame : settings.keepSteamInBackground && steamIsOnlyForGames
         guard !keepsSteamReady, mayStop, engineIsRunning, !busy else { idleSince = nil; return }
         if let idleSince {
@@ -623,7 +753,7 @@ final class AppModel {
     private func warmUpSteam() {
         guard !didWarmUp else { return }
         didWarmUp = true
-        guard keepsSteamReady, settings.keepSteamInBackground, Steam.hasSignedIn, !engineIsRunning, !games.isEmpty, launchStarted.isEmpty else { return }
+        guard keepsSteamReady, settings.keepSteamInBackground, Steam.hasSignedIn, !engineIsRunning, games.contains(where: { $0.store == .steam }), launchStarted.isEmpty else { return }
         steamIsOnlyForGames = true
         warmUp = Task {
             keepSteamHidden(for: .seconds(40))
@@ -661,8 +791,12 @@ final class AppModel {
     /// Port is quitting. Takes the Steam it keeps in the background along, unless it is being used: a game is
     /// open, something is downloading, or Steam was opened by hand.
     func portWillQuit() {
-        let busy = !states.isEmpty || games.contains { $0.isUpdating || !$0.isInstalled }
-        if steamIsOnlyForGames, engineIsRunning, !busy, uninstall == nil { Engine.stopEverything() }
+        let busy = !states.isEmpty || steamHasWork || launchersHaveWork
+        for game in games where game.store != .steam && windowSeen.contains(game.id) {   // the rest counts from when Port is opened again
+            if let since = firstSeen[game.id] { PlayLog.add(game.id, from: since, to: Date()) }
+        }
+        stores.connected.forEach { $0.quit() }
+        if steamIsOnlyForGames || (!steamIsRunning && !launchersOnlyForGames.isEmpty), engineIsRunning, !busy, uninstall == nil { Engine.stopEverything() }
         GameMode.set(false)   // nothing would turn it off later; a game left open gets it back when Port is opened again
         Steam.letWindowsBe()
     }
@@ -724,7 +858,7 @@ final class AppModel {
 
     /// - Parameter closingOthers: the person has agreed that the games that are open get closed for this one.
     func play(_ game: Game, closingOthers: Bool = false) {
-        if states[game.id] == .quitting { return }
+        if states[game.id] == .quitting || (states[game.id] == nil && game.cantRun) { return }
         // Two games can be open at once. But when Steam has to be restarted first, because a setting changed since
         // it started, every open game goes with it, and that is for the person to decide.
         if !closingOthers, states[game.id] == nil, engineIsRunning, !sessionIsCurrent {
@@ -738,6 +872,8 @@ final class AppModel {
             return
         }
         guard launchStarted[game.id] == nil else { return }
+        if let store = stores.store(of: game.id) { return play(game, from: store) }
+        guard game.store == .steam else { return }   // of a store that was just disconnected
         // A game that asks for its license to be accepted: Port asks, in place of a window of Steam's. Steam only
         // takes the answer while it isn't running, so with another game open the question is left to Steam.
         let accepted = agreed.removeValue(forKey: game.id)
@@ -757,7 +893,7 @@ final class AppModel {
         // Settings reach games through Steam's environment, so a Steam that Port didn't start with the
         // current ones has to be restarted first. So does one that has been signed out from elsewhere, unless that
         // would close another game: it doesn't sign in again by itself, and the game would start without Steam.
-        let signedOut = engineIsRunning && openGames(except: game.id).isEmpty && Steam.wasSignedOutElsewhere(since: steamStarted)
+        let signedOut = engineIsRunning && !steamIsAbsent && openGames(except: game.id).isEmpty && Steam.wasSignedOutElsewhere(since: steamStarted)
         if signedOut { Steam.note("port: Steam was signed out by a sign-in elsewhere, so it is started again") }
         let restart = engineIsRunning && (!sessionIsCurrent || accepted != nil || signedOut)
         if restart { restartsSteam.insert(game.id) } else { restartsSteam.remove(game.id) }
@@ -782,14 +918,50 @@ final class AppModel {
             // that began before the old Steam was gone may have set it again. The new Steam was then taken for one opened
             // by hand, and its window came up over the game a minute later.
             if restart { engineIsRunning = false; steamIsRunning = false }
-            if !engineIsRunning { steamIsOnlyForGames = quiet; steamCameWithGame = true }
+            if !engineIsRunning || steamIsAbsent { steamIsOnlyForGames = quiet; steamCameWithGame = true }
             let arguments = (quiet ? ["-silent"] : []) + ["-applaunch", String(game.id)] + game.launchArguments + displayArguments(for: game)
-            if engineIsRunning { askedOfRunningSteam[game.id] = arguments }
+            if engineIsRunning, !steamIsAbsent { askedOfRunningSteam[game.id] = arguments }
             startedWith[game.id] = arguments
             handedToSteam[game.id] = Date()
             if settings.fullScreen != .desktop { bringForward(game) }   // Classic does what 1.1 did
             if quiet { keepSteamHidden(for: .seconds(60)) }   // watching before Steam is asked, so it is hidden as it comes forward
             await runSteam(arguments)
+        }
+    }
+
+    /// Starts a game from another store: Port asks the store what to start it with, and starts it itself. It shares the
+    /// session with Steam and its games when there is one, and otherwise begins one that Steam can join later.
+    private func play(_ game: Game, from store: any GameStore) {
+        callingOff.removeValue(forKey: game.id)?.cancel()
+        programs.removeValue(forKey: game.id)
+        launchStarted[game.id] = Date()
+        launchStep[game.id] = nil
+        let restart = engineIsRunning && !sessionIsCurrent
+        states[game.id] = starting(game.id, at: .game)
+        let last = launches[game.id]
+        launches[game.id] = Task {
+            await last?.value
+            await warmUp?.value
+            do {
+                let launch = try await store.launch(game)
+                if restart, !Task.isCancelled { await stopAndWait(keeping: game.id) }
+                if restart { engineIsRunning = false; steamIsRunning = false }
+                guard !Task.isCancelled, await beginSession() != nil, !Task.isCancelled, launchStarted[game.id] != nil else {
+                    if !Task.isCancelled { launchStarted[game.id] = nil; states[game.id] = nil }
+                    return
+                }
+                launchStarted[game.id] = Date()
+                try await readyLauncher(of: store)
+                guard !Task.isCancelled, launchStarted[game.id] != nil else { return }
+                launchStarted[game.id] = Date()
+                if settings.fullScreen != .desktop { bringForward(game) }
+                programs[game.id] = try begin(launch, adding: game.launchArguments + displayArguments(for: game))
+            } catch {
+                guard !Task.isCancelled else { return }
+                launchStarted[game.id] = nil
+                states[game.id] = nil
+                self.error = "\(game.name) didn't start. \(error.localizedDescription)"
+            }
         }
     }
 
@@ -839,8 +1011,10 @@ final class AppModel {
     /// all the same, so for a while the game is ended as soon as it turns up.
     func cancel(_ game: Game) {
         launches.removeValue(forKey: game.id)?.cancel()
+        // A store's launcher that has been asked for the game is the same.
+        let asked = stores.store(of: game.id)?.program != nil && programs[game.id] != nil ? launchStarted[game.id] : nil
         endNow(game)
-        guard let handed = handedToSteam.removeValue(forKey: game.id) else { return }
+        guard let handed = handedToSteam.removeValue(forKey: game.id) ?? asked else { return }
         callingOff[game.id]?.cancel()
         callingOff[game.id] = Task {
             var end = max(handed, Date()).addingTimeInterval(60)
@@ -914,6 +1088,7 @@ final class AppModel {
 
     private func endNow(_ game: Game) {
         Engine.snapshot().processes(of: game).forEach { kill($0, SIGKILL) }
+        if let program = programs.removeValue(forKey: game.id), program.isRunning { program.terminate() }
         launchStarted[game.id] = nil
         states[game.id] = nil
     }
@@ -953,6 +1128,10 @@ final class AppModel {
     /// waits until no game is open.
     func install(_ game: OwnedGame) {
         guard !games.contains(where: { $0.id == game.id }) else { return }
+        if let store = stores.store(of: game.id) {
+            store.install(game.id, besides: games.filter { $0.store != game.store }.map(\.folder.lastPathComponent))
+            return showInstall(game)
+        }
         let free = Self.freeSpace
         if game.size > 0, let free, game.size > free {
             let size = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
@@ -963,19 +1142,40 @@ final class AppModel {
             try Cellar.requestInstall(game)
             awaitingDownload[game.id] = .distantFuture
             steamNeedsToNotice = true
-            Task {
-                await refresh()
-                isDiscovering = false
-                viewing = settings.libraryStyle == .sidebar ? game.id : nil   // where its progress shows
-            }
+            showInstall(game)
         } catch {
             self.error = "Couldn't install \(game.name): \(error.localizedDescription)"
         }
     }
 
+    private func showInstall(_ game: OwnedGame) {
+        Task {
+            await refresh()
+            isDiscovering = false
+            viewing = settings.libraryStyle == .sidebar ? game.id : nil   // where its progress shows
+        }
+    }
+
+    /// Disconnects a store. Its installed games leave the library, and stay on the disk for if it is connected again.
+    func disconnect(_ store: any GameStore) async {
+        await stores.disconnect(store)
+        if let viewing, StoreKind(of: viewing) == store.kind { self.viewing = nil }
+        if let previewing, StoreKind(of: previewing.id) == store.kind { self.previewing = nil }
+        games.removeAll { $0.store == store.kind }
+        await refresh()
+    }
+
+    /// The games on every account that is signed in, whether or not they are on this Mac.
+    var ownedGames: [OwnedGame] {
+        let steam = catalog?.games ?? []
+        let others = stores.connected.flatMap(\.owned)
+        return others.isEmpty ? steam : (steam + others).sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     /// Looks up what the Discover page shows. The store is asked again after an hour.
     func loadDiscover() async {
         catalog = await Task.detached(priority: .userInitiated) { Catalog.load() }.value
+        for store in stores.connected { Task { await store.load() } }
         if let shelvesLoaded, shelves?.isEmpty == false, Date().timeIntervalSince(shelvesLoaded) < 3600 { return }
         async let onNow = Store.sale()
         let found = await Store.shelves(), sale = await onNow
@@ -996,6 +1196,11 @@ final class AppModel {
 
     /// Opens an owned game's page at once with what Steam has cached, then with the rest from the store.
     func preview(_ game: OwnedGame) {
+        guard game.store == .steam else {
+            previewing = StoreGame(id: game.id, name: game.name, summary: nil, isFree: false, price: nil, discount: nil, reviews: nil,
+                                   poster: game.poster, capsule: nil, banner: Artwork.banner(for: game.id), mayNotRun: false)
+            return
+        }
         previewing = StoreGame(id: game.id, name: game.name, summary: nil, isFree: false, price: nil, discount: nil, reviews: nil,
                                poster: game.poster, capsule: nil,
                                banner: URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/\(game.id)/library_hero.jpg"), mayNotRun: false)
@@ -1093,6 +1298,18 @@ final class AppModel {
     /// Deletes a game's files. Steam keeps its own record of what is installed, so it is stopped first.
     func delete(_ game: Game) {
         guard states[game.id] == nil else { error = "Quit \(game.name) before uninstalling it."; return }
+        if let store = stores.store(of: game.id) {
+            Task {
+                do {
+                    if let removal = try store.removal(of: game) { return try await run(removal, raising: store.program) }   // the game goes once that is done
+                    try await store.remove(game)
+                    games.removeAll { $0.id == game.id }
+                } catch {
+                    self.error = "Couldn't uninstall \(game.name): \(error.localizedDescription)"
+                }
+            }
+            return
+        }
         guard states.isEmpty else { error = "Quit the game that's running before uninstalling another."; return }
         Task {
             if engineIsRunning { await stopAndWait() }
@@ -1100,7 +1317,7 @@ final class AppModel {
                 try Cellar.delete(game)
                 games.removeAll { $0.id == game.id }
                 awaitingDownload[game.id] = nil
-                if games.contains(where: { !$0.isInstalled }) { startSteamForDownloads() }   // stopping Steam paused the rest
+                if games.contains(where: { $0.store == .steam && !$0.isInstalled }) { startSteamForDownloads() }   // stopping Steam paused the rest
             } catch {
                 self.error = "Couldn't uninstall \(game.name): \(error.localizedDescription)"
             }
@@ -1120,6 +1337,10 @@ final class AppModel {
         idleSince = nil
         launchStarted.removeAll()
         states.removeAll()
+        programs.removeAll()
+        steamIsAbsent = false
+        runningLaunchers = []; launchersOnlyForGames = []
+        for id in windowSince.keys where StoreKind(of: id) != .steam { windowSince[id] = nil }   // closed by this, and not by themselves
         Engine.stopEverything()
         GameMode.set(false)
         steamIsRunning = false
@@ -1213,8 +1434,8 @@ final class AppModel {
 
     enum EngineSwitch: Equatable { case toIridium27, toIridium26(removing: Bool) }
 
-    /// Games Steam is downloading or updating right now.
-    var updatingGames: [Game] { games.filter(\.isUpdating) }
+    /// Games Steam is downloading or updating right now. Other stores' don't count: they aren't in either engine's cellar.
+    var updatingGames: [Game] { games.filter { $0.store == .steam && $0.isUpdating } }
 
     /// The games that are open, by name.
     var openGameNames: [String] { states.keys.compactMap { id in games.first { $0.id == id }?.name } }
@@ -1410,13 +1631,16 @@ final class AppModel {
         return ["-w", w, "-h", h, "-screen-width", w, "-screen-height", h, "-ResX=\(w)", "-ResY=\(h)", "-width", w, "-height", h]
     }
 
-    private func runSteam(_ arguments: [String]) async {
+    /// Gets the engine ready for the first program of a session, Steam or a game that doesn't need it. Does nothing in a
+    /// session that is already on.
+    /// - Returns: whether this is a new session, or nil when it was called off meanwhile.
+    private func beginSession() async -> Bool? {
         let newSession = !engineIsRunning
         if newSession {
             let stops = stopsAsked
             await prepareCellar()
-            // Getting ready can take a while. Called off or stopped meanwhile: Steam is not started after all.
-            guard !Task.isCancelled, stops == stopsAsked else { return }
+            // Getting ready can take a while. Called off or stopped meanwhile: nothing is started after all.
+            guard !Task.isCancelled, stops == stopsAsked else { return nil }
             session.frameRateCounter = settings.frameRateCounter
             session.recordsFreezes = settings.recordsFreezes
             session.fullScreen = settings.fullScreen.rawValue
@@ -1425,15 +1649,24 @@ final class AppModel {
             session.liveSettings = true
             settings.motionBlur.tellEngine()
             settings.tellEngineAboutCompetitive()
-            SteamDoor.set(open: opensDoorNext)   // open for one Steam only, the one that is to be told an answer
-            (doorIsOpen, opensDoorNext) = (opensDoorNext, false)
             Library.tellEngineAboutMetalFX(games)
             session.retina = drawsRetina
             awaitingSession = true
         }
+        return newSession
+    }
+
+    private func runSteam(_ arguments: [String]) async {
+        guard let newSession = await beginSession() else { return }
+        let startsSteam = newSession || steamIsAbsent
+        if startsSteam {
+            SteamDoor.set(open: opensDoorNext)   // open for one Steam only, the one that is to be told an answer
+            (doorIsOpen, opensDoorNext) = (opensDoorNext, false)
+        }
         do {
-            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, session: session.stamp, newSession: newSession)
-            if newSession { steamStarted = Date() }
+            try Steam.run(arguments, frameRateCounter: settings.frameRateCounter, recordsFreezes: settings.recordsFreezes, fullScreen: settings.fullScreen, renderScale: renderScale, session: session.stamp, newSession: startsSteam)
+            if startsSteam { steamStarted = Date() }
+            steamIsAbsent = false
             steamIsRunning = true
             engineIsRunning = true
         } catch {

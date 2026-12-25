@@ -16,8 +16,11 @@ enum Uninstall {
     /// A copy that is being rehearsed in another folder (`PORT_HOME`) has nothing outside it to itself.
     private static var isRehearsal: Bool { ProcessInfo.processInfo.environment["PORT_HOME"] != nil }
 
-    /// Everything that goes, in the order it goes. With `keepingGames`, the cellar stays: Steam, the games and what
-    /// they saved.
+    /// Steam, the games and what they saved, which can be kept: both cellars, and the folders of the other
+    /// stores.
+    static var games: [URL] { EngineKind.allCases.map { Paths.cellar(for: $0) } + StoreKind.allCases.compactMap(\.folder) }
+
+    /// Everything that goes, in the order it goes. With `keepingGames`, those stay.
     static func steps(keepingGames: Bool) -> [Step] {
         let files = FileManager.default
         let library = files.urls(for: .libraryDirectory, in: .userDomainMask)[0]
@@ -26,13 +29,12 @@ enum Uninstall {
         // Both engines and both cellars, whichever is in use. Iridium 27 only from Port's own folder: one that the
         // defaults point at elsewhere is a developer's, and stays.
         let engines = [Paths.installedEngine, Paths.engineBackups] + [Paths.iridium27Engine].filter { $0.deletingLastPathComponent().standardizedFileURL == Paths.home.standardizedFileURL }
-        let cellars = EngineKind.allCases.map { Paths.cellar(for: $0) }
 
         var shortcuts: [URL] = [], engine = engines, own: [URL] = [Paths.scratch]
         if !isRehearsal { shortcuts = GameShortcuts.existing() }   // the apps Port made; the folder goes only if that empties it
         // The system's own cache folder for this user: shaders built for this Mac, and the engine under each game's name.
         if let caches { engine += (["port-dock-names", "d3dm"] + identities.dropFirst()).map(caches.appendingPathComponent) }
-        own += inside.filter { !cellars.contains($0) && !engines.contains($0) }
+        own += inside.filter { place in !(games + engines).contains { $0.lastPathComponent == place.lastPathComponent } }
         if !isRehearsal {
             for id in identities {
                 own += ["Caches/\(id)", "HTTPStorages/\(id)", "HTTPStorages/\(id).binarycookies", "Preferences/\(id).plist",
@@ -42,7 +44,7 @@ enum Uninstall {
         }
         var steps = [Step(title: "Removing game shortcuts", places: shortcuts), Step(title: "Removing Iridium", places: engine),
                      Step(title: "Removing settings, artwork and logs", places: own)]
-        if !keepingGames { steps.append(Step(title: "Removing Steam, games and saves", places: cellars + [Paths.home])) }
+        if !keepingGames { steps.append(Step(title: "Removing Steam, games and saves", places: games + [Paths.home])) }
         return steps.map { Step(title: $0.title, places: $0.places.filter { files.fileExists(atPath: $0.path) }) }.filter { !$0.places.isEmpty }
     }
 
@@ -58,6 +60,7 @@ enum Uninstall {
     static func run(keepingGames: Bool, progress: @escaping @MainActor (String, Double) -> Void) async -> [URL] {
         await progress("Stopping Steam", 0)
         Engine.stopEverything()
+        await Task.detached { Stores.stopWork() }.value
         for _ in 0..<60 {
             if await Task.detached(operation: { !Engine.snapshot().isRunning }).value { break }
             try? await Task.sleep(for: .milliseconds(250))
@@ -101,7 +104,7 @@ enum Uninstall {
     init() {
         Task {
             restSize = await Task.detached { Uninstall.size(of: Uninstall.steps(keepingGames: true).flatMap(\.places)) }.value
-            gamesSize = await Task.detached { Uninstall.size(of: EngineKind.allCases.map { Paths.cellar(for: $0) }.filter { FileManager.default.fileExists(atPath: $0.path) }) }.value
+            gamesSize = await Task.detached { Uninstall.size(of: Uninstall.games.filter { FileManager.default.fileExists(atPath: $0.path) }) }.value
         }
     }
 

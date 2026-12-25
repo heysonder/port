@@ -15,7 +15,7 @@ struct WelcomeView: View {
     /// For checking what the button does without clicking it.
     @MainActor static var startsSignIn = false
 
-    private var owned: [OwnedGame] { model.catalog?.games ?? [] }
+    private var owned: [OwnedGame] { model.ownedGames }
 
     /// Signed in, and Steam still fetching the library: for up to a minute and a half, as long as nothing has come.
     private var isLoadingLibrary: Bool {
@@ -24,7 +24,7 @@ struct WelcomeView: View {
 
     var body: some View {
         Group {
-            if hasSignedIn, !owned.isEmpty { pick } else { start }
+            if hasSignedIn || !model.stores.connected.isEmpty, !owned.isEmpty { pick } else { start }
         }
         .overlay(alignment: .bottomLeading) { SetupNotes().padding(.leading, 56).padding(.bottom, 40) }
         .navigationTitle("Home")
@@ -97,16 +97,18 @@ struct WelcomeView: View {
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Pick your first game").font(.system(size: 30, weight: .semibold))
-                        Text("From your Steam library. Click one to install it.").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                        Text(model.stores.connected.isEmpty ? "From your Steam library. Click one to install it." : "From your libraries. Click one to install it.").font(.system(size: 13)).foregroundStyle(Theme.dim)
                     }
                     Spacer()
                     Button("Discover More") { model.isDiscovering = true }.buttonStyle(QuietButton(large: true))
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 130, maximum: 170), spacing: 16)], alignment: .leading, spacing: 22) {
                     ForEach(owned) { game in
-                        ArtCard(name: game.name, art: game.poster, ratio: 2 / 3, side: 480) {
+                        ArtCard(name: game.name, ratio: 2 / 3) {
                             model.isDiscovering = true
                             model.preview(game)
+                        } art: {
+                            Picture(url: game.poster, side: 480, blur: 20) { ArtName(name: game.name) }.storeTag(game.id, game.name)
                         } caption: {
                             Text(game.sizeLabel ?? " ").font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Theme.dim)
                         }

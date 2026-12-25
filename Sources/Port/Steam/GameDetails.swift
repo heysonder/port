@@ -38,16 +38,31 @@ struct GameDetails: Equatable {
     /// Only when and how long it has been played, which Steam keeps on this Mac.
     static func played(_ id: Int) -> GameDetails {
         var details = GameDetails()
+        guard StoreKind(of: id) == .steam else { details.readPlayLog(id); return details }
         details.readPlaytime(id)
         return details
     }
 
     static func load(for id: Int) async -> GameDetails {
         var details = GameDetails()
+        if StoreKind(of: id) != .steam {
+            let game = Stores.record(of: id)
+            details.summary = game?.summary.flatMap(plain)
+            details.developers = [game?.developer].compactMap { $0 }
+            details.readPlayLog(id)
+            return details
+        }
         details.readLibraryCache(id)
         details.readPlaytime(id)
         if let store = await storeData(for: id) { details.fill(from: store) }
         return details
+    }
+
+    private mutating func readPlayLog(_ id: Int) {
+        let sessions = PlayLog.sessions().filter { $0.game == id }
+        guard !sessions.isEmpty else { return }
+        minutesPlayed = Int((sessions.reduce(0) { $0 + $1.to.timeIntervalSince($1.from) } / 60).rounded())
+        lastPlayed = sessions.map(\.to).max()
     }
 
     // MARK: Steam's files

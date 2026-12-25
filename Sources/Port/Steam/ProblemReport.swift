@@ -53,7 +53,7 @@ struct ProblemReport {
     var setup = Setup.current
 
     var text: String {
-        var lines = ["Game: \(game.name) (Steam \(game.id))", "Problem: \(problem.title)"]
+        var lines = ["Game: \(game.name) (\(game.store == .steam ? "Steam \(game.id)" : game.store.title))", "Problem: \(problem.title)"]
         if problem == .slow, let speed {
             lines.append("Measured: \(Int(speed.fps.rounded())) fps, \(Int(speed.slowest.rounded())) fps at its slowest")
         }

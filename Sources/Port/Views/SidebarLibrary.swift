@@ -26,14 +26,20 @@ struct SidebarLibrary: View {
                 Label("Home", systemImage: "house").padding(.vertical, 4).tag(Place.home)
                 Label("Discover", systemImage: "sparkles").padding(.vertical, 4).tag(Place.discover)
                 if !model.games.isEmpty { Section("Games") {
-                    ForEach(model.games) { game in
-                        SidebarRow(game: game, state: model.states[game.id])
-                            .tag(Place.game(game.id))
-                            .contextMenu { GameMenu(game: game, showsPageItem: false) { uninstalling = game } }
+                    if model.stores.connected.isEmpty {
+                        rows(model.games)
+                    } else {
+                        ForEach(StoreKind.allCases, id: \.self) { kind in
+                            let games = model.games.filter { $0.store == kind }
+                            if !games.isEmpty {
+                                Text(kind.title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).selectionDisabled()
+                                rows(games)
+                            }
+                        }
                     }
                 } }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { if !model.games.isEmpty || model.engineIsRunning { StatusBar() } }
+            .safeAreaInset(edge: .bottom, spacing: 0) { if !model.games.isEmpty || model.engineIsRunning || model.stores.hasLauncher { StatusBar() } }
             .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
         } detail: {
             Group {
@@ -51,6 +57,14 @@ struct SidebarLibrary: View {
             .background(Theme.background.ignoresSafeArea())
         }
         .confirmsUninstall(of: $uninstalling)
+    }
+
+    private func rows(_ games: [Game]) -> some View {
+        ForEach(games) { game in
+            SidebarRow(game: game, state: model.states[game.id])
+                .tag(Place.game(game.id))
+                .contextMenu { GameMenu(game: game, showsPageItem: false) { uninstalling = game } }
+        }
     }
 }
 
@@ -103,7 +117,7 @@ struct GameMenu: View {
         } else if model.states[game.id] != nil {
             Button(model.quitWording(for: game)) { model.end(game) }
         } else {
-            Button("Play") { model.play(game) }.disabled(!game.isInstalled)
+            Button("Play") { model.play(game) }.disabled(!game.isInstalled || game.cantRun)
         }
         if showsPageItem { Button("Game Page") { model.viewing = game.id } }
         Divider()

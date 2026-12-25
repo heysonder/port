@@ -17,6 +17,11 @@ SALAMANDER GRAND PIANO
   Commons Attribution 3.0 license, https://creativecommons.org/licenses/by/3.0/. Changed for Port: a few notes
   were retuned, filtered, mixed and given reverb.
 
+LEGENDARY
+  By derrod and its contributors. GNU GPL 3 (GPL-3.0.txt). Not part of the app: a separate program that Port
+  downloads, unmodified, from https://github.com/derrod/legendary/releases/tag/0.21.1 when Epic Games is connected,
+  and removes when it is disconnected. Its source is on the same page.
+
 LIBRARIES UNDER THE GNU LICENSES
   These are separate files in the engine's wine/lib folder, unmodified, taken from the macOS packages of Wine 11.0
   (https://github.com/Gcenx/macOS_Wine_builds). You may replace them with your own builds.

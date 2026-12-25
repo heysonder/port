@@ -38,6 +38,12 @@ struct PortApp: App {
     }
 }
 
+// A copy made to be tried beside the real Port (scripts/try-launchers.sh) says in its Info.plist where its own folder is,
+// so that it never opens the real one, however it is started. First of all, before anything asks for a path.
+if let own = Bundle.main.object(forInfoDictionaryKey: "PortEnvironment") as? [String: String] {
+    own.forEach { setenv($0.key, NSString(string: $0.value).expandingTildeInPath, 0) }
+}
+
 // Developer entry points; a normal launch falls through to the app.
 let arguments = CommandLine.arguments
 if let index = arguments.firstIndex(of: "--uninstall"), index + 1 < arguments.count {
@@ -151,6 +157,18 @@ if arguments.contains("--finish-engine-update") {   // starts Steam, waits for a
         exit(0)
     }
     RunLoop.main.run()
+}
+if let index = arguments.firstIndex(of: "--epic") {   // the parts of Epic Games that can be tried without an account
+    let done = DispatchSemaphore(value: 0)
+    Task.detached { await EpicCheck.run(Array(arguments.dropFirst(index + 1))); done.signal() }
+    while done.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    exit(0)
+}
+if let index = arguments.firstIndex(of: "--battlenet") {   // the parts of Battle.net that can be tried without it
+    let done = DispatchSemaphore(value: 0)
+    Task.detached { await BattleNetCheck.run(Array(arguments.dropFirst(index + 1))); done.signal() }
+    while done.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    exit(0)
 }
 if arguments.contains("--setup") {
     exit(MainActor.assumeIsolated { SetupRehearsal.run() })

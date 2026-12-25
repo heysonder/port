@@ -175,6 +175,107 @@ it from a release of its own (`Iridium27Download`). `EngineKind` is the switch; 
 - `PORT_IRIDIUM=27` starts a copy of Port on it whatever the setting says; with `PORT_HOME` and `--setup` that
   rehearses its whole setup in another folder.
 
+## Other stores
+
+Steam is the store Port is made around. Others are optional: `GameStore` is all the app knows of one, `Stores` holds the
+connected ones, and Settings > Accounts connects them. Without any, `Settings/Stores.json` isn't there, and looking for it
+once is all that happens.
+
+- **Numbers.** Everything kept about a game goes by its number, so a store that names its games in letters gets a range
+  of numbers of its own (`StoreKind`, `StoreNumbers`). Whatever asks Steam about a number checks first whose it is.
+- **Playing.** `GameStore.launch` says which program to start and with what; `Engine.start` starts it with the same
+  environment Steam gets, in the same session. Steam doesn't have to run. `PlayLog` keeps the time played.
+- **Epic Games** (`Epic/`) is done by [Legendary](https://github.com/derrod/legendary), a separate program that is
+  downloaded on connecting, checked against a SHA-256 in `EpicProgram`, and removed on disconnecting. Everything is in
+  Port's `Epic/` folder. Its games are under `Epic/Games/steamapps/common`, because the engine and the add-on know a
+  game by that path. Both engines use the same copy; saves are in each engine's own cellar. Epic's cloud saves aren't
+  synced, and a game's prerequisites aren't installed.
+- **Battle.net** (`BattleNet/`) has no way around Blizzard's own launcher, so that is installed in the cellar of the
+  engine in use and runs beside Steam. See below.
+- **A store with a launcher** says so with `GameStore.program` (`StoreProgram`: how to tell its processes, and when it
+  can be asked for a game), `opening()` and `removal(of:)`. Everything else follows from that in the app: the pill, the
+  "Open" buttons, starting the launcher before a game, and a longer wait. Stores without one leave all of it out.
+- **To add one:** a case in `StoreKind`, a class for `GameStore` in a folder of its own, and a line in `Stores.make`.
+
+`Port --epic` tries the parts that need no account. `PORT_SNAPSHOT_STORE=1` with `--snapshot --demo` shows the window with
+a made-up second store, and `PORT_SNAPSHOT_STORE=launcher` a third with a launcher.
+
+### Battle.net
+
+**Tried on Iridium 27 with patches 0141 to 0143, without an account:** the installer runs to its end, Agent starts, and
+Battle.net 2.54 has drawn its sign-in page. About one start in five the page keeps loading for ever (see below). Signing
+in, installing a game and playing one are untried, and so is all of it on Iridium 26.
+
+- **Installer:** `https://downloader.battle.net/download/getInstaller?os=win&installer=Battle.net-Setup.exe`, always the
+  newest, so there is no checksum. It is run with `--lang` and `--installpath`, as winget does. It opens Battle.net when
+  it is done; Port closes that one and starts its own, since signing in to the first is known to go wrong (Lutris).
+- **Library:** `ProgramData/Battle.net/Agent/product.db`, a Protocol Buffers file: installs are field 1, each with uid 1,
+  product code 2, settings 3 (install path 1) and state 4 (base state 1: installed 1, playable 2, version 7; update
+  progress 4: total 4, remaining 5). Games that are owned but not installed can't be listed without Blizzard's private API.
+- **Playing:** Battle.net has to be up first; asked too early it forgets the game. Then `Battle.net.exe
+  --exec="launch <code>"`. The codes (`BattleNetProduct`) aren't published; they are those Lutris, Playnite and
+  bnetlauncher use. A game without one is shown in Battle.net, and Play is pressed there. StarCraft II
+  (`SC2Switcher.exe`) and some older games can start without Battle.net; Port doesn't do that.
+- **Its window stays visible.** Steam's is kept back by the add-on (`hide.m`), which knows only Steam. Hiding it from
+  outside would also hide its questions.
+- **Known by folder:** Battle.net's games aren't under `steamapps\common`, which is how the engine and the add-on know a
+  game. So they have no icon of their own in the Dock, no play rating, freeze log or MetalFX, and aren't in the Games app.
+  Choosing `C:\Battle.net Games\steamapps\common` as the install folder in Battle.net should bring those back.
+- Each engine has its own Battle.net and games. Moving to Iridium 27 doesn't bring them along, and when Port restarts
+  Steam for a download or a changed setting, Battle.net closes with it.
+- **Can't run:** Call of Duty (HQ), Modern Warfare II and Vanguard, which Activision lists as needing Ricochet's kernel
+  driver. The older ones on Battle.net aren't on that list; that they may not run is assumed.
+
+What it needs from Wine:
+
+| | Iridium 26 (CrossOver 26.3 source) | Iridium 27 (Wine 12.0-rc3) |
+|---|---|---|
+| Agent.exe wants its folders owned by Administrators, with full access (CodeWeavers' hack 23881, `dlls/advapi32/security.c`) | there | patch 0141 |
+| The launcher's Chromium checks that written copy-on-write pages change to read/write, and stops with a breakpoint in libcef.dll if not (Wine bug 29384; hack 22996, `WINE_SIMULATE_WRITECOPY=1`, `dlls/ntdll/unix/loader.c` and `virtual.c`) | there | patch 0142 |
+| Diablo IV wants the GPU's LUID to be the same in setupapi and D3DMetal's dxgi (hack 23560, `dlls/setupapi/devinst.c`) | there | patch 0143 |
+| `FindNextFileNameW` (Diablo IV) and the invalid `gsbase` fix (Diablo II: Resurrected) | there | there |
+
+Those for Iridium 27 are patches 0141 to 0143, which no released engine has yet. The second is needed: without the
+variable every page of the launcher ends with 0x80000003 and is started again, for ever. Whether the first and third are
+needed hasn't been tried.
+
+On Iridium 27 the launcher also needs `vulkan-1=n,b`: it draws in software through SwiftShader and a Vulkan loader it
+ships, and Wine's loader crashes in `vkCreateBuffer`. With `--disable-gpu`
+alone the page loaded but the window could stay blank, most likely because the separate drawing process gives up on
+OpenGL and Vulkan and never shows its picture. Port passes `--in-process-gpu --disable-gpu --disable-gpu-compositing
+--disable-software-rasterizer`.
+
+The page also froze, in about half the starts, before it was done or seconds after. The network wasn't it: in
+Chromium's own log every request had finished. A drawing thread slept on a lock that was free, and its entry was already
+off the queue: whoever woke it had tried. FEX takes its locks through the 64-bit ntdll, the program through the
+32-bit one, and both sleep on the thread's one alert, so FEX could use up the program's. Patch 0144 has the 64-bit copy
+give it back. With it, 21 of 21 starts watched to the end loaded and still answered half a minute later; without
+it 6 of 12 did, on the same switches. It isn't about Battle.net: any 32-bit program on Iridium 27 can lose a wake-up this way.
+
+Signing in with Google or another account happens in the Mac's browser. Blizzard's last page there
+(`account.battle.net/login/flow/end`) sends the result to a server inside the launcher, at
+`http://127.0.0.1:22885/login-callback/<id>`; no link scheme is involved, so there is nothing for Port to register.
+WebKit blocks that request from a secure page (bug 171934): tried from that page in a WKWebView, it never left, while the
+same request from an http page arrived. So with Safari as the browser it never finishes, as with Blizzard's own Mac app,
+and the page still says "You can now return". Its second try, `https://localbattle.net`, fails too by reports on
+Blizzard's forum. With only Safari on the Mac, the sign-in sheet says to use email and password. Epic's sign-in stays inside Port's own web view and has no such step.
+
+Wine opens a link with the first program of a list that it finds, and `xdg-open` comes first. When the default browser
+is Safari and another one is installed, Battle.net alone gets a folder on its PATH with an `xdg-open` that sends Blizzard's
+sign-in to that browser and everything else to the default one (`BattleNetLinks`). No registry, and nothing of the Mac's
+settings. Tried up to there: the Google button hands it `https://account.battle.net/login/flow/start`. In Zen (Firefox)
+the last page's request reached a listener once local network access was allowed; by default Zen asks for that, and
+the page gives up on its first try after 2.5 seconds, so a second go can be needed. A whole sign-in is untried.
+
+The sheet closes by itself when the launcher's log (`AppData/Local/Battle.net/Logs`) says "Logged into Battle.net
+successfully", or 20 seconds after "login complete, beginning connection" (`BattleNetProgress`). Both texts come from
+the launcher's own files; neither has been seen in a real log yet. When the first page gets stuck, the sheet opens Battle.net again by itself, up to
+twice, and then shows "Restart Battle.net".
+
+`Port --battlenet` tries the parts that need neither an account nor the launcher, and `install`, `open`,
+`status` and `stop` do the real thing in a separate PORT_HOME. `scripts/try-launchers.sh` opens a copy of Port that has a
+folder, engine, cellar and settings of its own.
+
 ## Where things are
 
 ```
@@ -183,6 +284,9 @@ Sources/Port/
   App/                  AppModel (state and actions), Settings
   Engine/               running Wine, first-run setup, registry settings, cellar housekeeping
   Mods/                 adding mods to games, with rules for each game
+  Stores/               what a store besides Steam has to do, and what appears once one is connected
+  Epic/                 Epic Games
+  BattleNet/            Battle.net
   Steam/                talking to Steam, reading its library, poster art, store search
   Views/                the window: library, setup, settings and install popovers
   Support/              file locations, running other programs

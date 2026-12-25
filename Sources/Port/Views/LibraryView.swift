@@ -38,11 +38,11 @@ struct GameCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             Button {
-                if NSApp.currentEvent?.modifierFlags.contains(.command) == true { open() } else if game.isInstalled { play() }
+                if NSApp.currentEvent?.modifierFlags.contains(.command) == true || (game.cantRun && state == nil) { open() } else if game.isInstalled { play() }
             } label: {
                 Color.clear
                     .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                    .overlay { Poster(game: game) }
+                    .overlay { Poster(game: game).storeTag(game.id, game.name, hidden: state != nil) }
                     .overlay { overlay }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay {
@@ -124,7 +124,7 @@ struct GameCard: View {
                     .frame(height: 3)
                 }
             }
-        } else if isHovering {
+        } else if isHovering, !game.cantRun {
             ZStack {
                 Color.black.opacity(0.35)
                 Image(systemName: "play.fill")
