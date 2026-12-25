@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Battle.net's launcher can reach its sign-in page.
+- 32-bit programs no longer freeze now and then while they wait for a lock.
+- Diablo IV finds the Mac's GPU. Not tried with the game yet.
+
 ## Iridium 27.6
 
 - Games that draw with Vulkan can start, like Sky: Children of the Light.

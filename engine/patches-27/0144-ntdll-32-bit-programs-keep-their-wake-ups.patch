@@ -1,0 +1,58 @@
+ntdll: 32-bit programs keep their wake-ups
+
+A thread of a 32-bit program waits for locks through two copies of ntdll: the program's own, and the
+64-bit one the CPU emulator takes its locks with. Both sleep on the thread's one alert. When the emulator
+had to wait just as the program was woken, it used up the program's alert, and the program slept for ever on
+a lock that was free. In Battle.net the sign-in page froze that way in about two of five starts. The
+64-bit copy now waits for its own alert and then alerts the thread again.
+
+Source: Port.
+
+diff --git a/dlls/ntdll/sync.c b/dlls/ntdll/sync.c
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -884,6 +884,32 @@
+     return FALSE;
+ }
+ 
++#ifdef _WIN64
++/* A thread of a 32-bit program has two copies of this code, the program's and this one, which the CPU emulator takes its
++ * own locks with, but only one alert. The emulator can run between the program's joining of its queue and its wait. An
++ * alert for the program that comes while the emulator waits must not be used up here: the program would sleep for ever,
++ * as its entry is already off the queue. Two alerts can also become one. So wait until our own entry has been taken off,
++ * and then alert the thread again. At worst the program looks at its value once more than it had to. */
++static NTSTATUS wait_for_own_alert( struct futex_entry *entry, const LARGE_INTEGER *timeout )
++{
++    LARGE_INTEGER end;
++    NTSTATUS ret;
++
++    if (timeout && timeout->QuadPart < 0 && timeout->QuadPart > MINLONGLONG / 2)
++    {
++        /* waiting again must not start the time again */
++        NtQuerySystemTime( &end );
++        end.QuadPart -= timeout->QuadPart;
++        timeout = &end;
++    }
++    do ret = NtWaitForAlertByThreadId( NULL, timeout );
++    while (ret == STATUS_ALERTED && ReadPointerAcquire( (void * volatile *)&entry->addr ));
++
++    NtAlertThreadByThreadId( ULongToHandle( entry->tid ) );
++    return ret;
++}
++#endif
++
+ /***********************************************************************
+  *           RtlWaitOnAddress   (NTDLL.@)
+  */
+@@ -924,6 +950,11 @@
+ 
+     spin_unlock( &queue->lock );
+ 
++#ifdef _WIN64
++    if (NtCurrentTeb()->WowTebOffset)
++        ret = wait_for_own_alert( &entry, timeout );
++    else
++#endif
+     ret = NtWaitForAlertByThreadId( NULL, timeout );
+ 
+     /* We may have already been removed by a call to RtlWakeAddressSingle() or RtlWakeAddressAll(). */

@@ -19,7 +19,8 @@ build on. Without it, 0101, 0113, 0114, 0115 and 0117 don't apply to plain Wine.
 
 Numbers 0103 and 0138 are missing on purpose. 0103 isn't used. 0138, for games without raw input, isn't finished.
 
-0136 and 0137 are new in 27.4, and 0135 changed in it. 0139 is new in 27.5, and 0140 in 27.6.
+0136 and 0137 are new in 27.4, and 0135 changed in it. 0139 is new in 27.5, and 0140 in 27.6. 0141 to 0144 came
+with Battle.net, and aren't in a released engine yet; 0144 is for every 32-bit program.
 
 ## Building
 

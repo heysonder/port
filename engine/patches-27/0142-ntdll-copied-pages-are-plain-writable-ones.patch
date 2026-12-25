@@ -1,0 +1,97 @@
+ntdll: a copy-on-write page that was made writable says so afterwards
+
+Windows turns a copy-on-write page into an ordinary writable one once it has been written to. Chromium in
+Battle.net checks for that and stops itself when it doesn't happen. Only with WINE_SIMULATE_WRITECOPY=1, which Port
+sets for Battle.net, so every other program runs as before.
+
+Source: CodeWeavers' CrossOver 26.3 (hack 22996). LGPL 2.1 or later.
+
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -2017,7 +2017,17 @@
+ #endif
+     return 0;
+ }
++
++BOOL simulate_writecopy;  /* CW HACK 22996 */
+ 
++static void hacks_init(void)
++{
++    const char *env_str = getenv( "WINE_SIMULATE_WRITECOPY" );
++
++    if (env_str) simulate_writecopy = atoi( env_str );
++}
++
++
+ /***********************************************************************
+  *           start_main_thread
+  */
+@@ -2289,6 +2299,7 @@
+     set_max_limit( RLIMIT_NICE );
+ #endif
+ 
++    hacks_init();
+     virtual_init();
+     init_environment();
+ 
+diff --git a/dlls/ntdll/unix/unix_private.h b/dlls/ntdll/unix/unix_private.h
+--- a/dlls/ntdll/unix/unix_private.h
++++ b/dlls/ntdll/unix/unix_private.h
+@@ -218,6 +218,7 @@
+ extern USHORT *lctable;
+ extern SIZE_T startup_info_size;
+ extern BOOL is_prefix_bootstrap;
++extern BOOL simulate_writecopy;
+ extern ULONG session_id;
+ extern ULONG64 mitigation_options[2];
+ extern int main_argc;
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -129,6 +129,7 @@
+ #define VPROT_GUARD      0x10
+ #define VPROT_COMMITTED  0x20
+ #define VPROT_WRITEWATCH 0x40
++#define VPROT_COPIED     0x80
+ /* per-mapping protection flags */
+ #define VPROT_ARM64EC          0x0100  /* view may contain ARM64EC code */
+ #define VPROT_SYSTEM           0x0200  /* system view (underlying mmap not under our control) */
+@@ -1160,7 +1161,7 @@
+     buffer[0] = (prot & VPROT_COMMITTED) ? 'c' : '-';
+     buffer[1] = (prot & VPROT_GUARD) ? 'g' : ((prot & VPROT_WRITEWATCH) ? 'H' : '-');
+     buffer[2] = (prot & VPROT_READ) ? 'r' : '-';
+-    buffer[3] = (prot & VPROT_WRITECOPY) ? 'W' : ((prot & VPROT_WRITE) ? 'w' : '-');
++    buffer[3] = (prot & VPROT_WRITECOPY) ? (prot & VPROT_COPIED ? 'w' : 'W') : ((prot & VPROT_WRITE) ? 'w' : '-');
+     buffer[4] = (prot & VPROT_EXEC) ? 'x' : '-';
+     buffer[5] = 0;
+     return buffer;
+@@ -1712,7 +1713,11 @@
+  */
+ static DWORD get_win32_prot( BYTE vprot, unsigned int map_prot )
+ {
+-    DWORD ret = VIRTUAL_Win32Flags[vprot & 0x0f];
++    DWORD ret;
++
++    if ((vprot & (VPROT_COPIED | VPROT_WRITECOPY)) == (VPROT_COPIED | VPROT_WRITECOPY))
++        vprot = (vprot & ~VPROT_WRITECOPY) | VPROT_WRITE;
++    ret = VIRTUAL_Win32Flags[vprot & 0x0f];
+     if (vprot & VPROT_GUARD) ret |= PAGE_GUARD;
+     if (map_prot & SEC_NOCACHE) ret |= PAGE_NOCACHE;
+     return ret;
+@@ -5527,6 +5532,15 @@
+         {
+             old = get_win32_prot( vprot, view->protect );
+             status = set_protection( view, base, size, new_prot );
++
++            if (simulate_writecopy && status == STATUS_SUCCESS
++                && (old == PAGE_WRITECOPY || old == PAGE_EXECUTE_WRITECOPY))
++            {
++                TRACE( "Setting VPROT_COPIED.\n" );
++                set_page_vprot_bits( base, size, VPROT_COPIED, 0 );
++                vprot |= VPROT_COPIED;
++                old = get_win32_prot( vprot, view->protect );
++            }
+         }
+         else status = STATUS_NOT_COMMITTED;
+     }
