@@ -6,8 +6,12 @@ struct ThisWeek: View {
     let time: PlayTime
     let accent: GameAccent
     @State private var pointedAt: PlayTime.Day?
-    /// The colour of the game played most this week, which the bars wear. Home's own until it is found.
-    @State private var topAccent: GameAccent?
+    /// The colour of each game that was some day's most played. A day's bar wears its game's; Home's own until it is found.
+    @State private var accents: [Int: GameAccent] = [:]
+
+    /// The game a day was mostly spent in.
+    private func top(of day: PlayTime.Day) -> Int? { day.games.max { ($0.value, $0.key) < ($1.value, $1.key) }?.key }
+    private var topGames: [Int] { Set(time.days.compactMap(top)).sorted() }
 
     private func name(_ id: Int) -> String? {
         model.games.first { $0.id == id }?.name ?? model.catalog?.games.first { $0.id == id }?.name
@@ -36,11 +40,13 @@ struct ThisWeek: View {
         }
         .padding(22)
         .background(Theme.raised, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .task(id: time.games.first?.id) {
-            guard let top = time.games.first?.id else { topAccent = nil; return }
-            topAccent = GameAccent.known[top]
-            let found = await GameAccent.load(for: top)
-            if !Task.isCancelled, found != GameAccent.plain { topAccent = found }
+        .task(id: topGames) {
+            for game in topGames {
+                if let known = GameAccent.known[game] { accents[game] = known; continue }
+                let found = await GameAccent.load(for: game)
+                if Task.isCancelled { return }
+                if found != GameAccent.plain { accents[game] = found }
+            }
         }
     }
 
@@ -63,7 +69,7 @@ struct ThisWeek: View {
             ForEach(time.days) { day in
                 VStack(spacing: 7) {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(day.total < 60 ? AnyShapeStyle(Color.white.opacity(0.1)) : AnyShapeStyle((topAccent ?? accent).fill.opacity(pointedAt == nil || pointedAt == day ? 1 : 0.4)))
+                        .fill(day.total < 60 ? AnyShapeStyle(Color.white.opacity(0.1)) : AnyShapeStyle((top(of: day).flatMap { accents[$0] } ?? accent).fill.opacity(pointedAt == nil || pointedAt == day ? 1 : 0.4)))
                         .frame(maxWidth: 24)
                         .frame(height: day.total < 60 ? 4 : max(8, 78 * day.total / most))
                     Text(day.start.formatted(.dateTime.weekday(.abbreviated)))
