@@ -106,6 +106,7 @@ struct Settings: Codable, Equatable {
     /// Note in the log what a game was doing each time it froze.
     var recordsFreezes = false
     /// What Home shows under your games.
+    var showsFriends = true
     var showsThisWeek = true
     var showsAchievements = true
     var showsNews = true
@@ -163,6 +164,7 @@ struct Settings: Codable, Equatable {
         frameRateCounter = (try? values.decode(Bool.self, forKey: .frameRateCounter)) ?? false
         frameRateStyle = (try? values.decode(FrameRateStyle.self, forKey: .frameRateStyle)) ?? .port
         recordsFreezes = (try? values.decode(Bool.self, forKey: .recordsFreezes)) ?? frameRateCounter   // once one setting
+        showsFriends = (try? values.decode(Bool.self, forKey: .showsFriends)) ?? true
         showsThisWeek = (try? values.decode(Bool.self, forKey: .showsThisWeek)) ?? true
         showsAchievements = (try? values.decode(Bool.self, forKey: .showsAchievements)) ?? true
         showsNews = (try? values.decode(Bool.self, forKey: .showsNews)) ?? true

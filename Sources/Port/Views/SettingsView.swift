@@ -74,6 +74,12 @@ private struct GeneralSettings: View {
                         Text("Large banner")
                         Text("The game you played last fills the top of Home, as it did before, where now it is a card.")
                     }
+                    if Friends.helper != nil {
+                        Toggle(isOn: $model.settings.showsFriends) {
+                            Text("Friends")
+                            Text("Who is online and what they're playing, while Steam is running.")
+                        }
+                    }
                     Toggle(isOn: $model.settings.showsThisWeek) {
                         Text("This Week")
                         Text("How long you played each day.")

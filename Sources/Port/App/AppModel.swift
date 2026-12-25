@@ -652,6 +652,23 @@ final class AppModel {
         }
     }
 
+    /// Steam was signed out by the account signing in somewhere else, and stays so until it is started again
+    /// (`Steam.wasSignedOutElsewhere`). Starts it again in the background. Not while a game is open.
+    func signInAgain() {
+        guard states.isEmpty, !isSigningInAgain, !steamIsStopping else { return }
+        isSigningInAgain = true
+        let before = warmUp
+        warmUp = Task {
+            defer { isSigningInAgain = false }
+            await before?.value
+            await stopAndWait()
+            steamIsOnlyForGames = true
+            keepSteamHidden(for: .seconds(60))
+            await runSteam(["-silent"])
+        }
+    }
+    private(set) var isSigningInAgain = false
+
     /// For snapshots (`PORT_SNAPSHOT_ENGINE_UPDATE=27.4`, or `finishing`).
     func previewEngineUpdate(_ version: String) {
         states = [:]
@@ -933,6 +950,13 @@ final class AppModel {
         steamIsOnlyForGames = false; steamCameWithGame = false
         showSteam()
         Task { await runSteam(["steam://open/main"]) }
+    }
+
+    /// Opens Steam's chat with a friend, in Steam's own window.
+    func chat(with friend: UInt64) {
+        steamIsOnlyForGames = false; steamCameWithGame = false
+        showSteam()
+        Task { await runSteam(["steam://friends/message/\(friend)"]) }
     }
 
     /// Shows Steam's sign-in window and nothing else of Steam: started this way, it stays in the background once that is done.

@@ -9,6 +9,8 @@ struct HomeView: View {
     @State private var news: [News] = []
     @State private var week: PlayTime?
     @State private var achievements: (latest: [Achievement], next: [Achievement]) = ([], [])
+    @State private var friends = Friends.latest
+    @State private var friendsAsked = Date.distantPast
 
     /// One that is open comes first, then the latest played.
     private var games: [Game] {
@@ -25,6 +27,13 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: 34) {
                     latest(game)
                     if games.count > 1 { others }
+                    if model.settings.showsFriends, let friends, !friends.isEmpty {
+                        VStack(alignment: .leading, spacing: 14) {
+                            title("Friends")
+                            FriendsCard(friends: friends)
+                        }
+                        .padding(.horizontal, 32)
+                    }
                     if model.settings.showsThisWeek, let week, week.total >= 60 {
                         VStack(alignment: .leading, spacing: 14) {
                             title("This Week")
@@ -64,6 +73,29 @@ struct HomeView: View {
                 try? await Task.sleep(for: .seconds(1800))
             }
         }
+        .task(id: "\(model.settings.showsFriends) \(model.steamIsRunning)") {
+            // Steam knows who is online only while it runs, and tells of a change only when asked.
+            let shows = model.settings.showsFriends && (model.steamIsRunning || Friends.preview != nil)
+            if !shows, friends != nil { withAnimation(.easeOut(duration: 0.2)) { friends = nil } }
+            while shows, !Task.isCancelled {
+                if NSApp.isActive || Friends.preview != nil { await askFriends() }   // nobody is looking otherwise
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Back from a game, say: what was shown is as old as the last look.
+            guard model.settings.showsFriends, model.steamIsRunning, Date().timeIntervalSince(friendsAsked) > 10 else { return }
+            Task { await askFriends() }
+        }
+    }
+
+    private func askFriends() async {
+        friendsAsked = Date()
+        var known = Dictionary(model.games.map { ($0.id, $0.name) }) { first, _ in first }
+        for game in model.catalog?.games ?? [] where known[game.id] == nil { known[game.id] = game.name }
+        let found = await Friends.load(known: known)
+        guard !Task.isCancelled, model.steamIsRunning || Friends.preview != nil, found != friends else { return }
+        withAnimation(.easeOut(duration: 0.2)) { friends = found }
     }
 
     @ViewBuilder private func latest(_ game: Game) -> some View {

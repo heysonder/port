@@ -40,6 +40,25 @@ enum Snapshot {
         if let names = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_WAITING"] {   // the last button, waiting for these games' updates
             model.previewWaiting(model.isLeavingIridium27 ? .toIridium26(removing: false) : .toIridium27, for: names.split(separator: ",").map(String.init))
         }
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FRIENDS"] != nil {   // Home's Friends, with made-up people; "none" for nobody online, "out" for a Steam that was signed out
+            let none = ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FRIENDS"] == "none"
+            func friend(_ id: UInt64, _ name: String, _ status: Friend.Status, _ game: Int? = nil, _ gameName: String? = nil) -> Friend {
+                Friend(id: id, name: name, status: status, isPlaying: game != nil, game: game, gameName: gameName)
+            }
+            Friends.preview = Friends.List(online: none ? [] : [
+                friend(1, "marrow", .online, 730, "Counter-Strike 2"), friend(2, "Juniper", .online, 1422450, "Deadlock"),
+                friend(3, "okapi", .online), friend(4, "tin whistle", .lookingToPlay), friend(5, "Saoirse", .away),
+            ], offline: 12)
+            if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FRIENDS"] == "out" { Friends.preview = Friends.List(online: [], offline: 0, isSignedOut: true) }
+        }
+        if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_FRIEND"] != nil {   // a friend's page, with made-up games
+            FriendProfile.preview = FriendProfile(memberSince: "April 3, 2019", played: [
+                .init(id: 1422450, name: "Deadlock", recent: 31.4, total: 412, picture: URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/1422450/header.jpg")),
+                .init(id: 730, name: "Counter-Strike 2", recent: 6.2, total: 1830, picture: URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/730/header.jpg")),
+                .init(id: 1332010, name: "Stray", recent: 0.8, total: 9, picture: URL(string: "https://shared.steamstatic.com/store_item_assets/steam/apps/1332010/header.jpg")),
+            ])
+            model.panel = .friend(Friend(id: 2, name: "Juniper", status: .online, isPlaying: true, game: 1422450, gameName: "Deadlock"))
+        }
         if ProcessInfo.processInfo.environment["PORT_SNAPSHOT_SALE"] != nil { model.isBrowsingSale = true }   // with --install: the page of the sale that is on
         if let preview {   // the page of a game that isn't installed
             Task { @MainActor in

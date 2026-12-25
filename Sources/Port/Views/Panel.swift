@@ -15,6 +15,8 @@ enum Panel: Equatable {
     case report(Game, ProblemReport.Problem?)
     /// A game's saves couldn't be synced, asked for Steam.
     case syncFailed(game: Int, name: String)
+    /// Someone on the friends list.
+    case friend(Friend)
 }
 
 extension AppModel {
@@ -80,6 +82,7 @@ struct PanelView: View {
         case .mods(let game): ModsPanel(game: model.games.first { $0.id == game.id } ?? game)   // as it is now
         case .report(let game, let problem): ReportPanel(game: game, problem: problem)
         case .syncFailed(let game, let name): SyncFailedPanel(game: game, name: name)
+        case .friend(let friend): FriendPanel(friend: friend)
         }
     }
 }

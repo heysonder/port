@@ -110,6 +110,12 @@ The app is Swift and SwiftUI, and is the only part most people see.
 - **Installing** (`Cellar.requestInstall`). See below: Port leaves Steam a note and Steam does the download.
 - **The pages** (`Store`, `News`, `Achievements`, `Artwork`). Descriptions, pictures and news come from Steam's public
   store pages; achievements and play time from Steam's files.
+- **Friends** (`Friends`, `engine/friends`). Home shows who is online and what they are playing. Steam's web
+  interface gives that only for a key each player has to ask Valve for, so Port asks the Steam it already runs:
+  `friends.exe`, a small Windows program built with the app, is run in the engine for a moment, loads Steam's own
+  `steamclient64.dll`, and reads the list as a game would, without an app ID, so nothing shows as being played. It
+  is asked every half minute while Steam runs and Port is in front. A Steam that was signed out has an old list,
+  so then nothing is shown. Pictures come from the names Steam notes in the account's `localconfig.vdf`.
 - **Mods** (`Mods`, `ModRules`). A game Port has rules for has a Mods entry on its page, and takes mods dropped there.
   Each game's rules are a type of their own, listed in `ModGames`; Deadlock's (`DeadlockMods`) copies `.vpk` files into
   `game/citadel/addons` and lists that folder in `gameinfo.gi` with lines marked as Port's (`GameInfo`). An update of
