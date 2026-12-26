@@ -1,0 +1,22 @@
+run,started,product,game,average fps,1% low,0.1% low,frames,seconds,DLSS,settings kept,Game Mode,game build
+deadlock-port-1,2026-12-25T23:33:17,Port,deadlock,103.6,58,42,18679,180.3,available,True,on,27678042
+deadlock-port-2,2026-12-25T23:37:30,Port,deadlock,108.12,61,43,19489,180.26,available,True,on,27678042
+deadlock-crossover-1,2026-12-25T23:42:10,CrossOver,deadlock,104.27,60,7,18804,180.33,available,True,off,27678042
+deadlock-crossover-gamemode-1,2026-12-25T23:46:26,CrossOver,deadlock,101.18,60,46,18243,180.3,available,True,on,27678042
+deadlock-crossover-2,2026-12-25T23:50:43,CrossOver,deadlock,101.66,60,46,18328,180.29,available,True,off,27678042
+deadlock-crossover-gamemode-2,2026-12-25T23:55:00,CrossOver,deadlock,101.23,60,49,18251,180.3,available,True,on,27678042
+deadlock-port-3,2026-12-26T00:00:02,Port,deadlock,113.35,67,10,20441,180.33,available,True,on,27678042
+deadlock-port-4,2026-12-26T00:04:14,Port,deadlock,117.08,71,51,21105,180.27,available,True,on,27678042
+deadlock-port-5,2026-12-26T00:08:45,Port,deadlock,118.53,73,52,21377,180.35,available,True,on,27678042
+deadlock-port-6,2026-12-26T00:12:56,Port,deadlock,118.26,72,54,21327,180.34,available,True,on,27678042
+deadlock-port-7,2026-12-26T00:17:09,Port,deadlock,118.51,73,52,21366,180.28,available,True,on,27678042
+deadlock-crossover-3,2026-12-26T00:21:47,CrossOver,deadlock,96.31,56,7,17367,180.33,available,True,off,27678042
+deadlock-crossover-4,2026-12-26T00:26:07,CrossOver,deadlock,101.06,60,47,18211,180.21,available,True,off,27678042
+cs2-crossover-1,2026-12-26T01:00:49,CrossOver,cs2,109.34,95,70,19726,180.4,not in this game,True,off,27459479
+cs2-crossover-2,2026-12-26T01:05:07,CrossOver,cs2,109.4,95,70,19729,180.35,not in this game,True,off,27459479
+cs2-port-1,2026-12-26T01:10:16,Port,cs2,132.73,115,15,23931,180.3,not in this game,True,on,27459479
+cs2-port-2,2026-12-26T01:14:33,Port,cs2,135.95,116,88,24519,180.36,not in this game,True,on,27459479
+cs2-port-3,2026-12-26T01:18:50,Port,cs2,135.76,117,89,24481,180.32,not in this game,True,on,27459479
+cs2-port-4,2026-12-26T01:23:07,Port,cs2,135.92,117,85,24509,180.32,not in this game,True,on,27459479
+cs2-crossover-3,2026-12-26T01:27:47,CrossOver,cs2,107.29,95,12,19348,180.33,not in this game,True,off,27459479
+cs2-crossover-4,2026-12-26T01:32:05,CrossOver,cs2,110.7,97,76,19969,180.39,not in this game,True,off,27459479

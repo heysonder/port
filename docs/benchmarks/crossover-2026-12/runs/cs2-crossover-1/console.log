@@ -1,0 +1,542 @@
+﻿12/26 00:59:55 [RenderSystem] Determined driver version for graphics adapter 0 [output 0] '': 31.0.23013.1023
+12/26 00:59:55 [RenderSystem] Creating render device for graphics adapter 0 'AMD Compatibility Mode' [VendorId 0x10DE / DeviceId 0x66AF]: 31.0.23013.1023
+12/26 00:59:55 [RenderSystem] Loaded video settings config from 'cfg\cs2_video.txt'
+12/26 00:59:55 PIX/NSIGHT WAS detected.
+12/26 00:59:55 Disable asynchronous shader creation because of an old driver that might crash.
+12/26 00:59:55 [RenderSystem] Successfully created dx11 swap chain [FlipDiscard | AllowTear]
+12/26 00:59:55 Unable to enumerate pagefiles to evaluate free space available.---------------
+12/26 00:59:55 [Filesystem] Path ID:             File Path:
+12/26 00:59:55 [Filesystem] ADDONS               "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo_addons\" 
+12/26 00:59:55 [Filesystem] CONTENT              "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\csgo\" 
+12/26 00:59:55 [Filesystem] CONTENT              "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\core\" 
+12/26 00:59:55 [Filesystem] CONTENTADDONS        "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\csgo_addons\" 
+12/26 00:59:55 [Filesystem] CONTENTROOT          "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\content\" 
+12/26 00:59:55 [Filesystem] DEFAULT_WRITE_PATH   "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01.vpk
+12/26 00:59:55 [Filesystem] DEFAULT_WRITE_PATH   "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\" 
+12/26 00:59:55 [Filesystem] EXECUTABLE_PATH      "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\" 
+12/26 00:59:55 [Filesystem] EXECUTABLE_PATH      "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\" 
+12/26 00:59:55 [Filesystem] GAME                 "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01.vpk
+12/26 00:59:55 [Filesystem] GAME                 "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\pak01.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\pak01.vpk
+12/26 00:59:55 [Filesystem] GAME                 "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\shaders_pc.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\shaders_pc.vpk
+12/26 00:59:55 [Filesystem] GAME                 "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\shaders_pc.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\shaders_pc.vpk
+12/26 00:59:55 [Filesystem] GAME                 "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\" 
+12/26 00:59:55 [Filesystem] GAME                 "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\" 
+12/26 00:59:55 [Filesystem] GAMEBIN              "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\bin\win64\" 
+12/26 00:59:55 [Filesystem] GAMEBIN              "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\bin\" 
+12/26 00:59:55 [Filesystem] GAMEBIN              "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\bin\win64\" 
+12/26 00:59:55 [Filesystem] GAMEBIN              "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\bin\" 
+12/26 00:59:55 [Filesystem] GAMEROOT             "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\" 
+12/26 00:59:55 [Filesystem] MOD                  "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\pak01.vpk
+12/26 00:59:55 [Filesystem] MOD                  "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\" 
+12/26 00:59:55 [Filesystem] OFFICIAL_ADDONS      "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo_community_addons\" 
+12/26 00:59:55 [Filesystem] PLATFORM             "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\pak01.vpk" (vpk) C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\pak01.vpk
+12/26 00:59:55 [Filesystem] PLATFORM             "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\" 
+12/26 00:59:55 [Filesystem] SHADER_SOURCE        "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\src\shaders\csgo\" 
+12/26 00:59:55 [Filesystem] SHADER_SOURCE        "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\src\shaders\core\" 
+12/26 00:59:55 [Filesystem] SHADER_SOURCE        "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\src\shaders\csgo_community_addons\" 
+12/26 00:59:55 [Filesystem] SHADER_SOURCE_MOD    "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\src\shaders\csgo\" 
+12/26 00:59:55 [Filesystem] SHADER_SOURCE_ROOT   "C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\src\shaders\" 
+12/26 00:59:55 [Filesystem] USRLOCAL             "C:\Program Files (x86)\Steam\userdata\<steam-id>\730\local\" 
+12/26 00:59:55 [CommandLine] command line arguments:
+12/26 00:59:55 [CommandLine] -steam -insecure -condebug -novid -vconport 29000 -netconport 29001
+12/26 00:59:56 [SteamNetSockets] Initialized low level socket/threading support.
+12/26 00:59:56 [SteamNetSockets] Set SteamNetworkingSockets P2P_STUN_ServerList to '<ip>' as per SteamNetworkingSocketsSerialized
+12/26 00:59:56 [SteamNetSockets] SDR RelayNetworkStatus:  avail=Attempting  config=Attempting  anyrelay=Not Attempted   (Attempt #1 to fetch config (only-if-cached) from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=730)
+12/26 00:59:56 [SteamNetSockets] AuthStatus (steamid:<steam-id-64>):  Attempting  (Requesting cert)
+12/26 00:59:56 [SteamNetSockets] Pending ping measurement until network config is obtained.
+12/26 00:59:56 [SteamNetSockets] SDR RelayNetworkStatus:  avail=Attempting  config=Attempting  anyrelay=Waiting   (Attempt #1 to fetch config (only-if-cached) from https://api.steampowered.com/ISteamApps/GetSDRConfig/v1?appid=730)
+12/26 00:59:56 [Networking] Got ISteamNetworkingSockets user interfaces from standalone lib
+12/26 00:59:56 [Networking] Network System Initialized
+12/26 00:59:56 [SteamAudio] Initialized Embree v4.04.00.
+12/26 00:59:56 Attempted to register duplicate manifest name C4Precache.vrnmd!
+12/26 00:59:56 [SoundSystem] Sound Initialization: Finish, Device Sampling Rate: 44100
+12/26 00:59:57 [IME] IME Error:Opening Registry Key failed (2)
+12/26 00:59:57 [Client] CClientSteamContext init ok, logged on = 1
+12/26 00:59:57 Steam config directory: C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\core\config
+12/26 00:59:57 ILocalize::AddFile() failed to load file "resource/platform_english.txt".
+12/26 00:59:57 [RenderPipelineCsgo] ERROR! Cannot load RenderingPipelineCsgoDeveloperMode resource manifest for the Csgo render pipeline!
+12/26 00:59:57 [Client] Unable to read video config convar videocfg_dynamic_shadows
+12/26 00:59:57 [RenderPipelineCsgo] 
+Scratch RT Allocations:
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA32323232F  : 91929600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA8888 2xMSAA : 45964800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA16161616F  : 45964800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA16161616F  : 45964800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RG3232F  : 45964800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 D24S8 2xMSAA : 45964800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 R11G11B10_FLOAT 2xMSAA : 45964800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA8888  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA8888  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA8888  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RGBA8888  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 R32F  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RGBA32323232F  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 RG1616F  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 D24S8  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 D24S8  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 D24S8  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 D24S8  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 D24S8  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 R11G11B10_FLOAT  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 R11G11B10_FLOAT  : 22982400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RGBA16161616F  : 11491200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RGBA16161616F  : 11491200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RGBA16161616F  : 11491200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RG3232F  : 11491200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 R16F  : 11491200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 3024x1900 R16F  : 11491200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 504x633 RGBA16161616  : 2552256 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RGBA8888  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 R32F  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RGBA32323232F  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RG1616F  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 RG1616F  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 D24S8  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 D24S8  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 R11G11B10_FLOAT  : 5745600 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 512x384 RGBA16161616F  : 1572864 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 512x384 RGBA16161616F  : 1572864 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 512x384 RGBA16161616F  : 1572864 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 504x633 D24S8  : 1276128 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RGBA16161616F  : 2872800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RGBA16161616F  : 2872800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RG3232F  : 2872800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 R16F  : 2872800 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 512x384 D24S8  : 786432 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 512x384 D24S8  : 786432 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RGBA8888  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RGBA8888  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RGBA8888  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R32F  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 RG1616F  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 D24S8  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 D24S8  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 D24S8  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R11G11B10_FLOAT  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R11G11B10_FLOAT  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R11G11B10_FLOAT  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R11G11B10_FLOAT  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 1512x950 R8_UNORM  : 1436400 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 256x256 R11G11B10_FLOAT  : 262144 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R16F  : 718200 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 756x475 R8_UNORM  : 359100 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 128x96 RGBA16161616F  : 98304 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 128x96 RGBA8888  : 49152 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 128x96 D24S8  : 49152 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] RT 4x4 D24S8  : 64 Bytes
+12/26 00:59:57 [RenderPipelineCsgo] 66 RTs, Total = 846204356 Bytes
+
+12/26 00:59:57 [Client] Event System loaded 94 events from file: vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/core/pak01.vpk:resource/core.gameevents.
+12/26 00:59:57 [Client] Event System loaded 50 events from file: vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/pak01.vpk:resource/game.gameevents.
+12/26 00:59:57 [Client] Event System loaded 145 events from file: vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/pak01.vpk:./resource/mod.gameevents.
+12/26 00:59:57 GameTypes: missing mapgroupsSP entry for game type/mode (custom/custom).
+12/26 00:59:57 GameTypes: missing mapgroupsSP entry for game type/mode (cooperative/cooperative).
+12/26 00:59:57 GameTypes: missing mapgroupsSP entry for game type/mode (cooperative/coopmission).
+12/26 00:59:57 [Networking] CEntitySystem::BuildEntityNetworking (parallel build of client) took 23.176 msecs for 229 out of 315 classes
+12/26 00:59:57 [Server] Event System loaded 94 events from file: vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/core/pak01.vpk:resource/core.gameevents.
+12/26 00:59:57 [Server] Event System loaded 50 events from file: vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/pak01.vpk:resource/game.gameevents.
+12/26 00:59:57 [Server] Event System loaded 145 events from file: vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/pak01.vpk:./resource/mod.gameevents.
+12/26 00:59:57 [Networking] CEntitySystem::BuildEntityNetworking (parallel build of server) took 13.245 msecs for 222 out of 308 classes
+12/26 00:59:57 [STARTUP] {4.219} server module init ok
+12/26 00:59:57 CUiComponent_OptionsMenu::CUiComponent_OptionsMenu
+12/26 00:59:57 [Workshop] Requesting subscribed files...
+12/26 01:00:00 [HostStateManager] CHostStateMgr::QueueNewRequest( Idle (levelload), 1 )
+12/26 01:00:00 ChangeGameUIState: CSGO_GAME_UI_STATE_INVALID -> CSGO_GAME_UI_STATE_MAINMENU
+12/26 01:00:00 Source2Init OK
+12/26 01:00:00 [HostStateManager] HostStateRequest::Start(HSR_IDLE):  loop(levelload) id(1) addons() desc(Idle (levelload))
+12/26 01:00:00 [EngineServiceManager] SwitchToLoop levelload requested:  id [1] addons []
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#matchdraft_phase_action_wait'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#PANOHUD_Spectate_Navigation_ViewHighlight'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#PANOHUD_Spectate_Navigation_InspectLoadout_Show'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Panorama_CSGO_Spray_Cursor_Hint'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [Client] Unable to write video config convar videocfg_dynamic_shadows
+12/26 01:00:00 [Client] Unable to write video config convar videocfg_dynamic_shadows
+12/26 01:00:00 [Client] Unable to write video config convar videocfg_dynamic_shadows
+12/26 01:00:00 [Workshop] Requesting subscribed files...
+12/26 01:00:00 [HostStateManager] Host activate: Idle (levelload)
+12/26 01:00:00 [InputSystem] Raw keyboard mode: 0
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [InputService] execing autoexec.cfg
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:00 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:00 [Steam] Running SteamAPI_RunCallbacks for first time
+12/26 01:00:00 [SteamNetSockets] Certificate expires in 47h55m at 1798440921 (current time 1798268399), will renew in 45h55m
+12/26 01:00:00 [SteamNetSockets] SDR network config fetch attempt #1 failed.  HTTP 504.  .  Trying again.
+12/26 01:00:00 [Missions] Received recurring missions partial progress:
+12/26 01:00:00 [Missions] None
+12/26 01:00:00 [Workshop] Failed to get details for subscribed file [1727142043] @ 0 (E:9)
+12/26 01:00:00 [Workshop] Found 2 installed items not covered by the subscribed query
+12/26 01:00:00 [Client] CL:  CLoopModeLevelLoad::MaybeSwitchToGameLoop switching to "game" loopmode with addons ()
+12/26 01:00:00 [EngineServiceManager] SwitchToLoop game requested:  id [1] addons []
+12/26 01:00:00 Telling Steam it is safe to update the app
+12/26 01:00:00 **** Panel  has fill-parent-flow for height, but isn't in a flowing down or up layout
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "CSGOLoadingScreen"! Panel is possibly created dynamically.
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "eom-winner"! Panel is possibly created dynamically.
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "id-op-mainmenu-top"! Panel is possibly created dynamically.
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "JsWatchNoticePanel"! Panel is possibly created dynamically.
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "id-op-mainmenu-rewards"! Panel is possibly created dynamically.
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "CSGOLoadingScreen"! Panel is possibly created dynamically.
+12/26 01:00:00 CCSGO_BlurTarget - Unable to find panel with the given id "CSGOLoadingScreen"! Panel is possibly created dynamically.
+12/26 01:00:00 [Server] CNetworkGameServerBase::SetServerState (ss_dead -> ss_waitingforgamesessionmanifest)
+12/26 01:00:00 [Server] SV:  maxplayers set to 1
+12/26 01:00:00 [ResourceSystem] Failed loading resource "panorama/images/map_icons/screenshots/720p/cs_shelter_png.vtex_c" (ERROR_FILEOPEN: File not found)
+12/26 01:00:00 [ResourceSystem] Failed loading resource "panorama/images/map_icons/screenshots/720p/de_fachwerk_png.vtex_c" (ERROR_FILEOPEN: File not found)
+12/26 01:00:00 [ResourceSystem] Failed loading resource "panorama/images/map_icons/screenshots/720p/de_boulder_png.vtex_c" (ERROR_FILEOPEN: File not found)
+12/26 01:00:00 [VScript] Initializing CSGO VScript Game System
+12/26 01:00:00 [Server] SV:  Executing server defaults
+12/26 01:00:00 [Server] SV:  Executing listen server config file
+12/26 01:00:00 [STARTUP] {7.171} created game rules
+12/26 01:00:00 [Server] SV:  CGameRulesGameSystem::GameInit installed game rules
+12/26 01:00:00 CPlayerVoiceListener::GameInit()
+12/26 01:00:00 Entry player was not found in surfaceproperties_footsteps.txt
+12/26 01:00:00 [InputService] execing gamemode_competitive.cfg
+12/26 01:00:00 [InputService] execing gamemode_competitive_offline.cfg
+12/26 01:00:00 [InputService] exec: couldn't exec '{*}cfg/gamemode_competitive_server.cfg', unable to read file
+12/26 01:00:00 [InputService] execing server_default.cfg
+12/26 01:00:00 CWorkshopController failed to download item 1727142043 result = 15
+12/26 01:00:00 [SteamNetSockets] Got SDR network config.  Loaded revision 1797464577 OK
+12/26 01:00:00 [SteamNetSockets] Performing ping measurement
+12/26 01:00:00 [SteamNetSockets] SDR RelayNetworkStatus:  avail=Attempting  config=OK  anyrelay=Attempting   (Performing ping measurement)
+12/26 01:00:00 [SteamNetSockets] AuthStatus (steamid:<steam-id-64>):  OK  (OK)
+12/26 01:00:00 [SteamNetSockets] Waited 2.4ms for SteamNetworkingSockets lock [ReceiveMessagesOnChannel]
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:00 [SteamNetSockets] src\steamnetworkingsockets\clientlib\steamnetworkingsockets_socketthread.cpp(2511): No control data returned even though we asked for TOS?
+12/26 01:00:00 [ResourceSystem] Failed loading resource "panorama/images/econ/set_icons/.vsvg_c" (ERROR_FILEOPEN: File not found)
+12/26 01:00:00 [ResourceSystem] Failed loading resource "panorama/images/econ/set_icons/_small_png.vtex_c" (ERROR_FILEOPEN: File not found)
+12/26 01:00:00 **** Panel  has fill-parent-flow for height, but isn't in a flowing down or up layout
+12/26 01:00:00 Failed to load image data from https://shared.steamstatic.com/community_assets/images/items/2640280/970a3f5a90e1ed77b4a7b8980c0ab94fc40afb8e.webm
+12/26 01:00:01 [SteamNetSockets] Waited 3.9ms for SteamNetworkingSockets lock [ReceiveMessagesOnChannel]
+12/26 01:00:01 [Server] SV:  Spawn Server: <empty>
+12/26 01:00:01 [Server] CSource2Server::ApplyGameSettings game settings payload received:
+12/26 01:00:01 [Server]   ::ExecGameTypeCfg {
+12/26 01:00:01 [Server]     map {
+12/26 01:00:01 [Server]       mapname <empty>
+12/26 01:00:01 [Server]     }
+12/26 01:00:01 [Server]     launchoptions {
+12/26 01:00:01 [Server]       localonly int( 1 = 0x1 )
+12/26 01:00:01 [Server]       mode listenserver
+12/26 01:00:01 [Server]       loadmap int( 1 = 0x1 )
+12/26 01:00:01 [Server]       levelname <empty>
+12/26 01:00:01 [Server]       map_background int( 1 = 0x1 )
+12/26 01:00:01 [Server]       map <empty>
+12/26 01:00:01 [Server]       mapgroup 
+12/26 01:00:01 [Server]       requires_attr 
+12/26 01:00:01 [Server]       requires_attr_value int( -1 = 0xFFFFFFFF )
+12/26 01:00:01 [Server]       requires_attr_reward 
+12/26 01:00:01 [Server]       reward_drop_list int( -1 = 0xFFFFFFFF )
+12/26 01:00:01 [Server]       numSlots int( 10 = 0xA )
+12/26 01:00:01 [Server]       c_game_type int( 0 = 0x0 )
+12/26 01:00:01 [Server]       c_game_mode int( 1 = 0x1 )
+12/26 01:00:01 [Server]       default_game_type int( -1 = 0xFFFFFFFF )
+12/26 01:00:01 [Server]       default_game_mode int( -1 = 0xFFFFFFFF )
+12/26 01:00:01 [Server]       ct_arms 
+12/26 01:00:01 [Server]       t_arms 
+12/26 01:00:01 [Server]     }
+12/26 01:00:01 [Server]   }
+12/26 01:00:01 [Server] CNetworkGameServerBase::SetServerState (ss_waitingforgamesessionmanifest -> ss_loading)
+12/26 01:00:01 [Server] CNetworkGameServerBase::SetServerState (ss_loading -> ss_active)
+12/26 01:00:01 [Client] CL:  CWaitForGameServerStartupPrerequisite done waiting for server
+12/26 01:00:01 [Client] CL:  CCreateGameClientJob creating client connection to 'loopback'
+12/26 01:00:01 [SteamNetSockets] [#1012156044 pipe] connected
+12/26 01:00:01 [SteamNetSockets] [#3482054358 pipe] connected
+12/26 01:00:01 [Networking] Created poll group for socket 'client'
+12/26 01:00:01 [Networking] Created poll group for socket 'server'
+12/26 01:00:01 [Networking] Connected loopback client=3c54468c@loopback:1 <-> server=cf8beed6@loopback:0
+12/26 01:00:01 [Client] Tick packet desired receive margin now 5.0ms.  cl_tickpacket_recvmargin_desired=5  cl_tickpacket_desired_queuelength=0.  engine_frametime_warnings_enable=1, cl_async_usercmd_send=1
+12/26 01:00:01 [NetSteamConn] Associating NetChan <player> @ loopback:0 (loopback:0) with Steam Net Connection handle #3482054358 (userdata 0)
+12/26 01:00:01 [NetSteamConn] Associating NetChan server @ loopback:1 (loopback:1) with Steam Net Connection handle #1012156044 (userdata 1)
+12/26 01:00:01 [Client] CL:  Connected to 'loopback:1'
+12/26 01:00:01 ClientPutInServer create new player controller [<player>]
+12/26 01:00:01 [Server] Client 0 '<player>' setting rate to 786432
+12/26 01:00:01 [Server] [<player>] cl_interp_ratio='0', LerpTime=0
+12/26 01:00:01 [Client] Game: "Counter-Strike 2"
+12/26 01:00:01 [Client] Map: "<empty>"
+12/26 01:00:01 [Client] Players: 1 (0 bots) / 1 humans
+12/26 01:00:01 [Client] Build: 10955 (revision 11349698)
+12/26 01:00:01 [Client] Server Number: 1
+12/26 01:00:01 [SignonState] CL:  CNetworkGameClient::ProcessServerInfo
+12/26 01:00:01 [VScript] Initializing CSGO VScript Game System
+12/26 01:00:01 [Client] CL:  CGameRulesGameSystem::GameInit installed game rules
+12/26 01:00:01 ReadSteamRemoteStorageFile( bufOut, "voice_ban.dt" ) -> 0.000718 seconds
+12/26 01:00:01 [SteamNetSockets] L4S detection: no.  up_ecn1=dropped  down_dscp45=dropped
+12/26 01:00:01 [SteamNetSockets] We will send ECN=0 (ECN config value=-1)
+12/26 01:00:01 [SteamNetSockets] Relay lhr#33 (<ip>) is going offline in 257 seconds
+12/26 01:00:01 LoadResponseSystem scripts/talker/response_rules.vrr - Start
+12/26 01:00:01 CResponseSystem:  scripts/talker/response_rules.vrr (7681 rules, 811 criteria, and 7681 responses)
+12/26 01:00:01 LoadResponseSystem scripts/talker/response_rules.vrr - Finish
+12/26 01:00:01 [Client] CNetworkGameClient::ProcessClassInfo: create on client true
+12/26 01:00:01 [Client] CNetworkGameClient::ProcessClassInfo: creating client serializers from local server serializers (crc 0, server api exists)
+12/26 01:00:01 [Client] CL:  loaded 39 replay compatability settings from 'vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/core/pak01.vpk:./scripts/replay_compatability_settings.txt'
+12/26 01:00:01 [Client] CL:  loaded 9 replay compatability settings from 'vpk:C:/Program Files (x86)/Steam/steamapps/common/Counter-Strike Global Offensive/game/csgo/pak01.vpk:./scripts/replay_compatability_settings.txt'
+12/26 01:00:01 [Client] CNetworkGameClientBase::LinkClasses took 42.080 msec
+12/26 01:00:01 [Client] CL:  CGameClientConnectPrerequisite connection succeeded
+12/26 01:00:02 [Server] SV:  Sending full update to client <player> (reason:  initial update)
+12/26 01:00:02 [Client] CL:  Successfully connected to <ip>
+12/26 01:00:02 [Client] CNetworkGameClientBase::OnReceivedUncompressedPacket(), received full update
+12/26 01:00:02 [Prediction] Resetting prediction state because we received a full update
+12/26 01:00:02 [Client] Receiving 0.1K non-incremental update from server
+12/26 01:00:02 <player> connected
+12/26 01:00:02 [Networking] server @ loopback:1:  NetChan Setting Timeout to 30.00 seconds
+12/26 01:00:02 [Client] CL:  Signon traffic "server":  incoming 16.919 KB [99 netframes], outgoing 2.090 KB [98 netframes]
+12/26 01:00:02 [Networking] <player> @ loopback:0:  NetChan Setting Timeout to 20.00 seconds
+12/26 01:00:02 [Server] SV:  IGameSystem::LoopActivateAllSystems {
+12/26 01:00:02 [Host] HO:  IGameSystem::LoopActivateAllSystems {
+12/26 01:00:02 [Host] HO:  } IGameSystem::LoopActivateAllSystems done
+12/26 01:00:02 [Server] SV:  } IGameSystem::LoopActivateAllSystems done
+12/26 01:00:02 [Server] SV:  1 player server started
+12/26 01:00:02 [Client] CL:  IGameSystem::LoopActivateAllSystems {
+12/26 01:00:02 [Client] CL:  } IGameSystem::LoopActivateAllSystems done
+12/26 01:00:02 [SignonState] CL:  CNetworkGameClient::OnSwitchLoopModeFinished( game : success )
+12/26 01:00:02 [Prediction] Added prediction for player slot 0 (<player>)
+12/26 01:00:02 [Prediction] Scanned 42 entities, activated prediction for 1, total predictable entities now 1
+12/26 01:00:02 [SplitScreen] Writing configuration for slot 0
+12/26 01:00:02 [SplitScreen] Saved 'cs2_user_keys.vcfg' to SteamRemoteStorage, 13 bytes OK
+12/26 01:00:02 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg': type 1
+12/26 01:00:02 [SplitScreen] Saved user config file 'cfg/cs2_user_keys_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:02 [SplitScreen] Saved 'cs2_user_convars.vcfg' to SteamRemoteStorage, 3307 bytes OK
+12/26 01:00:02 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg': type 1
+12/26 01:00:02 [SplitScreen] Saved user config file 'cfg/cs2_user_convars_0_slot0.vcfg_lastclouded': type 3
+12/26 01:00:02 Named camera 'cam_default' not found in map 'ui/xpshop_item'
+12/26 01:00:03 [Client] Graphics driver is out of date.  Vendor 10de, 'AMD Compatibility Mode', version 2031616.1508180991 < 2097152.991220
+12/26 01:00:03 [Localization System] CLocalize::CompileString failed to localize: '#GenericConfirmText_Label'
+12/26 01:00:03 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:04 [SteamNetSockets] Ping measurement completed in 4.0s.  Relays: 26 valid, 1 great, 6 good+, 13 ok+, 20 ignored
+12/26 01:00:04 [SteamNetSockets] Ping location: ord=15+1,iad=38+3/33+1,atl=33+3,dfw=43+4/36+1,sea=44+4,lax=56+5/59+1,lhr=108+10,dlhr=159+15/109+10,par=120+12/110+1,fra=126+12/118+1,gru=186+18/153+3,sgp=222+22/223+22
+12/26 01:00:04 [SteamNetSockets] SDR RelayNetworkStatus:  avail=OK  config=OK  anyrelay=OK   (OK.  Relays: 26 valid, 1 great, 6 good+, 13 ok+, 20 ignored)
+12/26 01:00:19 [Demo] Requesting playback of 'bench_cs.dem'
+12/26 01:00:19 [HostStateManager] CHostStateMgr::QueueNewRequest( Downloading Addons (), 2 )
+12/26 01:00:19 [HostStateManager] HostStateRequest::Start(HSR_GAME):  loop(addondownload) id(2) addons() desc(Downloading Addons ())
+12/26 01:00:19 [EngineServiceManager] SwitchToLoop addondownload requested:  id [2] addons []
+12/26 01:00:19 [Client] CL:  IGameSystem::LoopDeactivateAllSystems {
+12/26 01:00:19 Annotation: Cleared 0 annotations
+12/26 01:00:19 [Client] CL:  } IGameSystem::LoopDeactivateAllSystems done
+12/26 01:00:19 [Client] Disconnecting from server: NETWORK_DISCONNECT_LOOPDEACTIVATE
+12/26 01:00:19 [NetSteamConn] Closing Steam Net Connection on socket 'client' to loopback:1, handle #1012156044 (2055 NETWORK_DISCONNECT_LOOPDEACTIVATE)
+12/26 01:00:19 [NetSteamConn] CloseSteamNetConnection handle #1012156044 (userdata 1)
+12/26 01:00:19 [NetSteamConn] Disassociating NetChan server @  (unknown) from Steam Net Connection handle #1012156044 (userdata 1)
+12/26 01:00:19 [SteamNetSockets] [#1012156044 pipe 'server'] closed by app, linger requested but not needed (2055) NETWORK_DISCONNECT_LOOPDEACTIVATE
+12/26 01:00:19 [SteamNetSockets] [#3482054358 pipe '<player>'] closed by peer (2055): NETWORK_DISCONNECT_LOOPDEACTIVATE
+12/26 01:00:19 [NetSteamConn] Removing Steam Net Connection for loopback:1, handle #1012156044
+12/26 01:00:19 [Networking] Closing 'client' poll group
+12/26 01:00:19 [Server] SV:  IGameSystem::LoopDeactivateAllSystems {
+12/26 01:00:19 [Host] HO:  IGameSystem::LoopDeactivateAllSystems {
+12/26 01:00:19 [Host] HO:  } IGameSystem::LoopDeactivateAllSystems done
+12/26 01:00:19 [Server] SV:  } IGameSystem::LoopDeactivateAllSystems done
+12/26 01:00:19 [Server] SV:  Server shutting down: NETWORK_DISCONNECT_LOOPDEACTIVATE (55)
+12/26 01:00:19 [Server] CNetworkGameServerBase::SetServerState (ss_active -> ss_dead)
+12/26 01:00:19 [Server] Disconnect client '<player>' from server: NETWORK_DISCONNECT_SHUTDOWN (Server shutdown)
+12/26 01:00:19 [SignonState] Client 0 '<player>' signon state SIGNONSTATE_FULL -> SIGNONSTATE_NONE
+12/26 01:00:19 [NetSteamConn] Closing Steam Net Connection on socket 'server' to loopback:0, handle #3482054358 (1001 NETWORK_DISCONNECT_SHUTDOWN)
+12/26 01:00:19 [NetSteamConn] CloseSteamNetConnection handle #3482054358 (userdata 0)
+12/26 01:00:19 [NetSteamConn] Disassociating NetChan <player> @  (unknown) from Steam Net Connection handle #3482054358 (userdata 0)
+12/26 01:00:19 [NetSteamConn] Removing Steam Net Connection for loopback:0, handle #3482054358
+12/26 01:00:19 CPlayerVoiceListener::PostSpawnGroupUnload()
+12/26 01:00:19 [Server] CSource2Server::GameServerSteamAPIDeactivated()
+12/26 01:00:19 [Networking] Closing 'server' poll group
+12/26 01:00:19 [stringtables] SV: CNetworkStringTableContainer::RemoveAllTables:  removing 12 tables
+12/26 01:00:19 [stringtables] CL: CNetworkStringTableContainer::RemoveAllTables:  removing 12 tables
+12/26 01:00:19 [BuildSparseShadowTree] CSparseShadowTreeGameSystem::GameShutdown
+12/26 01:00:19 [Client] CL:  CGameRulesGameSystem::GameShutdown uninstalled game rules
+12/26 01:00:19 [Client] CL:  CGameRules::CGameRules destructed
+12/26 01:00:19 WriteSteamRemoteStorageFileAsync( "voice_ban.dt" ) -> at 25.916
+12/26 01:00:19 CPlayerVoiceListener::GameShutdown()
+12/26 01:00:19 [Server] SV:  CGameRulesGameSystem::GameShutdown uninstalled game rules
+12/26 01:00:19 [Server] SV:  CGameRules::CGameRules destructed
+12/26 01:00:19 [HostStateManager] CHostStateMgr::QueueNewRequest( Playing Demo (bench_cs.dem), 3 )
+12/26 01:00:19 CAsyncWriteInProgress::OnComplete( "voice_ban.dt" ) -> Success at 25.925
+12/26 01:00:19 [HostStateManager] Discarding pending request 'Downloading Addons (), 2'
+12/26 01:00:19 [HostStateManager] HostStateRequest::Start(HSR_GAME):  loop(levelload) id(3) addons() desc(Playing Demo (bench_cs.dem))
+12/26 01:00:19 [EngineServiceManager] SwitchToLoop levelload requested:  id [3] addons []
+12/26 01:00:19 ChangeGameUIState: CSGO_GAME_UI_STATE_MAINMENU -> CSGO_GAME_UI_STATE_LOADINGSCREEN
+12/26 01:00:19 [NetSteamConn] Steam Net connection #3482054358 pipe '<player>' closed by peer, reason 2055: NETWORK_DISCONNECT_LOOPDEACTIVATE
+12/26 01:00:19 [NetSteamConn] CloseSteamNetConnection handle #3482054358 (userdata -1)
+12/26 01:00:19 [Client] CL:  CLoopModeLevelLoad::MaybeSwitchToGameLoop switching to "game" loopmode with addons ()
+12/26 01:00:19 [EngineServiceManager] SwitchToLoop game requested:  id [3] addons []
+12/26 01:00:19 [Client] CL:  CCreateGameClientJob creating client connection to 'bench_cs.dem'
+12/26 01:00:19 [Demo] playing demo from 'bench_cs.dem'
+12/26 01:00:19 [Demo] demo file version 'valve_demo_2' .
+12/26 01:00:19 [Networking] DEMO @ unknown:  NetChan Setting Timeout to -1.00 seconds
+12/26 01:00:19 [stringtables] DEM: CNetworkStringTableContainer::RemoveAllTables:  removing 12 tables
+12/26 01:00:19 [Client] Tick packet desired receive margin now 5.0ms.  cl_tickpacket_recvmargin_desired=5  cl_tickpacket_desired_queuelength=0.  engine_frametime_warnings_enable=1, cl_async_usercmd_send=1
+12/26 01:00:19 [SignonState] CL:  CNetworkGameClient::ProcessServerInfo
+12/26 01:00:19 [VScript] Initializing CSGO VScript Game System
+12/26 01:00:19 [Localization System] CLocalize::CompileString failed to localize: '#matchdraft_phase_action_wait'
+12/26 01:00:19 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:19 [Localization System] CLocalize::CompileString failed to localize: '#PANOHUD_Spectate_Navigation_ViewHighlight'
+12/26 01:00:19 [Localization System] CLocalize::CompileString failed to localize: '#PANOHUD_Spectate_Navigation_InspectLoadout_Show'
+12/26 01:00:19 [Localization System] CLocalize::CompileString failed to localize: '#Movie_Playing'
+12/26 01:00:19 [Localization System] CLocalize::CompileString failed to localize: '#Panorama_CSGO_Spray_Cursor_Hint'
+12/26 01:00:19 [Client] CL:  CGameRulesGameSystem::GameInit installed game rules
+12/26 01:00:19 ReadSteamRemoteStorageFile( bufOut, "voice_ban.dt" ) -> 0.000905 seconds
+12/26 01:00:19 [Demo] CDemoPlayer::SetIgnorePacketsForResourceLoading(true)
+12/26 01:00:19 **** Panel  has fill-parent-flow for height, but isn't in a flowing down or up layout
+12/26 01:00:19 [ResourceSystem] Failed loading resource "maps/prefabs/misc/terrorist_team_intro_variant2/world_visibility.vvis_c" (ERROR_FILEOPEN: File not found)
+12/26 01:00:19 [WorldRenderer] CWorldRendererMgr::ServiceWorldRequests long frame: 18.864726ms
+12/26 01:00:20 [Client] CFinalizeConnectionPrerequisite continuing packet processing!
+12/26 01:00:20 [Demo] CDemoPlayer::SetIgnorePacketsForResourceLoading(false)
+12/26 01:00:20 [Client] CL:  CGameClientConnectPrerequisite connection succeeded
+12/26 01:00:20 ChangeGameUIState: CSGO_GAME_UI_STATE_LOADINGSCREEN -> CSGO_GAME_UI_STATE_INGAME
+12/26 01:00:20 [Client] CL:  IGameSystem::LoopActivateAllSystems {
+12/26 01:00:20 [Host] HO:  IGameSystem::LoopActivateAllSystems {
+12/26 01:00:20 [Host] HO:  } IGameSystem::LoopActivateAllSystems done
+12/26 01:00:20 [Client] CL:  } IGameSystem::LoopActivateAllSystems done
+12/26 01:00:20 [HostStateManager] Host activate: Playing Demo (bench_cs.dem)
+12/26 01:00:20 [SignonState] CL:  CNetworkGameClient::OnSwitchLoopModeFinished( game : success )
+12/26 01:00:20 [VProf] VProfLite started.
+12/26 01:00:20 [Client] CNetworkGameClient::ProcessClassInfo: create on client true
+12/26 01:00:20 [Client] CNetworkGameClientBase::LinkClasses took 37.172 msec
+12/26 01:00:20 [Client] CNetworkGameClientBase::OnReceivedUncompressedPacket(), received full update
+12/26 01:00:20 [Prediction] Resetting prediction state because we received a full update
+12/26 01:00:20 [Client] Receiving 4.9K non-incremental update from server
+12/26 01:00:20 [Client] Created physics for de_dust2
+12/26 01:00:20 [Networking] DEMO @ unknown:  NetChan Setting Timeout to 30.00 seconds
+12/26 01:00:20 [Client] CL:  Signon traffic "DEMO":  incoming 0 bytes [11 netframes], outgoing 0 bytes [0 netframes]
+12/26 01:00:20 CGameRules - paused on tick 427
+12/26 01:00:20 [Client] Ignoring CSVCMsg_UserCommands_t: Missing command to delta from
+12/26 01:00:20 [Client] Ignoring CSVCMsg_UserCommands_t with no command dataIgnoring CSVCMsg_UserCommands_t: Missing command to delta from
+12/26 01:00:20 [Client] Ignoring CSVCMsg_UserCommands_t with no command dataIgnoring CSVCMsg_UserCommands_t: Missing command to delta from
+12/26 01:00:20 [Client] Ignoring CSVCMsg_UserCommands_t with no command dataIgnoring CSVCMsg_UserCommands_t: Missing command to delta from
+12/26 01:00:20 [Client] Ignoring CSVCMsg_UserCommands_t with no command datacl: ReadFrameInput - Presented data has no mod info
+12/26 01:00:20 **** Panel  has fill-parent-flow for width, but isn't in a flowing right layout
+12/26 01:00:20 **** Panel  has fill-parent-flow for width, but isn't in a flowing right layout
+12/26 01:00:20 [BuildSparseShadowTree] SST shadow focus region for [de_dust2]
+   [*][shear]:      minz -1665.2, maxz 320.0, (range 1985.2), (precision 0.0303)
+   [ ][light-axis]: minz -4656.1, maxz 3950.0, (range 8606.2 ), (precision 0.1313)
+   [ ][legacy]:     minz -2909.2, maxz 4090.8, (range 7000.0 ), (precision 0.1068)
+      sun dir -0.470 -0.438  0.766, world bounds -4736 -2496 -320 ..  3584  4608  1409
+12/26 01:00:20 [CS2BombDamage] [Client] Unpacked damage data for 2 bomb sites (171394 values) on maps/de_dust2.vpk.
+12/26 01:00:20 Named camera 'cam_default' not found in map 'ui/xpshop_item'
+12/26 01:00:23 [Demo] Demo Skipping: skipping to demo tick 0 (game tick 426) from full packet 1 (427).  Current playback is 1 (427)
+12/26 01:00:23 CGameRules - unpaused on tick 427, pause duration was 0 ticks
+12/26 01:00:23 [Demo] Demo Skipping flushing last 1 messages, tick 1 start 1 goal 0
+12/26 01:00:23 [Client] CNetworkGameClientBase::OnReceivedUncompressedPacket(), received full update
+12/26 01:00:23 [Prediction] Resetting prediction state because we received a full update
+12/26 01:00:23 [Client] Receiving 4.9K non-incremental update from server
+12/26 01:00:23 [Demo] Demo Skipping finished at tick 0
+12/26 01:00:23 [Client] CSVCMsg_UserCommands_t: command 332 for slot 0 follows command 2251
+12/26 01:00:33 CGameRules - paused on tick 1083
+12/26 01:00:34 [Demo] Demo Skipping: skipping forward to demo tick 3840 (game tick 4266) from current 657 (1083)
+12/26 01:00:34 [Demo] Demo Skipping paused after 2500 messages, tick 3161 start 657 goal 3840
+12/26 01:00:35 [Demo] Demo Skipping flushing last 679 messages, tick 3840 start 3161 goal 3840
+12/26 01:00:35 [Demo] Demo Skipping finished at tick 3840
+12/26 01:00:35 CGameRules - unpaused on tick 4267, pause duration was 3184 ticks
+12/26 01:00:35 CGameRules - paused on tick 4267
+12/26 01:00:49 CGameRules - unpaused on tick 4268, pause duration was 1 ticks
+12/26 01:01:08 Can't set position/velocity on whiz sound
+12/26 01:01:09 Can't set position/velocity on whiz sound
+12/26 01:01:09 Can't set position/velocity on whiz sound
+12/26 01:01:10 Can't set position/velocity on whiz sound
+12/26 01:01:12 Can't set position/velocity on whiz sound
+12/26 01:01:17 Excessive frame time of 116.60ms clamped.  Acting as if the frame only took 100.00ms
+12/26 01:01:17 Framerate spike report
+12/26 01:01:17 FrameTotal:  116.84ms, tolerance:   11.66ms
+12/26 01:01:17 
+12/26 01:01:17 excl ms   excl %   incl ms   group
+12/26 01:01:17 --------  -------  --------  --------------
+12/26 01:01:17 113.99ms   97.56%  114.89ms  Client Rendering
+12/26 01:01:17   0.74ms    0.63%    1.04ms  PanoramaUI
+12/26 01:01:17   0.54ms    0.46%  116.84ms  Unaccounted
+12/26 01:01:17   0.30ms    0.25%    0.30ms  Javascript
+12/26 01:01:17   0.30ms    0.25%    0.30ms  Interpolation
+12/26 01:01:17   0.27ms    0.23%    0.35ms  HUD
+12/26 01:01:17   0.23ms    0.20%    0.71ms  ClientSimulateFrame
+12/26 01:01:17   0.11ms    0.09%    0.17ms  Input Handling
+12/26 01:01:17   0.10ms    0.08%    0.20ms  EventFrameBoundary_t
+12/26 01:01:17   0.08ms    0.07%  113.59ms  Frame Boundary
+12/26 01:01:17   0.07ms    0.06%    0.07ms  SDL
+12/26 01:01:17 
+12/26 01:01:50 CSwapChainBase::QueuePresentAndWait() looped for 21 iterations without a present event.
+12/26 01:01:50 Excessive frame time of 235.31ms clamped.  Acting as if the frame only took 100.00ms
+12/26 01:01:50 Framerate spike report
+12/26 01:01:50 FrameTotal:  235.35ms, tolerance:   23.53ms
+12/26 01:01:50 
+12/26 01:01:50 excl ms   excl %   incl ms   group
+12/26 01:01:50 --------  -------  --------  --------------
+12/26 01:01:50 232.52ms   98.80%  233.39ms  Client Rendering
+12/26 01:01:50   0.68ms    0.29%    0.99ms  PanoramaUI
+12/26 01:01:50   0.36ms    0.15%    0.36ms  Interpolation
+12/26 01:01:50   0.34ms    0.15%  235.35ms  Unaccounted
+12/26 01:01:50   0.31ms    0.13%    0.31ms  Javascript
+12/26 01:01:50   0.28ms    0.12%    0.36ms  HUD
+12/26 01:01:50   0.25ms    0.11%    0.86ms  ClientSimulateFrame
+12/26 01:01:50   0.11ms    0.05%    0.17ms  Input Handling
+12/26 01:01:50   0.10ms    0.04%    0.22ms  EventFrameBoundary_t
+12/26 01:01:50   0.09ms    0.04%    0.11ms  Client Game
+12/26 01:01:50   0.07ms    0.03%  232.03ms  Frame Boundary
+12/26 01:01:50 
+12/26 01:01:50 [Shooting] cl: ReadFrameInput - Presented data has no mod info
+12/26 01:02:20 [Prediction] Added TrueView prediction for player slot 0 (<player>)
+12/26 01:02:20 [Prediction] TrueView active for slot 0
+12/26 01:02:20 [Prediction] Scanned 748 entities, activated prediction for 5, total predictable entities now 5
+12/26 01:02:35 [Prediction] Shutdown prediction for player slot 0.  5 predictable entities and 0 client-created entities
+12/26 01:02:35 [Prediction] TrueView inactive
+12/26 01:02:43 Excessive frame time of 116.27ms clamped.  Acting as if the frame only took 100.00ms
+12/26 01:02:43 Framerate spike report
+12/26 01:02:43 FrameTotal:  116.36ms, tolerance:   11.63ms
+12/26 01:02:43 
+12/26 01:02:43 excl ms   excl %   incl ms   group
+12/26 01:02:43 --------  -------  --------  --------------
+12/26 01:02:43 112.42ms   96.61%  113.44ms  Client Rendering
+12/26 01:02:43   0.94ms    0.81%    1.28ms  PanoramaUI
+12/26 01:02:43   0.49ms    0.42%  112.45ms  Frame Boundary
+12/26 01:02:43   0.44ms    0.37%    0.59ms  HUD
+12/26 01:02:43   0.42ms    0.36%  116.36ms  Unaccounted
+12/26 01:02:43   0.39ms    0.34%    0.39ms  Interpolation
+12/26 01:02:43   0.34ms    0.29%    0.34ms  Javascript
+12/26 01:02:43   0.31ms    0.26%    1.19ms  ClientSimulateFrame
+12/26 01:02:43   0.14ms    0.12%    0.24ms  Input Handling
+12/26 01:02:43   0.12ms    0.11%    0.28ms  EventFrameBoundary_t
+12/26 01:02:43   0.09ms    0.07%    0.10ms  Client Game
+12/26 01:02:43 
