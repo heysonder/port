@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Talking to the Windows Steam client.
 enum Steam {
@@ -52,6 +53,48 @@ enum Steam {
                 }
             }
         }
+    }
+
+    /// The helper can get stuck after it has started its processes too. It then sits at full speed on one core, Steam's
+    /// windows stop being drawn, and after a minute Steam's log says it is "killing unresponsive browser", which
+    /// doesn't bring it back. A launch made meanwhile waits at a step that Steam's own window answers by itself, and
+    /// to Port that wait looks like a question for the player.
+    ///
+    /// A helper that has been that busy for some seconds is ended, when either a launch is waiting that way or
+    /// Steam's log has just said the helper is unresponsive. Busy alone isn't enough: a store page with a film on it
+    /// is busy too. Steam starts a new helper by itself. At most three times in a session.
+    /// - Returns: true for a little while after ending one, when a waiting launch is no question yet.
+    static func endFrozenHelper(_ snapshot: Engine.Snapshot, launchIsWaiting: Bool, now: Date = Date()) -> Bool {
+        frozenHelper.withLock { state in
+            if state.session != snapshot.server { state = FrozenHelper(session: snapshot.server) }
+            guard snapshot.isRunning else { return false }
+            let mains = snapshot.programs.filter {
+                Engine.Snapshot.program(of: $0.command).hasSuffix("\\steamwebhelper.exe") && !$0.command.contains(" --type=")
+            }.map(\.pid)
+            state.busySince = state.busySince.filter { mains.contains($0.key) }
+            for pid in mains {
+                let use = Double(Shell.output("/bin/ps", ["-o", "%cpu=", "-p", String(pid)]).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+                if use >= 85 { state.busySince[pid] = state.busySince[pid] ?? now } else { state.busySince[pid] = nil }
+            }
+            let inGrace = state.ended.map { now.timeIntervalSince($0) < 25 } ?? false
+            guard !inGrace, state.count < 3, let stuck = state.busySince.first(where: { now.timeIntervalSince($0.value) >= 6 })?.key,
+                  launchIsWaiting || saidUnresponsive(within: 90, now: now) else { return inGrace }
+            kill(stuck, SIGKILL)
+            state.busySince[stuck] = nil; state.ended = now; state.count += 1
+            note("port: Steam's browser helper had stopped answering, so it was ended for Steam to start it again")
+            return true
+        }
+    }
+
+    private struct FrozenHelper { var session: Int32?; var busySince: [Int32: Date] = [:]; var ended: Date?; var count = 0 }
+    private static let frozenHelper = OSAllocatedUnfairLock(initialState: FrozenHelper())
+
+    /// Whether Steam's log of its browser helper has said lately that it killed a page for not responding.
+    private static func saidUnresponsive(within seconds: TimeInterval, now: Date) -> Bool {
+        guard let log = recentLog("webhelper.txt"),
+              let line = log.split(whereSeparator: \.isNewline).last(where: { $0.contains("killing unresponsive browser") }),
+              let time = logTime.date(from: String(line.dropFirst().prefix(19))) else { return false }
+        return now.timeIntervalSince(time) < seconds
     }
 
     /// Steam's windows are to stay out of sight from now on, even as Steam orders them in; Iridium 27's add-on looks

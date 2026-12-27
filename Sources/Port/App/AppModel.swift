@@ -374,7 +374,11 @@ final class AppModel {
         guard setup.isComplete else { return }
         let handed = handedToSteam.filter { launchStarted[$0.key] != nil }
         let (scanned, snapshot, questions, heard, aboutCloud) = await Task.detached(priority: .utility) {
-            (Library.scan(), Engine.snapshot(), Steam.launchesAwaitingAnswer(handed), Steam.launchesHeard(handed), Steam.launchesWithCloudQuestion(handed))
+            let snapshot = Engine.snapshot(), cloud = Steam.launchesWithCloudQuestion(handed)
+            var waiting = Steam.launchesAwaitingAnswer(handed)
+            // A launch that waits because Steam's windows have stopped answering has no question for anyone.
+            if Steam.endFrozenHelper(snapshot, launchIsWaiting: !waiting.subtracting(cloud.keys).isEmpty) { waiting.formIntersection(cloud.keys) }
+            return (Library.scan(), snapshot, waiting, Steam.launchesHeard(handed), cloud)
         }.value
         cloudQuestions = aboutCloud
         let found = keepingBrieflyMissing(scanned)
