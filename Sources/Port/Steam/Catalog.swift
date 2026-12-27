@@ -55,7 +55,10 @@ struct Catalog {
     }
 
     private static func game(_ id: Int, _ info: BinaryVDF.Table) -> OwnedGame? {
-        guard let common = info.table("common"), common.string("type")?.lowercased() == "game",
+        // A tool with something to start counts too: a benchmark that a studio gives away is filed as one. The ones
+        // with nothing to start are parts that Steam installs for games.
+        guard let common = info.table("common"), let type = common.string("type")?.lowercased(),
+              type == "game" || type == "tool" && !(info.table("config")?.table("launch")?.values.isEmpty ?? true),
               let name = common.string("name")?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
               common.string("oslist")?.contains("windows") ?? true,
               // It becomes a folder name, so it has to be just that.
