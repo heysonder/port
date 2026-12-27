@@ -24,7 +24,7 @@ if [[ ${1:-} == --try && -n ${2:-} ]]; then
   [[ -f $tar ]] || curl -fL --retry 3 -o "$tar" "https://media.codeweavers.com/pub/crossover/source/crossover-sources-$2.tar.gz" || exit 1
   rm -rf "$tree"; mkdir -p "$tree"; tar -xzf "$tar" -C "$tree" sources/wine || exit 1
   echo; echo "Port's patches on CrossOver $2:"; bad=0
-  for p in patches/*.patch; do
+  for p in patches-26/*.patch; do
     if patch -d "$tree/sources/wine" -p1 --dry-run --force --quiet < "$p" >/dev/null 2>&1; then patch -d "$tree/sources/wine" -p1 --force --quiet < "$p" >/dev/null; else echo "   needs work: ${p:t}"; bad=$((bad+1)); fi
   done
   rm -rf "$tree"; (( bad )) && echo "$bad to redo before building." || echo "   all of them fit."

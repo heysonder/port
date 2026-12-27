@@ -112,7 +112,7 @@ The app is Swift and SwiftUI, and is the only part most people see.
   store pages; achievements and play time from Steam's files.
 - **Friends** (`Friends`, `engine/friends`). Home shows who is online and what they are playing. Steam's web
   interface gives that only for a key each player has to ask Valve for, so Port asks the Steam it already runs:
-  `friends.exe`, a small Windows program built with the app, is run in the engine for a moment, loads Steam's own
+  `port-friends.exe`, a small Windows program built with the app, is run in the engine for a moment, loads Steam's own
   `steamclient64.dll`, and reads the list as a game would, without an app ID, so nothing shows as being played. It
   is asked every half minute while Steam runs and Port is in front. A Steam that was signed out has an old list,
   so then nothing is shown. Pictures come from the names Steam notes in the account's `localconfig.vdf`.
@@ -189,6 +189,7 @@ Sources/Port/
   App/                  AppModel (state and actions), Settings
   Engine/               running Wine, first-run setup, registry settings, cellar housekeeping
   Mods/                 adding mods to games, with rules for each game
+  GameIcons/            making each game's Mac icon
   Steam/                talking to Steam, reading its library, poster art, store search
   Views/                the window: library, setup, settings and install popovers
   Support/              file locations, running other programs
@@ -196,10 +197,16 @@ Sources/Port/
 engine/
   build.sh              builds the engine from source (about ten minutes)
   pack.sh               slims a Wine install down to what ships
-  patches/              Port's changes to CrossOver's Wine
+  patches-26/           Iridium 26: Port's changes to CrossOver's Wine
+  patches-27/           Iridium 27: Port's changes to Wine 12
+  patches-moltenvk/     the one change to MoltenVK, for both engines
+  classic-26/           Iridium 26's window code from Port 1.1, for the Classic full screen setting
+  loader-27/            the Xcode project that signs Iridium 27's loader
+  build-27/             Iridium 27: builds FEX and puts the engine together; began as the first try, on Wine 11.23
   check.sh              looks for newer versions of what the engine is made from, and tries the patches on them
   hide-paths.py         takes the name of the build folder out of a release
   companion/            loaded beside each game: its identity in macOS, its play rating and the freeze log
+  friends/              port-friends.exe, which asks Steam who is online
 docs/                   this page, PATCHES.md (every engine patch) and RELEASING.md
 Port.xcodeproj/         the app target; its settings, Info.plist and entitlements live in Resources/
 scripts/
@@ -207,7 +214,7 @@ scripts/
   stage-engine.sh       copies the installed engine as it goes into a release
   update-key.swift      makes and uses the key updates are signed with
   build.sh              builds Port.app from the project without opening Xcode (--install, --with-engine)
-  icons.sh              builds the app icons from Resources/icon-options
+  icons.sh              builds the app icons from Resources/icons
   package.sh            wraps an app in Port.dmg
   dev/                  measuring and driving a running game (see below)
 ```

@@ -1,7 +1,11 @@
-# The native engine (preview)
+# Building the engine without Rosetta
 
-A second engine that runs without Rosetta: Wine for Apple silicon, with only the game's own code translated. Port itself
-still uses the engine in `../build.sh`. This one ran Steam and Deadlock for the first time on 16 December 2026.
+The scripts that first put an engine together without Rosetta: Wine for Apple silicon, with only the game's own code
+translated. It ran Steam and Deadlock for the first time on 16 December 2026, on Wine 11.23, with the pieces in the
+table below.
+
+Iridium 27 came from this and is now Wine 12 with [`../patches-27`](../patches-27), whose README says how it is built.
+It still uses `build.sh` here for FEX, `assemble.sh` for FEX's Unix helper, and `loader.entitlements`.
 
 | Piece | Version | What it does |
 |---|---|---|

@@ -8,7 +8,7 @@
 #                                                 the Developer ID loader in, and pack it as build/iridium27/Iridium27.aar
 #   scripts/dev/iridium27.sh sign                 sign Iridium27.aar into Iridium27.aar.sig with "Port update key",
 #                                                 write its version and sizes into EngineKind.swift, print the upload
-#   scripts/dev/iridium27.sh loader-input [engine] stage the engine's loader for engine/iridium27-loader (Xcode)
+#   scripts/dev/iridium27.sh loader-input [engine] stage the engine's loader for engine/loader-27 (Xcode)
 #   scripts/dev/iridium27.sh loader <Iridium.app> check the loader Xcode exported (Direct Distribution) and keep it
 #                                                 in build/iridium27/loader for pack
 #   scripts/dev/iridium27.sh resign <profile> [engine]  the same without Xcode's export: sign the engine's loader with a
@@ -77,7 +77,7 @@ bundle_libraries() {
   local E=$1 X=$1/lib/external
   local -a names queue; local -A done_
   names=(${(u)${(f)"$(strings -a $E/lib/wine/*-unix/*.so | grep -E '^lib[A-Za-z0-9_.+-]+\.dylib$' || true)"}})
-  # MoltenVK, for games that draw with Vulkan, is Port's own build (engine/patches/moltenvk), not Homebrew's.
+  # MoltenVK, for games that draw with Vulkan, is Port's own build (engine/patches-moltenvk), not Homebrew's.
   if [[ ${names[(Ie)libMoltenVK.dylib]} != 0 && ! -e $X/libMoltenVK.dylib ]]; then
     [[ -f $MOLTENVK ]] || { echo "The engine has Vulkan and needs MoltenVK, which isn't in $MOLTENVK" >&2; exit 1; }
     lipo "$MOLTENVK" -thin arm64 -output "$X/libMoltenVK.dylib"
@@ -193,7 +193,7 @@ pack)
     echo "Loader: the engine's own, development-signed. It runs on the Macs its profile lists, and no others."
   else
     [[ -d $OUT/loader/wine.app ]] && echo "The Developer ID loader in $OUT/loader was made from another build's loader (IRIDIUM27_ANY_LOADER=1 uses it anyway)." >&2
-    echo "No Developer ID loader for this engine: run loader-input, archive engine/iridium27-loader in Xcode, then loader <Iridium.app>." >&2
+    echo "No Developer ID loader for this engine: run loader-input, archive engine/loader-27 in Xcode, then loader <Iridium.app>." >&2
     echo "(IRIDIUM27_DEV_LOADER=1 packs it anyway, for this Mac only.)" >&2
     rm -rf "$STAGE"; exit 1
   fi
@@ -205,7 +205,7 @@ pack)
   # MoltenVK's license asks for a copy of itself and for what was changed.
   if [[ -f $STAGE/lib/external/libMoltenVK.dylib ]]; then
     mkdir -p "$STAGE/share/port/MoltenVK"
-    cp "$REPO/engine/work/moltenvk-1.4.1/LICENSE" "$REPO"/engine/patches/moltenvk/*.patch "$STAGE/share/port/MoltenVK/"
+    cp "$REPO/engine/work/moltenvk-1.4.1/LICENSE" "$REPO"/engine/patches-moltenvk/*.patch "$STAGE/share/port/MoltenVK/"
   fi
   check "$STAGE"
   if grep -rlaF "$HOME/" "$STAGE" >&2; then
@@ -247,7 +247,7 @@ sign)
   echo "  gh release create iridium-$V --repo heysonder/port --prerelease --latest=false --title 'Iridium $V' --notes 'The Iridium 27 engine, which Port downloads by itself.' '$A' '$A.sig'"
   echo "Then check what GitHub serves:  curl -sIL https://github.com/heysonder/port/releases/download/iridium-$V/Iridium27.aar | grep -i content-length";;
 loader-input)
-  # What engine/iridium27-loader/Iridium.xcodeproj builds its app from: this engine's loader and its Info.plist.
+  # What engine/loader-27/Iridium.xcodeproj builds its app from: this engine's loader and its Info.plist.
   SRC=${2:-$N/dist12s}; check "$SRC"
   I=$OUT/loader-input; rm -rf "$I"; mkdir -p "$I"
   cp "$SRC/$LOADER/Contents/MacOS/wine" "$I/wine"; codesign --remove-signature "$I/wine"
@@ -261,12 +261,12 @@ loader-input)
   plutil -replace CFBundleDisplayName -string "Iridium 27" "$I/Info.plist"
   # Its icon, which the Dock shows for a Windows program Port hasn't given one of its own: Iridium's layers icon.
   mkdir -p "$I/Resources"
-  xcrun actool "$REPO/Resources/icon-options/Iridium-layers.icon" --compile "$I/Resources" --app-icon Iridium-layers \
+  xcrun actool "$REPO/Resources/icons/Iridium-layers.icon" --compile "$I/Resources" --app-icon Iridium-layers \
     --output-partial-info-plist "$I/icon.plist" --platform macosx --minimum-deployment-target 14.0 --target-device mac >/dev/null
   plutil -replace CFBundleIconFile -string Iridium-layers "$I/Info.plist"
   plutil -replace CFBundleIconName -string Iridium-layers "$I/Info.plist"
   rm -f "$I/icon.plist"
-  echo "Staged ${SRC:t}'s loader in $I. Now, in Xcode: open engine/iridium27-loader/Iridium.xcodeproj, Product > Archive,"
+  echo "Staged ${SRC:t}'s loader in $I. Now, in Xcode: open engine/loader-27/Iridium.xcodeproj, Product > Archive,"
   echo "Distribute App > Direct Distribution > Distribute; when it says the app is notarized, Export it, then:"
   echo "  scripts/dev/iridium27.sh loader <exported folder>/Iridium.app";;
 loader)
@@ -287,7 +287,7 @@ resign)
   cp "$PROFILE" "$W/wine.app/Contents/embedded.provisionprofile"
   plutil -replace CFBundleShortVersionString -string "$VERSION" "$W/wine.app/Contents/Info.plist"
   plutil -replace CFBundleVersion -string "$VERSION" "$W/wine.app/Contents/Info.plist"
-  cp "$REPO/engine/iridium27-loader/loader.entitlements" "$W/loader.entitlements"
+  cp "$REPO/engine/loader-27/loader.entitlements" "$W/loader.entitlements"
   plutil -insert com.apple.application-identifier -string R8VQT6V47K.sh.cmf.port.wine "$W/loader.entitlements"
   plutil -insert com.apple.developer.team-identifier -string R8VQT6V47K "$W/loader.entitlements"
   codesign -f -s "$ID" --options runtime --timestamp --entitlements "$W/loader.entitlements" --generate-entitlement-der "$W/wine.app"

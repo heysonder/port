@@ -40,20 +40,20 @@ make -j"$(sysctl -n hw.ncpu)" && make install
 
 These are the options Iridium 27 is built with. `ac_cv_lib_soname_MoltenVK` turns Vulkan on without MoltenVK
 installed; the engine opens it by that name, from `lib/external`. Port's is MoltenVK 1.4.1 with the patch in
-[`../patches/moltenvk`](../patches/moltenvk), for arm64.
+[`../patches-moltenvk`](../patches-moltenvk), for arm64.
 
 ## Making it an engine
 
 Wine alone isn't the whole engine. In `dist/lib`, it also needs:
 
-- **FEX 2610**, for 32-bit programs, with Highball's FEX patches. [`engine/native/build.sh`](../native/build.sh) builds
-  it, and [`engine/native/assemble.sh`](../native/assemble.sh) shows how its Unix helper is built. The two DLLs become
+- **FEX 2610**, for 32-bit programs, with Highball's FEX patches. [`engine/build-27/build.sh`](../build-27/build.sh) builds
+  it, and [`engine/build-27/assemble.sh`](../build-27/assemble.sh) shows how its Unix helper is built. The two DLLs become
   `xtajit64.dll` and `xtajit.dll` in `wine/aarch64-windows`.
 - **D3DMetal 4 and Apple's translator**, from Apple's Game Porting Toolkit 4.0 beta 4, which has its own license and
   isn't in this repository. `external` goes in as it is, `libcrossarchitecture` beside Wine's own files, and the rest
   into `d3dmetal/aarch64-windows` and `d3dmetal/aarch64-unix`, which `WINEDLLPATH` names. `nvngx-on-metalfx.dll`
   becomes `nvngx.dll`, and `nvngx.so` is a link to `external/libd3dshared.dylib`.
-- **A signature** on `wine/aarch64-unix/wine.app` with [`loader.entitlements`](../native/loader.entitlements) and a
+- **A signature** on `wine/aarch64-unix/wine.app` with [`loader.entitlements`](../build-27/loader.entitlements) and a
   provisioning profile that allows `com.apple.developer.cross-architecture-support`, for your own team and app ID.
 
 [`scripts/dev/iridium27.sh`](../../scripts/dev/iridium27.sh) then packs it: `loader-input` and `loader` for a Developer

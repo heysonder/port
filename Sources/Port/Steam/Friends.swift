@@ -44,7 +44,7 @@ struct Friend: Identifiable, Equatable, Sendable {
 
 /// Who is online, asked of the Steam that Port runs.
 ///
-/// Steam for Windows is running and signed in, so it already knows. `friends.exe` (engine/friends) is run inside the
+/// Steam for Windows is running and signed in, so it already knows. `port-friends.exe` (engine/friends) is run inside the
 /// engine for a moment, asks Steam as a game would, and prints the list. Nothing is asked of Steam's servers, and
 /// there is no key to get or sign-in to do, which Steam's web interface would want from everyone.
 enum Friends {
@@ -59,7 +59,7 @@ enum Friends {
     }
 
     /// The little program, when the app was built with one.
-    static var helper: URL? { Bundle.main.url(forResource: "friends", withExtension: "exe") }
+    static var helper: URL? { Bundle.main.url(forResource: "port-friends", withExtension: "exe") }
 
     /// Stands in for Steam's answer, for a picture of the interface (`Snapshot`).
     nonisolated(unsafe) static var preview: List?
@@ -94,7 +94,7 @@ enum Friends {
         return found
     }
 
-    /// What friends.exe printed, made a list. Nil when it printed nothing of use.
+    /// What port-friends.exe printed, made a list. Nil when it printed nothing of use.
     static func parse(_ text: String) -> List? {
         var online: [Friend] = [], offline = 0, signedIn: Bool?
         for line in text.split(whereSeparator: \.isNewline) {

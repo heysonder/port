@@ -21,7 +21,7 @@ If your work is in Port and isn't named here, that's a mistake: please open an i
 
 Port is open source, under the [GNU Affero General Public License, version 3](../LICENSE). You may use it, change it and
 share it; if you share a changed version, or run one as a service, you must publish your changes under the same
-license. The changes to Wine in `engine/patches` are [LGPL 2.1 or later](../engine/patches/LICENSE), as Wine is.
+license. The changes to Wine in `engine/patches-26` are [LGPL 2.1 or later](../engine/patches-26/LICENSE), as Wine is.
 
 Two things the license doesn't cover: the name "Port" and its icon, which a changed version should replace with its
 own; and D3DMetal inside the released app, which is Apple's and may only be passed on non-commercially, under

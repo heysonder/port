@@ -1,4 +1,4 @@
-/* friends.exe: asks the Steam that is running who is on the friends list, and prints it.
+/* port-friends.exe: asks the Steam that is running who is on the friends list, and prints it.
  *
  * Port runs it inside the engine, beside Steam for Windows. It loads Steam's own steamclient64.dll from Steam's
  * folder and talks to the running Steam as a game does, but without an app ID: nothing shows as being played,

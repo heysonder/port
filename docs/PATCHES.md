@@ -1,10 +1,10 @@
 # The engine's patches
 
 Port's engine, Iridium, is Wine 11.0 as CodeWeavers publishes it for CrossOver 26.3, with the changes in
-[`engine/patches`](../engine/patches) on top. There are 38 of them, and one more for MoltenVK. This page says what each
+[`engine/patches-26`](../engine/patches-26) on top. There are 38 of them, and one more for MoltenVK. This page says what each
 one is for. Numbers 0011 to 0013 and 0035 were taken out and are not reused.
 
-The patches are under Wine's license, [LGPL 2.1 or later](../engine/patches/LICENSE). `engine/build.sh` applies them in
+The patches are under Wine's license, [LGPL 2.1 or later](../engine/patches-26/LICENSE). `engine/build.sh` applies them in
 order, and `engine/check.sh` tries them on newer versions of Wine. `engine/build.sh --fresh` builds from exactly
 these; without `--fresh` it builds the source folder it already has, and says so when that no longer matches.
 
@@ -99,7 +99,7 @@ None have been filed yet. Patches marked with a dash change how Port behaves and
 
 ## MoltenVK
 
-One patch, in [`engine/patches/moltenvk`](../engine/patches/moltenvk), made for Red Dead Redemption 2. Report to: MoltenVK, not yet.
+One patch, in [`engine/patches-moltenvk`](../engine/patches-moltenvk), made for Red Dead Redemption 2. Report to: MoltenVK, not yet.
 
 - Only a linear image keeps its content in mapped memory. For any other image, copying that memory over the texture
   damaged what the game had uploaded; it is now left alone.

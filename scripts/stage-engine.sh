@@ -33,8 +33,8 @@ if newer engine/work/build/dlls/winemac.drv/winemac.so "$TO/wine/lib/wine/x86_64
   strip -S -x "$TO/wine/lib/wine/x86_64-unix/winemac.so" 2>/dev/null
 fi
 # The window code of 1.1, for the Classic full-screen choice. It must be those very files.
-cp -R engine/classic "$TO/classic"; rm -f "$TO/classic/README.md"
-(cd "$TO/classic" && grep -E '^ +[0-9a-f]{40}  ' "$OLDPWD/engine/classic/README.md" | sed 's/^ *//' | shasum -c --quiet) || { echo "engine/classic isn't the window code of 1.1" >&2; exit 1; }
+cp -R engine/classic-26 "$TO/classic"; rm -f "$TO/classic/README.md"
+(cd "$TO/classic" && grep -E '^ +[0-9a-f]{40}  ' "$OLDPWD/engine/classic-26/README.md" | sed 's/^ *//' | shasum -c --quiet) || { echo "engine/classic-26 isn't the window code of 1.1" >&2; exit 1; }
 python3 engine/hide-paths.py "$TO" "$PWD"
 codesign --verify "$TO/d3dmetal/external/D3DMetal.framework" || { echo "D3DMetal isn't as Apple signed it" >&2; exit 1; }
 echo "$VERSION" > "$TO/version.txt"

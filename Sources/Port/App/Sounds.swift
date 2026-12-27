@@ -1,7 +1,7 @@
 import AppKit
 
 /// Port's own short sounds: a finished download (`DownloadSound`), a question, a problem. The ones that were
-/// considered and not used are in Resources/sound-options.
+/// considered and not used are in Resources/unused-sounds.
 @MainActor
 enum Sounds {
     /// Steam has stopped at a question and won't go on until it is answered.
