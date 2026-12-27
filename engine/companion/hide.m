@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
-static void (*setAlpha)(id, SEL, double), (*setIgnoresMouse)(id, SEL, BOOL);
+static void (*setAlpha)(id, SEL, double), (*setIgnoresMouse)(id, SEL, BOOL), (*setSpaces)(id, SEL, unsigned long);
 static id (*create)(id, SEL, CGRect, unsigned long, unsigned long, BOOL);
 static BOOL (*setPolicy)(id, SEL, long);
 
@@ -83,7 +83,7 @@ static void noticeUpdater(id window, SEL name, NSString *title)
 static const char *backFile;
 static ino_t backReleased;   // the file there was when Steam's windows were asked back; Port renews only its date
 static BOOL anyKeptBack;
-static char wantedAlpha, wantedIgnores;
+static char wantedAlpha, wantedIgnores, wantedSpaces;
 static void (*orderWindow)(id, SEL, long, long), (*orderFront)(id, SEL, id), (*addChild)(id, SEL, id, long);
 static void (*unhide)(id, SEL, id), (*activateIgnoring)(id, SEL, BOOL), (*activateNow)(id, SEL), (*tryToActivate)(id, SEL, BOOL);
 static BOOL (*reopen)(id, SEL, id, BOOL);
@@ -111,6 +111,8 @@ static void hideSoon(void)
     });
 }
 
+static unsigned long outOfSpaces(unsigned long spaces) { return (spaces & ~(4UL | 16 | 32)) | 8 | 64; }
+
 static void keepBack(id window)
 {
     if (!window || objc_getAssociatedObject(window, &wantedAlpha)) return;
@@ -120,6 +122,11 @@ static void keepBack(id window)
     objc_setAssociatedObject(window, &wantedIgnores, @(ignores), OBJC_ASSOCIATION_RETAIN);
     setAlpha(window, sel_registerName("setAlphaValue:"), 0);
     setIgnoresMouse(window, sel_registerName("setIgnoresMouseEvents:"), YES);
+    // A window nobody can see still gets a place in Mission Control, an empty one named Steam. A transient window
+    // gets none, and Command-` passes it by: 4, 16 and 32 are the ways of taking part that it gives up for 8 and 64.
+    unsigned long spaces = ((unsigned long (*)(id, SEL))objc_msgSend)(window, sel_registerName("collectionBehavior"));
+    objc_setAssociatedObject(window, &wantedSpaces, @(spaces), OBJC_ASSOCIATION_RETAIN);
+    setSpaces(window, sel_registerName("setCollectionBehavior:"), outOfSpaces(spaces));
     if (!anyKeptBack) fprintf(stderr, "port: Steam's windows are kept out of sight while a game starts\n");
     anyKeptBack = YES;
     hideSoon();
@@ -139,6 +146,9 @@ static void bringBack(void)
         objc_setAssociatedObject(window, &wantedIgnores, nil, OBJC_ASSOCIATION_RETAIN);
         setAlpha(window, sel_registerName("setAlphaValue:"), isUpdater(window) ? 0 : alpha.doubleValue);
         setIgnoresMouse(window, sel_registerName("setIgnoresMouseEvents:"), ignores.boolValue);
+        NSNumber *spaces = objc_getAssociatedObject(window, &wantedSpaces);
+        if (spaces) setSpaces(window, sel_registerName("setCollectionBehavior:"), spaces.unsignedLongValue);
+        objc_setAssociatedObject(window, &wantedSpaces, nil, OBJC_ASSOCIATION_RETAIN);
     }
 }
 
@@ -147,6 +157,12 @@ static void setAlphaUnlessBack(id window, SEL name, double alpha)
 {
     if (objc_getAssociatedObject(window, &wantedAlpha)) { objc_setAssociatedObject(window, &wantedAlpha, @(alpha), OBJC_ASSOCIATION_RETAIN); alpha = 0; }
     setAlpha(window, name, isUpdater(window) ? 0 : alpha);
+}
+// Wine works a window's part in Mission Control out afresh whenever the window's state changes.
+static void setSpacesUnlessBack(id window, SEL name, unsigned long spaces)
+{
+    if (objc_getAssociatedObject(window, &wantedSpaces)) { objc_setAssociatedObject(window, &wantedSpaces, @(spaces), OBJC_ASSOCIATION_RETAIN); spaces = outOfSpaces(spaces); }
+    setSpaces(window, name, spaces);
 }
 static void setIgnoresUnlessBack(id window, SEL name, BOOL ignores)
 {
@@ -239,6 +255,7 @@ static void hide(CFNotificationCenterRef center, void *observer, CFNotificationN
     {
         setAlpha = replace(window, "setAlphaValue:", setAlphaUnlessBack);
         setIgnoresMouse = replace(window, "setIgnoresMouseEvents:", setIgnoresUnlessBack);
+        setSpaces = replace(window, "setCollectionBehavior:", setSpacesUnlessBack);
         if (steam) setTitle = replace(window, "setTitle:", noticeUpdater);
         if (!backFile) return;
         orderWindow = replace(window, "orderWindow:relativeTo:", orderWindowBack);
