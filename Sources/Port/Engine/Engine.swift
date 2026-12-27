@@ -78,6 +78,8 @@ enum Engine {
             env["PORT_ICONS"] = Paths.icons.path
             try? FileManager.default.createDirectory(at: Paths.sessions, withIntermediateDirectories: true)   // the add-on only writes into it
             env["PORT_SESSIONS"] = Paths.sessions.path
+            try? FileManager.default.createDirectory(at: Paths.images, withIntermediateDirectories: true)
+            env["PORT_IMAGES"] = Paths.images.path
             if recordsFreezes { env["PORT_RECORD_FREEZES"] = "1" }
         }
         env["PORT_MOTION_BLUR_FILE"] = Paths.motionBlur.path
@@ -176,6 +178,8 @@ enum Engine {
             env["PORT_ICONS"] = Paths.icons.path
             try? FileManager.default.createDirectory(at: Paths.sessions, withIntermediateDirectories: true)   // the add-on only writes into it
             env["PORT_SESSIONS"] = Paths.sessions.path
+            try? FileManager.default.createDirectory(at: Paths.images, withIntermediateDirectories: true)
+            env["PORT_IMAGES"] = Paths.images.path
             if recordsFreezes { env["PORT_RECORD_FREEZES"] = "1" }
             // Steam started without -silent shows its windows; the add-on keeps them out of sight while this file is there.
             env["PORT_STEAM_BACK_FILE"] = Paths.steamStaysBack.path

@@ -11,6 +11,8 @@ struct ReportPanel: View {
     @State private var speed: PlayReport?
     @State private var copied: String?
     @State private var icon: CGImage?
+    @State private var crash: CrashFiles?
+    @State private var isPacking = false
 
     /// `problem` is what Port already knows went wrong.
     init(game: Game, problem: ProblemReport.Problem? = nil) {
@@ -21,7 +23,7 @@ struct ReportPanel: View {
     private var report: ProblemReport? {
         problem.map {
             ProblemReport(game: game, problem: $0, note: note, speed: speed,
-                          hasMods: model.mods.found[game.id]?.contains(where: \.isOn) ?? false)
+                          hasMods: model.mods.found[game.id]?.contains(where: \.isOn) ?? false, crash: crash?.summary ?? [])
         }
     }
 
@@ -45,6 +47,10 @@ struct ReportPanel: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         } buttons: {
+            if let report, let crash, [.start, .closed, .frozen].contains(report.problem) {
+                Button("Show Crash Files") { pack(crash, report) }.buttonStyle(QuietButton(large: true)).disabled(isPacking)
+                    .help("Puts the game’s crash dump and the engine’s log in one file, to attach to the issue")
+            }
             if report != nil { Button(isCopied ? "Copied" : "Copy") { copy() }.buttonStyle(QuietButton(large: true)) }
         }
         .animation(.smooth(duration: 0.28), value: problem == nil)
@@ -52,6 +58,7 @@ struct ReportPanel: View {
             speed = PlayReport.load(for: game.id)
             icon = await Task.detached { [game] in GameShortcuts.icon(for: game.id, side: 88) }.value
             await model.mods.look(at: game)
+            crash = await Task.detached { [game] in CrashFiles.newest(for: game) }.value
         }
     }
 
@@ -82,8 +89,19 @@ struct ReportPanel: View {
                 .font(Theme.mono(11.5)).foregroundStyle(.white.opacity(0.7)).lineSpacing(3).textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 12)
                 .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Text("This is the whole report. Port doesn’t send it: paste it into the GitHub page that opens. Issues there are public and show your GitHub name.")
+            Text("This is the whole report. Port doesn’t send it: paste it into the GitHub page that opens. Issues there are public and show your GitHub name."
+                 + (crash != nil && [.start, .closed, .frozen].contains(report.problem) ? " The game left a crash file, which says far more: Show Crash Files packs it with the engine’s log for you to attach. A crash file can hold names and folders from this Mac." : ""))
                 .font(.system(size: 11.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// Packs the crash files off the main thread and shows the archive in the Finder.
+    private func pack(_ crash: CrashFiles, _ report: ProblemReport) {
+        isPacking = true
+        Task {
+            let archive = await Task.detached { crash.archive(named: report.game.name, report: report.text) }.value
+            isPacking = false
+            if let archive { model.reveal(archive) }
         }
     }
 

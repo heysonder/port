@@ -2,6 +2,7 @@ import Foundation
 
 /// What a player can tell about a game that didn't work. `text` is the whole of it, shown to them before it goes
 /// anywhere. It leaves out names, accounts, file paths, logs, dates and anything else that says who or which Mac it is from.
+/// Of a crash it says what the game's dump does about where it fell over, which is the names of programs and numbers.
 struct ProblemReport {
     enum Problem: String, CaseIterable {
         case start, closed, frozen, picture, slow, sound, controls, other
@@ -50,6 +51,8 @@ struct ProblemReport {
     /// Said only of a game that was too slow.
     var speed: PlayReport?
     var hasMods = false
+    /// What the game's crash dump says, when it left one (CrashFiles).
+    var crash: [String] = []
     var setup = Setup.current
 
     var text: String {
@@ -61,6 +64,7 @@ struct ProblemReport {
         lines += ["Port: \(setup.port)", "Engine: \(setup.engine)", "macOS: \(setup.macOS)", "Mac: \(setup.mac)"]
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.longestNote)
         if !note.isEmpty { lines.append("Note: \(note)") }
+        if [.start, .closed, .frozen].contains(problem) { lines += crash }
         return lines.joined(separator: "\n")
     }
 

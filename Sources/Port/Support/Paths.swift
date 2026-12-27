@@ -8,7 +8,7 @@ import Foundation
 ///         Iridium 27/        the experimental engine, when there is one, and its own cellar, Cellar 27/ (`EngineKind`)
 ///         Settings/          Settings.json, and the notes the engine reads (MetalFX.txt and the like)
 ///         Artwork/           Covers, Details and Icons of the games
-///         Logs/              setup.log, steam.log and Sessions
+///         Logs/              setup.log, steam.log, Sessions, Images and Reports
 enum Paths {
     /// The folder, and whether it is still laid out as Port 1.2 and earlier left it (`FolderLayout`).
     private static let place: (home: URL, isOld: Bool) = {
@@ -119,6 +119,9 @@ enum Paths {
     }
     static var steamInstaller: URL { scratch.appendingPathComponent("SteamSetup.exe") }
     static var logs: URL { home.appendingPathComponent("Logs") }
+    /// Where the engine's own libraries sat in each game's memory the last time it ran, which reading its crash dump
+    /// takes (engine/companion/images.c).
+    static var images: URL { logs.appendingPathComponent("Images") }
     static var settings: URL { at("Settings/Settings.json", old: "Settings.json") }
     /// The motion blur the engine should apply, which it rereads while a game runs.
     static var motionBlur: URL { at("Settings/MotionBlur.txt", old: "MotionBlur.txt") }
