@@ -10,10 +10,12 @@
 #include <CoreGraphics/CGGeometry.h>
 #include <crt_externs.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 static void (*setAlpha)(id, SEL, double), (*setIgnoresMouse)(id, SEL, BOOL), (*setSpaces)(id, SEL, unsigned long);
 static id (*create)(id, SEL, CGRect, unsigned long, unsigned long, BOOL);
@@ -78,8 +80,9 @@ static void noticeUpdater(id window, SEL name, NSString *title)
 // program neither unhides, nor comes to the front, nor goes in the Dock, and it hides itself. Once the file is gone,
 // or Port asks for Steam's windows back (PortShowSteam), the windows are as Steam wants them again, and Steam stays
 // hidden until someone opens it. Steam is often running already when Play is pressed, so its environment can't say
-// when: the file is looked at each time, which costs one stat. While Steam is only there for games, Port keeps the
-// file there and renews its date, so Steam's windows stay out of sight however long Steam takes to make them.
+// when: the file is looked at each time, which costs a stat and a short read. While Steam is only there for games,
+// Port keeps the file there and renews what it says, so Steam's windows stay out of sight however long Steam takes to
+// make them.
 static const char *backFile;
 static ino_t backReleased;   // the file there was when Steam's windows were asked back; Port renews only its date
 static BOOL anyKeptBack;
@@ -88,11 +91,30 @@ static void (*orderWindow)(id, SEL, long, long), (*orderFront)(id, SEL, id), (*a
 static void (*unhide)(id, SEL, id), (*activateIgnoring)(id, SEL, BOOL), (*activateNow)(id, SEL), (*tryToActivate)(id, SEL, BOOL);
 static BOOL (*reopen)(id, SEL, id, BOOL);
 
-// A file older than two minutes was left by a Port that didn't get to take it away.
+// A file not renewed for two minutes was left by a Port that didn't get to take it away. The minutes are ones the Mac
+// was awake for: the file says how long it had been awake when Port last renewed it (`Steam.holdWindowsBack`), on a
+// clock that stands still in sleep and is the same in every program. By the file's date, a Mac that had slept looked
+// left by Port as it woke, before Port could renew anything, and a Steam with a window to show came forward.
+// A file that says more than the Mac has been awake is from before it last started. One that says nothing goes by
+// its date.
 static BOOL staysBack(void)
 {
     struct stat info;
-    if (!backFile || stat(backFile, &info) || time(NULL) - info.st_mtimespec.tv_sec > 120) return NO;
+    char said[24] = "";
+    if (!backFile || stat(backFile, &info)) return NO;
+    long long age = time(NULL) - info.st_mtimespec.tv_sec;
+    int file = open(backFile, O_RDONLY);
+    if (file >= 0)
+    {
+        ssize_t length = read(file, said, sizeof(said) - 1);
+        close(file);
+        if (length > 0 && said[0] >= '0' && said[0] <= '9')
+        {
+            age = (long long)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000000ULL) - strtoll(said, NULL, 10);
+            if (age < 0) return NO;
+        }
+    }
+    if (age > 120) return NO;
     return info.st_ino != backReleased;
 }
 

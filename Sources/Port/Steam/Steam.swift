@@ -99,15 +99,27 @@ enum Steam {
 
     /// Steam's windows are to stay out of sight from now on, even as Steam orders them in; Iridium 27's add-on looks
     /// at the file each time. A new file each time: one whose windows were asked back (a click on Steam's Dock icon)
-    /// stays let go, however often its date is renewed.
+    /// stays let go, however often it is renewed.
     static func holdWindowsBack() {
-        try? Data().write(to: Paths.steamStaysBack, options: .atomic)
+        try? backStamp.write(to: Paths.steamStaysBack, options: .atomic)
     }
 
-    /// Steam's windows are still to stay out of sight. The add-on takes a file older than two minutes for one left
-    /// behind by a Port that quit, so its date is renewed while this holds.
+    /// Steam's windows are still to stay out of sight. The add-on takes a file not renewed for two minutes for one
+    /// left behind by a Port that quit, so it is renewed while this holds: written over where it is, since a new
+    /// file would count again after a click on Steam's Dock icon.
     static func stillHoldWindowsBack() {
-        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: Paths.steamStaysBack.path)
+        guard let file = try? FileHandle(forWritingTo: Paths.steamStaysBack) else { return }
+        defer { try? file.close() }
+        try? file.write(contentsOf: backStamp)
+    }
+
+    /// What the file says: how many seconds the Mac has been awake since it started, always as many digits. That
+    /// clock stands still while the Mac sleeps, so a file renewed just before a night's sleep is still new in the
+    /// morning. By the file's date it was hours old as the Mac woke, the add-on let Steam go before Port could
+    /// renew it, and a Steam with a window to show was in plain sight: seen after a restart that reopened Port,
+    /// when the Mac slept while Steam was still starting.
+    private static var backStamp: Data {
+        Data(String(format: "%020llu\n", clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1_000_000_000).utf8)
     }
 
     /// Steam's windows can be seen again.

@@ -1582,7 +1582,7 @@ final class AppModel {
     /// asks go through showSteam, which ends this until Steam is next hidden.
     private var steamStaysBack: Bool { steamIsOnlyForGames && engineIsRunning && !steamWasOpened }
 
-    /// Renews the date of Steam's file while it stays back; the add-on lets go of one two minutes old.
+    /// Renews Steam's file while it stays back; the add-on lets go of one not renewed for two minutes the Mac was awake.
     private func tendSteamWindows() {
         guard steamBackTender == nil else { return }
         steamBackTender = Task {
