@@ -1,5 +1,9 @@
 # Changelog
 
+## Iridium 27.7
+
+- Sound follows headphones that drop out and reconnect, instead of staying on the speakers.
+
 ## Iridium 27.6
 
 - Games that draw with Vulkan can start, like Sky: Children of the Light.

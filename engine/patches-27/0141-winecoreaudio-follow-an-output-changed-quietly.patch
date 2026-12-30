@@ -1,0 +1,141 @@
+winecoreaudio: follow an output that macOS changed without saying so
+
+A program playing to the default device plays through macOS's default output unit, which moves when it is
+told the output changed. macOS does not always tell. Headphones that drop out and come back a moment later
+are made the output again "quietly" (coreaudiod's word in its log), nothing is sent, and the unit plays on
+to the speakers it fell back to. Seen with AirPods reconnecting while Deadlock started: the game stayed on
+the speakers until its own sound device setting was changed by hand.
+
+A stream that follows the output now looks once a second, from the thread that already wakes it every
+period. One found on another device at two looks running is put on the output; two, because a unit that
+was told is already on its way. An output that refuses is not asked again until the output is another.
+
+Source: Port.
+
+diff --git a/dlls/winecoreaudio.drv/coreaudio.c b/dlls/winecoreaudio.drv/coreaudio.c
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -105,6 +105,7 @@ struct coreaudio_stream
+     UINT32 reserve_frames;                /* Port: extra audio kept queued; see unix_create_stream */
+     BOOL dry;                             /* Port: the last pull found too little; starts TRUE */
+     UINT32 underruns;                     /* Port: times playback ran dry; see unix_timer_loop */
++    BOOL follows;                         /* Port: plays to whatever the Mac's output is; see port_follow_output */
+     UINT32 wrap_bufsize_frames;
+     UINT64 written_frames;
+     INT32 getbuf_last;
+@@ -584,7 +585,7 @@ static AudioDeviceID port_default_output(void)
+     return id;
+ }
+ 
+-static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid)
++static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID adevid, BOOL *follows)
+ {
+     AudioComponentInstance unit;
+     AudioComponent comp;
+@@ -594,6 +595,7 @@ static AudioComponentInstance get_audiounit(EDataFlow dataflow, AudioDeviceID ad
+ 
+     /* Port: the default output unit follows the Mac when the user picks another device. */
+     follow_default = dataflow == eRender && adevid != kAudioObjectUnknown && adevid == port_default_output();
++    if(follows) *follows = follow_default;
+ 
+     memset(&desc, 0, sizeof(desc));
+     desc.componentType = kAudioUnitType_Output;
+@@ -723,7 +725,7 @@ static AudioComponentInstance open_capture_unit(AudioDeviceID dev, BOOL *silent)
+     os_unfair_lock_unlock(&capture_open_lock);
+     if((*silent = unanswered)) return NULL;
+ 
+-    if(!(open = calloc(1, sizeof(*open)))) return get_audiounit(eCapture, dev);
++    if(!(open = calloc(1, sizeof(*open)))) return get_audiounit(eCapture, dev, NULL);
+     open->dev = dev;
+     open->done = dispatch_semaphore_create(0);
+ 
+@@ -733,7 +735,7 @@ static AudioComponentInstance open_capture_unit(AudioDeviceID dev, BOOL *silent)
+         pthread_attr_destroy(&attr);
+         dispatch_release(open->done);
+         free(open);
+-        return get_audiounit(eCapture, dev);
++        return get_audiounit(eCapture, dev, NULL);
+     }
+     pthread_attr_destroy(&attr);
+ 
+@@ -1433,7 +1435,7 @@ static NTSTATUS unix_create_stream(void *args)
+     if(stream->flow == eCapture)
+         stream->unit = open_capture_unit(stream->dev_id, &stream->silent);
+     else
+-        stream->unit = get_audiounit(stream->flow, stream->dev_id);
++        stream->unit = get_audiounit(stream->flow, stream->dev_id, &stream->follows);
+ 
+     if(stream->silent){
+         /* Port: no unit to set up; only check the format. */
+@@ -1601,7 +1603,7 @@ static NTSTATUS unix_is_format_supported(void *args)
+     if(params->flow == eCapture)
+         unit = open_capture_unit(dev_id, &silent);
+     else
+-        unit = get_audiounit(params->flow, dev_id);
++        unit = get_audiounit(params->flow, dev_id, NULL);
+ 
+     if(silent){
+         params->result = ca_get_audiodesc(&dev_desc, params->fmt_in);
+@@ -1907,11 +1909,49 @@ static NTSTATUS unix_get_current_padding(void *args)
+     return STATUS_SUCCESS;
+ }
+ 
++/* Port: macOS's default output unit moves when it is told the output changed, and macOS does not always
++ * tell. Headphones that drop out and come back a moment later are made the output again "quietly"
++ * (coreaudiod's own word in its log), nothing is sent, and the unit plays on to the speakers it fell back
++ * to: seen with AirPods reconnecting while Deadlock started. So a stream that follows the output looks once
++ * a second, and one found on another device twice running is put on the output itself. Twice, because a
++ * unit that was told is on its way there already.
++ * - state: the output it was found away from at the last look, then an output that would not take it, which
++ *   is not asked again until the output is another. */
++static void port_follow_output(struct coreaudio_stream *stream, AudioDeviceID state[2])
++{
++    AudioDeviceID output = port_default_output(), on = kAudioObjectUnknown;
++    UInt32 size = sizeof(on);
++
++    if(output == kAudioObjectUnknown ||
++       AudioUnitGetProperty(stream->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
++                            &on, &size) != noErr || on == output){
++        state[0] = kAudioObjectUnknown;
++        if(on == output) state[1] = kAudioObjectUnknown;
++        return;
++    }
++    if(state[1] == output) return;
++    if(state[0] != output){
++        state[0] = output;
++        return;
++    }
++    state[0] = kAudioObjectUnknown;
++    if(AudioUnitSetProperty(stream->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
++                            &output, sizeof(output)) == noErr)
++        fprintf(stderr, "port audio: the Mac's output changed without a word, from device %u to %u; playing to it now\n",
++                (unsigned int)on, (unsigned int)output);
++    else{
++        state[1] = output;
++        fprintf(stderr, "port audio: the Mac's output changed without a word, and device %u would not take the sound\n",
++                (unsigned int)output);
++    }
++}
++
+ static void unix_timer_loop(void *args)
+ {
+     struct coreaudio_stream *stream = args;
+     LARGE_INTEGER delay, next, last;
+-    LONGLONG reported = 0;
++    LONGLONG reported = 0, looked = 0;
++    AudioDeviceID astray[2] = { kAudioObjectUnknown, kAudioObjectUnknown };
+     UINT32 underruns = 0;
+     int adjust;
+ 
+@@ -1948,6 +1988,11 @@ static void unix_timer_loop(void *args)
+             underruns = count;
+             reported = last.QuadPart;
+         }
++
++        if(stream->follows && last.QuadPart - looked > 10000000){
++            looked = last.QuadPart;
++            port_follow_output(stream, astray);
++        }
+     }
+ }
+ 
